@@ -57,6 +57,19 @@ pub(crate) struct WindowState {
     /// The peek's buttons on Linux, and the page whose window they are
     /// overlays of (`peek_buttons.rs`).
     pub peek_buttons: Option<(ContentId, Vec<OverlayController>)>,
+    /// The strip beyond a floating web panel's far edge on Linux, to resize
+    /// it, and the panel whose window it is an overlay of, on the side away
+    /// from the sidebar's (none while no panel is open): one per window,
+    /// moved to the panel that opens (`panel_close.rs`).
+    #[cfg(target_os = "linux")]
+    pub panel_strip: Option<(BrowserView, Option<crate::panel_close::StripPlace>)>,
+    /// The page or panel that had the keyboard last, on Linux.
+    #[cfg(target_os = "linux")]
+    pub last_focused: Option<ContentId>,
+    /// When the keyboard last went to another page or panel by itself (a
+    /// click into it), and where it was before (`panel_strip_pressed`).
+    #[cfg(target_os = "linux")]
+    pub keyboard_before: Option<(Option<ContentId>, std::time::Instant)>,
     /// The page last shown alone (`show_content`) and not hidden since.
     pub shown: Option<ContentId>,
     /// Last draggable regions reported by the sidebar page (its own
@@ -93,6 +106,12 @@ impl WindowState {
             web_panel_width: None,
             panel_close: None,
             peek_buttons: None,
+            #[cfg(target_os = "linux")]
+            panel_strip: None,
+            #[cfg(target_os = "linux")]
+            last_focused: None,
+            #[cfg(target_os = "linux")]
+            keyboard_before: None,
             shown: None,
             sidebar_drag: Vec::new(),
             top_bar_drag: Vec::new(),
@@ -138,6 +157,9 @@ pub(crate) struct Inner {
     /// Spell check and the languages websites are asked for
     /// (`languages.rs`), for the profiles made from now on.
     pub languages: crate::LanguagePrefs,
+    /// The order of cameras and microphones (`device_order.rs`), for the
+    /// profiles made from now on.
+    pub device_order: crate::DeviceOrder,
     /// Pages the app muted. Kept here because a page gets its browser a
     /// moment after it is asked for: the mute is applied once it has one.
     pub muted: HashSet<ContentId>,
@@ -211,6 +233,8 @@ pub(crate) struct Inner {
         HashMap<ContentId, std::collections::BTreeSet<(String, String, crate::PermissionKind)>>,
     /// Width of the docked sidebar (Settings → Appearance).
     pub sidebar_width: i32,
+    /// The side of the window the docked sidebar is on (`set_sidebar_side`).
+    pub sidebar_side: crate::SidebarSide,
     /// Installed extensions per profile (`extensions.rs`).
     pub extensions: crate::extensions::ExtensionCache,
     /// The sites whose pages the system's engine shows (`system.rs`).
@@ -291,6 +315,7 @@ impl Engine {
                 downloads: crate::DownloadPrefs::default(),
                 default_zoom: 100,
                 languages: crate::LanguagePrefs::default(),
+                device_order: crate::DeviceOrder::default(),
                 muted: HashSet::new(),
                 shares: crate::tabshare::Shares::default(),
                 mobile: HashSet::new(),
@@ -320,6 +345,7 @@ impl Engine {
                 loaded_urls: HashMap::new(),
                 permission_requests: HashMap::new(),
                 sidebar_width: config.sidebar_width,
+                sidebar_side: crate::SidebarSide::default(),
                 extensions: crate::extensions::ExtensionCache::default(),
                 system_sites: Vec::new(),
                 next_serial: 0,
@@ -447,11 +473,15 @@ impl Engine {
     }
 
     /// Run `js` in every sidebar page, the top bar and the empty page, shown
-    /// or not, and in the overlay (a pop-up of the top bar shows live state):
-    /// state pushes.
+    /// or not, in the overlay (a pop-up of the top bar shows live state) and
+    /// in a web panel's strip on Linux: state pushes.
     pub fn ui_eval_all(&self, js: &str) {
         let overlay = (self.lock().overlay.clone())
             .and_then(|w| w.child_view_at(0)?.as_browser_view()?.browser());
+        #[cfg(target_os = "linux")]
+        let strip = self.panel_strip_browser();
+        #[cfg(not(target_os = "linux"))]
+        let strip = None;
         for browser in [
             self.docked_sidebar_browser(),
             self.float_sidebar_browser(),
@@ -459,6 +489,7 @@ impl Engine {
             self.dev_bar_browser(),
             self.empty_browser(),
             overlay,
+            strip,
         ]
         .into_iter()
         .flatten()
@@ -842,6 +873,12 @@ pub(crate) fn prepare_context(ctx: &RequestContext) -> bool {
     // Also when it is on, as at first: a profile may still hold "off".
     if !crate::languages::apply_spellcheck(ctx, spellcheck) {
         crate::trace("cannot set the language preferences");
+    }
+    // Cameras and microphones in the order the user's settings have them.
+    // Also an empty order: a profile may still hold an earlier one.
+    let devices = Engine::global().lock().device_order.clone();
+    if !devices.apply(ctx) {
+        crate::trace("cannot set the order of cameras and microphones");
     }
     set
 }

@@ -17,6 +17,12 @@ use crate::{router, scheme};
 #[cfg(target_os = "macos")]
 const PIP_WITHOUT_ADDRESS: &str = "VideoPipForceTrustedForMediaPlaybackForTesting";
 
+/// The switch with which Chromium keeps unpacked extensions on while
+/// Developer mode is off. Only Magnetite's CEF knows it: the name must stay
+/// the one `extension-manifest-v2.patch` in magnetite-cef checks, or the
+/// setting silently does nothing.
+pub(crate) const KEEP_UNPACKED_EXTENSIONS: &str = "magnetite-keep-unpacked-extensions";
+
 /// Add `feature` to `--enable-features`, keeping features already listed.
 #[cfg(target_os = "macos")]
 fn enable_feature(cmd: &mut CommandLine, feature: &str) {
@@ -81,6 +87,40 @@ const CORNERS_PATCH: &str = "rounded-corners.patch";
 #[cfg(target_os = "linux")]
 const CORNER_RADIUS_ID: i32 = -1;
 
+/// The patch to CEF that lets a page be see-through and rounds the pages in
+/// a window of their own (magnetite-cef, `patches/`).
+#[cfg(target_os = "linux")]
+const PAGES_PATCH: &str = "transparent-pages.patch";
+
+/// The colour id that a CEF with `PAGES_PATCH` takes the corner radius of
+/// the pages in a window under, in place of a colour.
+#[cfg(target_os = "linux")]
+const PAGE_CORNER_RADIUS_ID: i32 = -2;
+
+/// The background colour that asks a CEF with `PAGES_PATCH` for a
+/// see-through page: alpha 0, but not 0 itself, which means unset.
+#[cfg(target_os = "linux")]
+pub(crate) const CLEAR_BACKGROUND: u32 = 0x00FF_FFFF;
+
+/// Whether the CEF in use can make a page see-through and round the pages in
+/// a window (`PAGES_PATCH`).
+#[cfg(target_os = "linux")]
+pub(crate) fn clear_pages() -> bool {
+    static PATCHED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PATCHED.get_or_init(|| cef_patches().is_some_and(|patches| lists_patch(&patches, PAGES_PATCH)))
+}
+
+/// Give the pages in window `window` corners of their own, `radius` DIP (0:
+/// square), for a page that does not fill its window: the window's own
+/// corners (`set_corner_radius`) are not the page's then. Needs
+/// `PAGES_PATCH`; without it nothing changes.
+#[cfg(target_os = "linux")]
+pub(crate) fn set_page_corner_radius(window: &Window, radius: i32) {
+    if clear_pages() {
+        window.set_theme_color(PAGE_CORNER_RADIUS_ID, u32::try_from(radius).unwrap_or(0));
+    }
+}
+
 /// Give page window `window` corners of `radius` DIP, 0 for square ones
 /// (the counterpart of `mac::set_corner_radius`). Chromium cuts the window
 /// and shows the frame outside the corners. Needs `CORNERS_PATCH` in the
@@ -97,14 +137,25 @@ pub(crate) fn set_corner_radius(window: &Window, radius: i32) {
 
 /// The list of Magnetite's patches in the CEF in use, one file name a line.
 /// Magnetite's CEF build carries it, and packaging puts it next to the
-/// executable; the official CEF has none.
-#[cfg(target_os = "linux")]
+/// executable (on macOS in the app's `Resources`); the official CEF has none.
 const CEF_PATCHES_FILE: &str = "magnetite-patches.txt";
 
 /// Whether `patches`, the text of `CEF_PATCHES_FILE`, lists `patch`.
-#[cfg(target_os = "linux")]
 fn lists_patch(patches: &str, patch: &str) -> bool {
     patches.lines().any(|line| line.trim() == patch)
+}
+
+/// The patch to CEF that lets the client press "Share this tab instead" on
+/// a tab while a page shares another one (magnetite-cef, `patches/`).
+const SHARE_INSTEAD_PATCH: &str = "tab-share-instead.patch";
+
+/// Whether the CEF in use can share another tab in place of the one a page
+/// shares (`SHARE_INSTEAD_PATCH`, `Engine::share_tab_instead`).
+pub fn can_share_tab_instead() -> bool {
+    static PATCHED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PATCHED.get_or_init(|| {
+        cef_patches().is_some_and(|patches| lists_patch(&patches, SHARE_INSTEAD_PATCH))
+    })
 }
 
 /// The platform Chromium runs on when the command line names none: Wayland
@@ -127,10 +178,16 @@ fn default_platform(
 }
 
 /// The text of `CEF_PATCHES_FILE`, if the CEF in use has one.
-#[cfg(target_os = "linux")]
 fn cef_patches() -> Option<String> {
     let exe = std::env::current_exe().ok()?;
-    std::fs::read_to_string(exe.with_file_name(CEF_PATCHES_FILE)).ok()
+    #[cfg(target_os = "macos")]
+    let file = exe
+        .parent()?
+        .with_file_name("Resources")
+        .join(CEF_PATCHES_FILE);
+    #[cfg(not(target_os = "macos"))]
+    let file = exe.with_file_name(CEF_PATCHES_FILE);
+    std::fs::read_to_string(file).ok()
 }
 
 /// Pick Chromium's platform (`default_platform`) unless an
@@ -148,6 +205,18 @@ fn choose_platform(cmd: &mut CommandLine) {
             cmd.append_switch_with_value(Some(&name), Some(&CefString::from(platform)));
         }
     }
+}
+
+/// Whether Chromium runs as an X11 client here, not as a Wayland one.
+#[cfg(target_os = "linux")]
+pub(crate) fn runs_on_x11() -> bool {
+    static X11: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *X11.get_or_init(|| {
+        command_line_get_global().is_some_and(|cmd| {
+            let name = CefString::from("ozone-platform");
+            CefString::from(&cmd.switch_value(Some(&name))).to_string() == "x11"
+        })
+    })
 }
 
 /// Whether a page window can get another window's frame as its parent
@@ -197,13 +266,24 @@ wrap_app! {
                     .join(",");
                 cmd.append_switch_with_value(Some(&CefString::from("load-extension")), Some(&CefString::from(list.as_str())));
             }
+            if config.keep_unpacked_extensions {
+                cmd.append_switch(Some(&CefString::from(KEEP_UNPACKED_EXTENSIONS)));
+            }
             #[cfg(target_os = "macos")]
             enable_feature(cmd, PIP_WITHOUT_ADDRESS);
             #[cfg(target_os = "linux")]
             choose_platform(cmd);
-            // Our private DevTools session (`devpipe.rs`): fds 3 and 4.
+            // Our private DevTools session (`devpipe.rs`): fds 3 and 4, on
+            // Windows the two handles named here.
             if crate::devpipe::is_open() {
                 cmd.append_switch(Some(&CefString::from("remote-debugging-pipe")));
+                #[cfg(windows)]
+                if let Some(handles) = crate::devpipe::chrome_handles() {
+                    cmd.append_switch_with_value(
+                        Some(&CefString::from("remote-debugging-io-pipes")),
+                        Some(&CefString::from(handles)),
+                    );
+                }
             }
             for feature in NO_CALLS_HOME {
                 add_to_list(cmd, "disable-features", feature);

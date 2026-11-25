@@ -5,14 +5,16 @@
 //! it installs our menu bar, `menubar.rs`), adapted from the cef-rs
 //! `cefsimple` example (Apache-2.0 OR MIT). Next to them: tweaks to CEF's
 //! own windows (pinned, rounded corners, the focus ring of a split page,
-//! hidden or shown, shown without taking focus), the watch on two-finger
-//! swipes, stale tooltips, pages wrongly marked covered, the cursor of a
+//! hidden or shown, shown without taking focus, focused without AppKit's
+//! key view loop), two-finger swipes on the
+//! floating video, stale tooltips, pages wrongly marked covered, the cursor of a
 //! window without the keyboard, and helpers for the
 //! child modules:
 //!
 //! - `chrome`: our child windows over the page area (drag strip, peek
 //!   backdrop, the hidden sidebar's edge, split dividers);
 //! - `default_browser`: whether Magnetite opens links from other apps;
+//! - `drag`: a file dragged out of a page, a file moved to the Trash;
 //! - `hotkey`: the system-wide quick search key;
 //! - `pill`: the link-hover status pill;
 //! - `pressure`: the system's memory pressure signal;
@@ -26,6 +28,7 @@
 
 mod chrome;
 mod default_browser;
+mod drag;
 mod hotkey;
 mod pill;
 mod pressure;
@@ -38,6 +41,7 @@ pub use chrome::{
     show_peek_backdrop,
 };
 pub use default_browser::{handles, set_handler};
+pub use drag::{drag_file, trash};
 pub use hotkey::set_quick_search_hotkey;
 pub use pill::{hide_status_pill, set_status_pill};
 pub use pressure::watch_memory_pressure;
@@ -673,25 +677,18 @@ fn system_corner(window: &NSWindow) -> f64 {
     }
 }
 
-/// Watches two-finger swipes, once, on the UI (main) thread:
-///
-/// - each one that begins is reported to the sidebars (`Engine::swipe_began`),
-///   which cannot tell a new swipe from the momentum of the last one;
-/// - on the floating video window (picture-in-picture) a swipe flings it to
-///   the screen edge in the swipe's direction; diagonal swipes reach a
-///   corner. Quicker than dragging.
+/// Watches two-finger swipes on the floating video window
+/// (picture-in-picture), once, on the UI (main) thread: a swipe flings it to
+/// the screen edge in the swipe's direction; diagonal swipes reach a corner.
+/// Quicker than dragging.
 pub fn install_swipe_monitor() {
     use block2::RcBlock;
-    use objc2_app_kit::{NSEvent, NSEventMask, NSEventPhase};
+    use objc2_app_kit::{NSEvent, NSEventMask};
     use std::ptr::NonNull;
 
     let handler = RcBlock::new(|event: NonNull<NSEvent>| -> *mut NSEvent {
         // SAFETY: AppKit passes a live event for the duration of the call.
         let ev = unsafe { event.as_ref() };
-        if ev.phase().contains(NSEventPhase::Began) {
-            // Not from inside an AppKit callback.
-            Engine::post(Box::new(|| Engine::global().swipe_began()));
-        }
         if let Some(mtm) = MainThreadMarker::new()
             && let Some(window) = ev.window(mtm)
             && let Some(video) = crate::pip::video_window_for(&window)
@@ -947,6 +944,27 @@ pub fn close_key_window_outside(frame: cef::sys::cef_window_handle_t) -> bool {
     }
     key.performClose(None);
     true
+}
+
+/// Keep AppKit from choosing the focus inside the window holding the web
+/// view `handle` when it is shown (pages, overlays, `DevTools`, our bars). A
+/// window shown without a first responder (its web view went away with a
+/// navigation, or it never had the keyboard) gets one from its key view
+/// loop, "as if by Tab", and Chromium answers by focusing the first element
+/// in it: most sites then show their "Skip to content" link. An initial
+/// first responder stops that walk. The content view (the Views root)
+/// declines the role, so the window has none until Views focuses the web
+/// view directly (`request_focus`, or the window becoming key again).
+pub fn no_key_loop_focus(handle: cef::sys::cef_window_handle_t) {
+    use objc2_app_kit::NSView;
+    if handle.is_null() || MainThreadMarker::new().is_none() {
+        return;
+    }
+    // SAFETY: CEF hands us a live NSView; we are on the main thread.
+    let view: &NSView = unsafe { &*handle.cast::<NSView>() };
+    if let Some(window) = view.window() {
+        window.setInitialFirstResponder(window.contentView().as_deref());
+    }
 }
 
 /// Take the window holding the view `handle` off screen, or bring it back.

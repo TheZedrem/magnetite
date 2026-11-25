@@ -61,6 +61,7 @@ Magnetite started as a new home for the workflow of the Arc browser and has grow
 - **Close means archive.** A closed tab goes to the archive, where you can search it and bring it back. `Cmd+Shift+T` reopens the last one.
 - **History on your terms.** Visited pages stay on this computer for 7, 30 or 90 days, or not at all; never synced, nothing from private logins.
 - **Auto-archive.** Today tabs you have not used for 12 hours are archived; you choose the time.
+- **Downloads at hand.** Drag a finished download from the sidebar straight onto a page or into another app. Pause, cancel, copy its link or move it to the trash from its menu.
 - **Unloading.** Tabs hidden for 4 hours give their memory back and reload when you return. Favorites and tabs you mark "Keep active" stay loaded.
 
 ### Logins kept apart
@@ -77,7 +78,7 @@ Magnetite started as a new home for the workflow of the Arc browser and has grow
 
 ### The web as you know it
 
-- **Chrome extensions** from the Chrome Web Store, with pinned ones in the sidebar.
+- **Chrome extensions** from the Chrome Web Store, Manifest V2 ones loaded unpacked, with pinned ones in the sidebar.
 - **Chromium's own tools.** Find in page, the PDF viewer, and DevTools docked beside or below the page.
 - **Passwords and autofill.** Saved passwords, addresses and cards, filled in for you and kept on your computer.
 - **Media controls** in the sidebar for whatever plays in another tab, and picture-in-picture with its own controls.
@@ -92,18 +93,18 @@ Magnetite started as a new home for the workflow of the Arc browser and has grow
 
 ## Status
 
-Magnetite is developed and used daily on macOS (Apple silicon). Linux and Windows builds start and pass the tests. On Linux, in a Wayland session Magnetite runs as a Wayland client when built with Magnetite's CEF build, and through XWayland with the official CEF, as the Linux aarch64 releases still are ([ADR-0012](docs/adr/0012-wayland.md)).
+Magnetite is developed and used daily on macOS (Apple silicon). Linux and Windows builds start and pass the tests. Magnetite runs on [its own build of the engine](https://github.com/magnetite-browser/magnetite-cef), with the H.264 and AAC codecs and Magnetite's patches. On Linux, in a Wayland session Magnetite runs as a Wayland client, and through XWayland when built from source with the official CEF ([ADR-0012](docs/adr/0012-wayland.md)).
 
 There are no releases yet, so for now you [build it yourself](#build-it-yourself). Expect breaking changes, including to the data format on disk.
 
-Not there yet: moving a page between windows on macOS and Windows (to do: written for both, tested on neither), and H.264 or AAC playback on Linux aarch64 and Intel Macs (the standard build of the engine comes without these codecs, so some video and music sites do not play; on Macs with Apple silicon, Linux x86_64 and Windows x86_64, Magnetite uses [its own build](https://github.com/magnetite-browser/magnetite-cef) with them). Protected video from services that ask for a verified browser plays on macOS and Windows only, in a tab of the system's own engine, without extensions ([protected-video.md](docs/spec/protected-video.md)). Every spec in [`docs/spec/`](docs/spec/README.md) ends with what its feature still lacks.
+Not there yet: moving a page between windows on macOS and Windows (to do: written for both, tested on neither). Protected video from services that ask for a verified browser plays on macOS and Windows in a tab of the system's own engine, without extensions, and on Linux in Chromium; which services were checked on which system is listed in [protected-video.md](docs/spec/protected-video.md#checked-services). Every spec in [`docs/spec/`](docs/spec/README.md) ends with what its feature still lacks.
 
 ## Install
 
 Releases will appear on the GitHub releases page, one package per system:
 
 - **macOS 13 or newer** (Apple silicon, Intel): a disk image or a zip with `Magnetite.app`, also through Homebrew.
-- **Linux** (x86_64, aarch64): an rpm (Fedora, RHEL) and a deb (Debian, Ubuntu), which update with your system's updates, and a tarball for other systems; its `README.md` explains the sandbox setup.
+- **Linux** (x86_64, aarch64): an rpm (Fedora, RHEL) and a deb (Debian, Ubuntu), which update with your system's updates, and an AppImage and a tarball for other systems. The AppImage is one file to make executable and start, and it updates itself when it is in a folder you may write to (otherwise it opens the release page); the tarball's `README.md` explains the sandbox setup.
 - **Windows 10 or newer** (x86_64): an installer, or a zip to unpack. Not signed yet, so Windows warns before the installer starts.
 
 Magnetite updates itself from these releases. The update list is signed, and `SHA256SUMS` lists the packages' checksums.
@@ -137,12 +138,13 @@ You need [Rust](https://rustup.rs), CMake, Ninja, Node 22 and pnpm 10. The first
 - [Architecture](docs/architecture.md) and the [decisions](docs/adr/) behind it
 - [Security rules](docs/design/security.md) of Magnetite's own code
 - [Building and testing](docs/development/building.md)
+- [Translating](docs/development/translating.md), and adding a language
 - [Releases](docs/development/release.md), how they are made and signed
 - [Licence compatibility](docs/legal/license-compatibility.md), how third-party code fits with the EUPL
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has the ground rules and the checks to run (there is no CLA), and everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). To report a security issue, see [SECURITY.md](SECURITY.md).
+Bug reports, ideas, translations and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has the ground rules and the checks to run (there is no CLA), and everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). To report a security issue, see [SECURITY.md](SECURITY.md).
 
 ## License
 

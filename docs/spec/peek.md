@@ -11,6 +11,7 @@ it as a tab, or put it beside the current tab in split view.
 | A click on a link that leaves the tab's site | Pinned tabs and favorites |
 | A link that asks for a new tab or window | Pinned tabs and favorites |
 | `Shift`+click on a link | Any tab |
+| "Open Link in Peek" in a link's menu | Any tab |
 | `Shift+Enter` on an address, search, bookmark or visit in the command bar (`command-bar.md`) | Over the page in front |
 | A link from another app | Only if the setting below says so |
 
@@ -18,8 +19,10 @@ it as a tab, or put it beside the current tab in split view.
   (the same registrable domain), so the tab itself stays where it is. Only
   clicks count: redirects, such as a sign-in flow, stay in the tab. The
   lock follows the pin state within a minute.
-- Links opened in the background (`Cmd`+click, middle click) become
-  background Today tabs, never a peek.
+- Links opened in a new tab (`Cmd`+click, middle click, Open Link in New
+  Tab) become Today tabs, never a peek; Settings → Links decides whether
+  they wait, load in the background or come to the front (`sidebar.md`,
+  "Tab rows").
 - Settings → Links → "Open links from other apps in" offers "a mini
   window" (the default, `mini-window.md`), "a new tab in the current space"
   and "a peek window".
@@ -40,7 +43,8 @@ it as a tab, or put it beside the current tab in split view.
   another app, or one picked in the command bar, runs in the active
   space's profile.
 - A link inside the peek navigates the peek. A link there that asks for a
-  new tab or window opens as a Today tab, and the peek closes.
+  new tab or window opens as a Today tab, and the peek closes. The menu of
+  a link in the peek or in a web panel has no "Open Link in Peek".
 - While a peek is open, reload, back and forward (the sidebar's buttons and
   the menu bar's commands), zoom, Copy Link, the capture tool, developer
   tools and extension popups act on the peeked page. `Cmd+W` closes the
@@ -80,8 +84,13 @@ cache like any tab. The choice for links from other apps is
 
 ## Limits
 
-A page opened as a peek or as a new tab loads in a window of its own. It
-has no script connection (`window.opener`) to the page that asked for it.
+A page opened as a peek loads in a window of its own. It has no script
+connection (`window.opener`) to the page that asked for it, and that page
+gets no window back. The same goes for a tab opened in the background, and
+for a page of the system's engine. A tab that a page opens in front
+(`window.open`, a link with a target) is the page's own: the page gets its
+window, so a site that goes to the address itself when its window was
+blocked (the ads in Google's results) does not open it twice.
 A page's popup window (`window.open` with window features, such as "Sign
 in with Google") therefore does not become a peek: it opens as a small
 window of its own, as in other browsers, so it can talk back to the page.

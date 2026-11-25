@@ -4,7 +4,7 @@
 use magnetite_core::sidebar::Section;
 use magnetite_engine::{ContentId, Engine, MemoryPressure, host_of};
 
-use crate::state::{AppState, TabOrder, folder_in_tree_mut, now};
+use crate::state::{AppState, NewTabLinks, ShowIn, TabOrder, folder_in_tree_mut, now};
 use crate::{lock, trace, url_policy};
 
 use super::{DOWNLOADS_URL, MagnetiteApp, WELCOME_URL, global};
@@ -187,6 +187,8 @@ impl MagnetiteApp {
             trace(|| format!("activate_tab {tab_id}: not found"));
             return;
         };
+        self.go_to_window_for(engine, &space_id);
+        let left = self.with_state(|s| s.take_private_space(&space_id));
 
         let switching = self.with_state(|s| {
             // A tab of the hidden private space is gone to only by the
@@ -209,6 +211,36 @@ impl MagnetiteApp {
             engine.close_overlay();
         }
         self.present(engine);
+        self.show_space_again(engine, left);
+    }
+
+    /// Go to the window that may show space `space` (`window_for_space`),
+    /// brought to the front, unless it is the current one: with the private
+    /// space in a window of its own, that space shows only there and every
+    /// other one only in another window, a new one if there is none.
+    fn go_to_window_for(&self, engine: &Engine, space: &str) {
+        match self.with_state(|s| s.window_for_space(space)) {
+            ShowIn::Here => {}
+            ShowIn::Window(win) => {
+                engine.enter(win);
+                // Hidden with the private space (`hide_private_space`).
+                engine.show_frame();
+                engine.activate_frame();
+            }
+            ShowIn::NewWindow => self.new_window(engine),
+        }
+    }
+
+    /// Window `win`, if any, shows the space now in front of it: the
+    /// private space left it, for another window or for good.
+    fn show_space_again(&self, engine: &Engine, win: Option<magnetite_engine::WindowId>) {
+        let show = || {
+            let space = self.with_state(|s| s.active_space.clone());
+            self.activate_space(engine, &space);
+        };
+        if let Some(win) = win {
+            engine.in_window(win, show);
+        }
     }
 
     /// One press of `Ctrl+Tab` or `Ctrl+Shift+Tab` in the order Settings
@@ -462,6 +494,8 @@ impl MagnetiteApp {
     }
 
     pub(super) fn activate_space(&self, engine: &Engine, space_id: &str) {
+        self.go_to_window_for(engine, space_id);
+        let left = self.with_state(|s| s.take_private_space(space_id));
         let switched = self.with_state(|s| {
             // A stale id (a space just deleted or replaced by sync) changes
             // nothing: the active space must always exist.
@@ -486,31 +520,50 @@ impl MagnetiteApp {
             }
             None => {}
         }
+        self.show_space_again(engine, left);
     }
 
-    /// Open the private space, or go to it if it is open.
+    /// Open the private space, or go to it if it is open: in the sidebar
+    /// of the current window, or with several windows and "Private space
+    /// in its own window" (Settings) in a new window of its own.
     pub(super) fn open_private_space(&self, engine: &Engine) {
-        let id = self.with_state(AppState::open_private_space);
+        let (open, alone) = self.with_state(|s| {
+            let alone = s.settings.several_windows && s.settings.private_window;
+            (s.private_space.is_some(), alone)
+        });
+        if !open && alone {
+            self.new_window(engine);
+        }
+        let id = self.with_state(|s| s.open_private_space(alone));
         self.activate_space(engine, &id);
     }
 
     /// A link from another app is not private browsing: with the private
-    /// space in front, the space beside it comes to the front for it.
+    /// space in front, the space beside it comes to the front for it, or
+    /// from the private space's window of its own another window does.
     pub(super) fn leave_private_space(&self, engine: &Engine) {
-        let beside = self.with_state(|s| {
-            (s.is_private_space(&s.active_space)).then(|| s.lasting_space(&s.active_space))
+        let (beside, own) = self.with_state(|s| {
+            let beside =
+                (s.is_private_space(&s.active_space)).then(|| s.lasting_space(&s.active_space));
+            (beside, s.private_window() == Some(s.window))
         });
-        if let Some(space) = beside {
-            self.activate_space(engine, &space);
+        match beside {
+            // That window with whatever it shows.
+            Some(space) if own => self.go_to_window_for(engine, &space),
+            Some(space) => self.activate_space(engine, &space),
+            None => {}
         }
     }
 
     /// Hide the private space: nothing lists it any more, its pages are
     /// paused and taken back from picture-in-picture, and every window
-    /// that showed it shows the space it goes on in. It stays open;
-    /// `open_private_space` shows it again.
+    /// that showed it shows the space it goes on in. Its window of its own
+    /// goes out of sight instead, and another window comes to the front, a
+    /// new one if there is none. It stays open; `open_private_space` shows
+    /// it again.
     pub(super) fn hide_private_space(&self, engine: &Engine) {
         let others = self.with_state(|s| s.other_windows_in_private_space());
+        let own = self.with_state(|s| s.private_window());
         let Some(pages) = self.with_state(AppState::hide_private_space) else {
             return;
         };
@@ -518,31 +571,41 @@ impl MagnetiteApp {
             engine.content_media(c, magnetite_engine::MediaAction::Pause);
             engine.content_picture_in_picture(c, false);
         }
-        let show = || {
-            let space = self.with_state(|s| s.active_space.clone());
-            self.activate_space(engine, &space);
-        };
-        for win in others {
-            engine.in_window(win, show);
+        if let Some(own) = own {
+            if engine.current_window() == own {
+                let beside = self.with_state(|s| s.lasting_space(&s.active_space));
+                self.go_to_window_for(engine, &beside);
+            }
+            engine.in_window(own, || engine.hide_window());
+            return;
         }
-        show();
+        for win in others {
+            self.show_space_again(engine, Some(win));
+        }
+        self.show_space_again(engine, Some(engine.current_window()));
     }
 
     /// Close the private space with everything opened from it. Every
-    /// window that showed it shows the space it goes on in.
+    /// window that showed it shows the space it goes on in. Its window of
+    /// its own closes too, unless it is the last window: that one goes on
+    /// in the space beside it.
     pub(super) fn close_private_space(&self, engine: &Engine) {
         let others = self.with_state(|s| s.other_windows_in_private_space());
+        let own = self.with_state(|s| s.private_window());
         for c in self.with_state(AppState::close_private_space) {
             engine.close_content(c);
         }
-        let show = || {
-            let space = self.with_state(|s| s.active_space.clone());
-            self.activate_space(engine, &space);
-        };
-        for win in others {
-            engine.in_window(win, show);
+        let closing = own.filter(|_| engine.windows().len() > 1);
+        for win in others.into_iter().filter(|win| Some(*win) != closing) {
+            self.show_space_again(engine, Some(win));
         }
-        show();
+        let current = engine.current_window();
+        if Some(current) != closing {
+            self.show_space_again(engine, Some(current));
+        }
+        if let Some(own) = closing {
+            engine.close_window(own);
+        }
     }
 
     /// Open `url` (typed, or from Magnetite's UI) as a new Today tab (see
@@ -584,9 +647,24 @@ impl MagnetiteApp {
         &self,
         engine: &Engine,
         url: &str,
+        background: bool,
+        source: url_policy::Source,
+        context: Option<&str>,
+    ) -> Option<String> {
+        self.open_url_below(engine, url, background, source, context, None)
+    }
+
+    /// As `open_url_from`, for a tab that the page of tab `below` opened:
+    /// the new tab goes below that one where Settings → Links says so
+    /// (`AppState::place_below_opener`).
+    fn open_url_below(
+        &self,
+        engine: &Engine,
+        url: &str,
         mut background: bool,
         source: url_policy::Source,
         context: Option<&str>,
+        below: Option<&str>,
     ) -> Option<String> {
         // Only typed input becomes a search; anything else is taken as given.
         let url = if source == url_policy::Source::User {
@@ -599,11 +677,11 @@ impl MagnetiteApp {
             return None;
         }
         let title = if url.starts_with("magnetite://ui/settings") {
-            "Settings".to_string()
+            magnetite_ui::t!("common.settings").to_string()
         } else if url.starts_with(WELCOME_URL) {
-            "Welcome".to_string()
+            magnetite_ui::t!("app.pages.welcome").to_string()
         } else if url.starts_with(DOWNLOADS_URL) {
-            "Downloads".to_string()
+            magnetite_ui::t!("app.pages.downloads").to_string()
         } else {
             url.clone()
         };
@@ -627,6 +705,9 @@ impl MagnetiteApp {
             }
             let opener = context.and_then(|c| s.profile_for_context(c));
             let id = s.open_tab_from(opener.as_deref(), &url, &title)?;
+            if let Some(below) = below {
+                s.place_below_opener(&id, below);
+            }
             // What a page of the hidden private space opens stays out of
             // sight with it: a tab in the background.
             let (space, _) = s.find_tab(&id)?;
@@ -648,10 +729,11 @@ impl MagnetiteApp {
         Some(id)
     }
 
-    /// An extension opened a tab (`chrome.tabs.create`) and the engine has
-    /// its page already, `page`, loading `url` in the profile of context
-    /// `context`: a Today tab for that page, placed as `open_url_from`
-    /// places a page's new tab, and nothing loads a second time. An
+    /// An extension opened a tab (`chrome.tabs.create`), or the page `from`
+    /// did, and the engine has its page already, `page`, loading `url` in
+    /// the profile of context `context`: a Today tab for that page, placed
+    /// as `open_url_below` places a page's new tab, and nothing loads a
+    /// second time. An
     /// address the policy refuses, or a tab with no place (its private
     /// space closed), closes the page.
     pub(super) fn keep_extension_tab(
@@ -660,13 +742,22 @@ impl MagnetiteApp {
         page: ContentId,
         url: &str,
         mut background: bool,
+        from: Option<ContentId>,
         context: &str,
     ) {
-        let tab = url_policy::allowed(url, url_policy::Source::Chromium)
+        let source = match from {
+            Some(_) => url_policy::Source::Page,
+            None => url_policy::Source::Chromium,
+        };
+        let tab = url_policy::allowed(url, source)
             .then(|| {
                 self.with_state(|s| {
                     let opener = s.profile_for_context(context);
                     let id = s.open_tab_from(opener.as_deref(), url, url)?;
+                    let below = from.and_then(|c| s.content_to_tab.get(&c).cloned());
+                    if let Some(below) = below {
+                        s.place_below_opener(&id, &below);
+                    }
                     let (space, _) = s.find_tab(&id)?;
                     background |= space.is_some_and(|sp| s.is_hidden_space(&sp.id));
                     if let Some(t) = s.find_tab_mut(&id) {
@@ -681,7 +772,7 @@ impl MagnetiteApp {
             })
             .flatten();
         let Some(tab) = tab else {
-            trace(|| "an extension's tab has no place here: closed".to_string());
+            trace(|| "a tab opened for us has no place here: closed".to_string());
             engine.close_content(page);
             return;
         };
@@ -689,6 +780,64 @@ impl MagnetiteApp {
             self.push_state(engine);
         } else {
             self.activate_tab(engine, &tab);
+        }
+    }
+
+    /// Open `url` as a new Today tab the way `opens` says: in front
+    /// (`Switch`), or behind the current tab, its page loading at once with
+    /// `Load`. `below`: the tab whose page opened it, if one did. The rest
+    /// as `open_url_below`.
+    pub(super) fn open_new_tab(
+        &self,
+        engine: &Engine,
+        url: &str,
+        opens: NewTabLinks,
+        source: url_policy::Source,
+        context: Option<&str>,
+        below: Option<&str>,
+    ) -> Option<String> {
+        let background = opens != NewTabLinks::Switch;
+        let tab = self.open_url_below(engine, url, background, source, context, below)?;
+        if opens == NewTabLinks::Load {
+            self.load_out_of_sight(engine, &tab);
+        }
+        Some(tab)
+    }
+
+    /// Middle click on back, reload or forward: the page `step` entries
+    /// away in the history of the page in front (`-1` back, `0` the page
+    /// itself, `1` forward) opens in a new tab of its profile, as a page's
+    /// link opened in a new tab does (Settings → Links).
+    pub(super) fn open_history_tab(&self, engine: &Engine, step: i32) {
+        let Some(c) = self.focused_content(None) else {
+            return;
+        };
+        let Some(url) = engine.content_history_url(c, step) else {
+            return;
+        };
+        let context = engine.content_context(c);
+        let (opens, tab) = self.with_state(|s| {
+            let tab = s.content_to_tab.get(&c).cloned();
+            (s.settings.new_tab_links, tab)
+        });
+        self.open_new_tab(
+            engine,
+            &url,
+            opens,
+            url_policy::Source::Page,
+            context.as_deref(),
+            tab.as_deref(),
+        );
+    }
+
+    /// Give tab `id`, opened in the background, its page now, out of sight
+    /// (Settings → Links: a page's links opened in a new tab load at once).
+    /// Each loads as it is opened, not queued as the loads at start are. A
+    /// tab with a page keeps it.
+    pub(super) fn load_out_of_sight(&self, engine: &Engine, id: &str) {
+        if self.content_of(id).is_none() {
+            self.page_of(engine, id);
+            self.push_state(engine);
         }
     }
 
@@ -803,14 +952,33 @@ impl MagnetiteApp {
     /// pinned tab is unloaded and stays. A kept split (`kept_split`) closes
     /// as the one item it is: all its pages are unloaded, and it stays.
     pub(super) fn close_tab(&self, engine: &Engine, tab_id: &str) {
+        self.end_tab(engine, tab_id, false);
+    }
+
+    /// Remove pinned tab `tab_id` from its space: it goes to the archive at
+    /// its pinned page (`archive_pinned`) and comes back from there as a
+    /// Today tab. The row's minus and a middle click do this once its page
+    /// is unloaded; the context menu also while it is loaded.
+    pub(super) fn remove_pinned(&self, engine: &Engine, tab_id: &str) {
+        // The row may be out of date: a sync can have made it a favorite.
+        if self.with_state(|s| s.is_pinned_tab(tab_id)) {
+            self.end_tab(engine, tab_id, true);
+        }
+    }
+
+    /// `close_tab`, or with `remove` `remove_pinned`; the tab after it comes
+    /// to the front if it was there.
+    fn end_tab(&self, engine: &Engine, tab_id: &str, remove: bool) {
+        // A removed tab leaves its kept split; the split's other pages stay.
+        let kept_split = |s: &AppState| if remove { None } else { s.kept_split(tab_id) };
         // Closed by hand: it does not load by itself after all (`load_pinned`).
-        let closed = self.with_state(|s| s.kept_split(tab_id));
+        let closed = self.with_state(|s| kept_split(s));
         let closed = closed.unwrap_or_else(|| vec![tab_id.to_owned()]);
         lock(&self.start_loads)
             .waiting
             .retain(|id| !closed.contains(id));
         let (contents, next, was_active, on_screen) = self.with_state(|s| {
-            let kept = s.kept_split(tab_id);
+            let kept = kept_split(s);
             let closing = kept.clone().unwrap_or_else(|| vec![tab_id.to_owned()]);
             let was_active = s
                 .active_tab_id()
@@ -834,7 +1002,7 @@ impl MagnetiteApp {
             let is_pinned = s.find_tab(tab_id).is_some_and(|(space, _)| {
                 space.is_none_or(|sp| !sp.today.iter().any(|t| t.id == tab_id))
             });
-            let contents: Vec<ContentId> = if is_pinned {
+            let contents: Vec<ContentId> = if is_pinned && !remove {
                 // Pinned items and favorites stay; closing unloads them and
                 // sends them back to their pinned page, which they open at
                 // next time. One that shares a split with a Today tab leaves
@@ -851,6 +1019,8 @@ impl MagnetiteApp {
                     s.detach_content(id)
                 };
                 closing.iter().filter_map(|id| unload(s, id)).collect()
+            } else if remove {
+                s.archive_pinned(tab_id).into_iter().collect()
             } else {
                 s.archive_tab(tab_id).into_iter().collect()
             };
@@ -1031,12 +1201,16 @@ impl MagnetiteApp {
     }
 
     /// Window `win` closed, one of several: its view goes. Its pages went
-    /// to another window or closed with it (`Engine::close_window`).
+    /// to another window or closed with it (`Engine::close_window`). The
+    /// private space ends with the window it is listed in.
     pub(super) fn window_closed(&self, engine: &Engine, win: magnetite_engine::WindowId) {
         // Quitting closes every window; each one stays in the state, so any
         // save from here on keeps them all for the next start.
         if engine.is_quitting() {
             return;
+        }
+        if self.with_state(|s| s.is_private_home(win)) {
+            self.close_private_space(engine);
         }
         let next = engine.current_window();
         self.with_state(|s| {
@@ -1044,6 +1218,17 @@ impl MagnetiteApp {
             s.persist_later();
         });
         lock(&self.visible).remove(&win);
+        // All that is left is the private space's hidden window: the last
+        // window one could see closed. The private space ends, and its
+        // window closes as the last one does.
+        let windows = engine.windows();
+        let hidden_alone = self.with_state(|s| {
+            s.private_hidden && s.private_window().is_some_and(|own| windows == [own])
+        });
+        if hidden_alone {
+            self.close_private_space(engine);
+            engine.close_frame();
+        }
         self.push_state(engine);
     }
 }

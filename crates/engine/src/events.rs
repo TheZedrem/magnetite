@@ -72,6 +72,9 @@ pub enum Shortcut {
     Downloads,
     /// Menu bar: reload the page in front (Chromium takes `Cmd+R` itself).
     Reload,
+    /// Menu bar, `Cmd+Shift+R`: reload the page in front past the cache.
+    /// Chromium had the key in its own main menu, which ours replaces.
+    HardReload,
     /// Menu bar, `Cmd+[` / `Cmd+]`: go back or forward in the page in front.
     Back,
     Forward,
@@ -133,8 +136,11 @@ pub enum DevToolsAction {
 pub enum DownloadState {
     InProgress,
     Finished,
-    /// Cancelled or interrupted.
+    /// Interrupted: the network, the disk or the server.
     Failed,
+    /// Cancelled: in the list (`Engine::control_download`) or in the save
+    /// dialog.
+    Canceled,
 }
 
 /// One download as Chromium reports it (`EngineEvent::Download`).
@@ -152,6 +158,8 @@ pub struct DownloadReport {
     /// Size, when the server said.
     pub total: Option<i64>,
     pub state: DownloadState,
+    /// Paused by the user while it runs (`Engine::control_download`).
+    pub paused: bool,
     /// The web address it was asked from, when a retry can fetch it again
     /// (`Engine::start_download`).
     pub url: Option<String>,
@@ -327,10 +335,12 @@ pub enum EngineEvent {
         microphone: bool,
     },
     /// Another page (or the page itself) started or stopped sharing this
-    /// tab's picture (`tabshare.rs`).
+    /// tab's picture, or this page started or stopped sharing a tab
+    /// (`tabshare.rs`).
     ShareChanged {
         id: ContentId,
         shared: bool,
+        sharing: bool,
     },
     /// Protected playback failed in Chromium page `id`, at `url`
     /// (`protected.rs`), where the system has an engine of its own to play
@@ -364,7 +374,8 @@ pub enum EngineEvent {
         source: UrlSource,
         context: Option<String>,
     },
-    /// An extension opened a tab (`chrome.tabs.create`) and its page exists
+    /// An extension opened a tab (`chrome.tabs.create`), or the page `from`
+    /// did (`window.open`, a link with a target), and its page exists
     /// already: content `id`, loading `url` in the profile `context` (`""`:
     /// the default context) of the page the tab was opened from. The
     /// delegate makes a tab for it, or closes the content.
@@ -372,6 +383,8 @@ pub enum EngineEvent {
         id: ContentId,
         url: String,
         background: bool,
+        /// The page that opened the tab itself; none: an extension did.
+        from: Option<ContentId>,
         context: String,
     },
     Shortcut {

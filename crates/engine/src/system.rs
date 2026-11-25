@@ -54,6 +54,7 @@ pub(crate) mod backend {
     pub(crate) fn go_back(_: ContentId) {}
     pub(crate) fn go_forward(_: ContentId) {}
     pub(crate) fn reload(_: ContentId) {}
+    pub(crate) fn hard_reload(_: ContentId) {}
     pub(crate) fn stop(_: ContentId) {}
     pub(crate) fn focus(_: ContentId) {}
     pub(crate) fn zoom(_: ContentId) -> Option<u32> {
@@ -64,6 +65,9 @@ pub(crate) mod backend {
         None
     }
     pub(crate) fn address_of(_: ContentId) -> Option<String> {
+        None
+    }
+    pub(crate) fn history_url(_: ContentId, _: i32) -> Option<String> {
         None
     }
     // The signature of the backends, which keep the path.
@@ -112,11 +116,11 @@ impl Engine {
     /// is. Empty where there is none.
     pub fn system_engine_name() -> (&'static str, &'static str) {
         if cfg!(target_os = "macos") {
-            ("WebKit", "the Mac's own web engine")
+            ("WebKit", magnetite_ui::t!("app.system_engine.webkit_about"))
         } else if cfg!(target_os = "windows") {
             (
                 "WebView2",
-                "Microsoft Edge's engine, which comes with Windows",
+                magnetite_ui::t!("app.system_engine.webview2_about"),
             )
         } else {
             ("", "")

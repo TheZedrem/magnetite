@@ -7,11 +7,11 @@ use magnetite_engine::{
 };
 use serde_json::Value;
 
-use crate::state::{ArcImport, now};
+use crate::state::{ArcImport, NewTabLinks, now};
 use crate::{lock, trace, url_policy};
 
 use super::commands::UiCommand;
-use super::{EXTENSION_STORE, LinkVariant, MagnetiteApp, WELCOME_URL};
+use super::{DOWNLOADS_URL, EXTENSION_STORE, LinkVariant, MagnetiteApp, WELCOME_URL};
 
 impl EngineDelegate for MagnetiteApp {
     fn on_event(&self, engine: &Engine, event: EngineEvent) {
@@ -39,10 +39,11 @@ impl EngineDelegate for MagnetiteApp {
                 engine.set_downloads(&self.with_state(|s| s.settings.downloads.clone()));
                 engine.set_default_zoom(self.with_state(|s| s.settings.page_zoom));
                 engine.set_languages(&self.with_state(|s| s.settings.languages.clone()));
+                engine.set_device_order(&self.with_state(|s| s.settings.device_order.clone()));
                 // Before the first page: its address decides its engine.
                 engine.set_system_engine_sites(self.system_engine_sites());
                 engine.set_sidebar_width(width);
-                engine.set_top_bar_visible(self.with_state(|s| s.settings.appearance.top_bar));
+                Self::apply_layout(engine, &self.with_state(|s| s.settings.appearance.clone()));
                 engine.set_page_frame(self.with_state(|s| s.settings.appearance.page_frame));
                 if toolbar {
                     engine.set_chrome_toolbar(true);
@@ -145,10 +146,15 @@ impl EngineDelegate for MagnetiteApp {
                 });
                 self.show_state_paced(engine);
             }
-            EngineEvent::ShareChanged { id, shared } => {
+            EngineEvent::ShareChanged {
+                id,
+                shared,
+                sharing,
+            } => {
                 self.with_state(|s| {
                     if let Some(rt) = s.page_runtime(id) {
                         rt.shared = shared;
+                        rt.sharing = sharing;
                     }
                 });
                 self.push_state(engine);
@@ -256,7 +262,7 @@ impl EngineDelegate for MagnetiteApp {
                 let ruled = (source == url_policy::Source::OtherApp)
                     .then(|| self.link_rule_space(&url))
                     .flatten();
-                let (target, from_mini) = self.with_state(|s| {
+                let (target, opens, from_mini, from_tab) = self.with_state(|s| {
                     // A web panel counts as the peek does: narrow, and over
                     // the page, it is no place for a second page.
                     let from_peek = from.is_some()
@@ -272,25 +278,41 @@ impl EngineDelegate for MagnetiteApp {
                         ruled: ruled.is_some(),
                     };
                     let from_mini = from.is_some_and(|c| s.minis.iter().any(|m| m.content == c));
-                    (ask.target(&s.settings.external_links), from_mini)
+                    let target = ask.target(&s.settings.external_links);
+                    // The tab whose page asked, if it was a tab's page.
+                    let from_tab = from.and_then(|c| s.content_to_tab.get(&c).cloned());
+                    let opens = ask.opens(s.settings.new_tab_links);
+                    (target, opens, from_mini, from_tab)
                 });
+                let background = opens != NewTabLinks::Switch;
                 let context = context.as_deref();
-                match target {
-                    Target::Peek => self.open_peek(engine, &url, source, context),
-                    Target::Mini => self.open_mini(engine, &url, source, context),
+                let in_front = match target {
+                    Target::Peek => {
+                        self.open_peek(engine, &url, source, context);
+                        !background
+                    }
+                    Target::Mini => {
+                        self.open_mini(engine, &url, source, context);
+                        false
+                    }
                     Target::Tab => {
                         if let Some(space) = &ruled
                             && self.with_state(|s| s.active_space != *space)
                         {
                             self.activate_space(engine, space);
                         }
-                        self.open_url_from(engine, &url, background, source, context);
+                        let below = from_tab.as_deref();
+                        let tab = self.open_new_tab(engine, &url, opens, source, context, below);
+                        // Asked for in front is not always shown: a tab of
+                        // the hidden private space stays behind.
+                        tab.is_some_and(|t| self.with_state(|s| s.active_tab_id() == Some(&t)))
                     }
-                }
+                };
                 // A link from another app, or what a mini window's page
-                // opened, is in the main window: it comes to the front.
+                // opened, is in the main window: it comes to the front when
+                // it is shown there.
                 let outside = source == url_policy::Source::OtherApp || from_mini;
-                if outside && target != Target::Mini && !background {
+                if outside && in_front {
                     engine.activate_frame();
                 }
             }
@@ -298,8 +320,9 @@ impl EngineDelegate for MagnetiteApp {
                 id,
                 url,
                 background,
+                from,
                 context,
-            } => self.keep_extension_tab(engine, id, &url, background, &context),
+            } => self.keep_extension_tab(engine, id, &url, background, from, &context),
             // Keys and menu bar items from a mini window act on its page.
             EngineEvent::Shortcut {
                 from: Some(id),
@@ -366,7 +389,7 @@ impl EngineDelegate for MagnetiteApp {
             EngineEvent::DevToolsMenu { id, action } => match action {
                 DevToolsAction::Close => engine.content_close_devtools(id),
                 DevToolsAction::Dock(dock) => {
-                    // The choice becomes the setting, as in Settings → Developer.
+                    // The choice becomes the setting, as in Settings → Developer tools.
                     self.with_state(|s| s.settings.devtools_dock = dock);
                     Self::apply_devtools_dock(engine, dock);
                     self.push_state(engine);
@@ -442,10 +465,17 @@ impl EngineDelegate for MagnetiteApp {
                 engine.quit();
             }
             // Nothing closed, but a quit may never come: save as for one.
-            EngineEvent::FrameHidden => self.with_state(|s| {
-                s.persist();
-                s.history.save();
-            }),
+            // The private space's window of its own was the last one: the
+            // private space ends with it, as with any other close.
+            EngineEvent::FrameHidden => {
+                if self.with_state(|s| s.private_window() == Some(s.window)) {
+                    self.close_private_space(engine);
+                }
+                self.with_state(|s| {
+                    s.persist();
+                    s.history.save();
+                });
+            }
             EngineEvent::MemoryPressure(level) => self.unload_under_pressure(engine, level),
             EngineEvent::Tick => {
                 // Installed or removed extensions show up in the sidebar.
@@ -511,6 +541,27 @@ impl EngineDelegate for MagnetiteApp {
         });
         if matches!(cmd, UiCommand::SetSiteShortcuts { .. }) && !site_panel {
             return Err("only the site panel and Settings may do that".into());
+        }
+        // A download's file goes to a page only where the list shows: the
+        // sidebar and "All downloads".
+        let download_list = origin.starts_with(DOWNLOADS_URL)
+            || origin
+                .strip_prefix("magnetite://ui/")
+                .is_some_and(|page| page.is_empty() || page.starts_with(['?', '#']));
+        if matches!(
+            cmd,
+            UiCommand::DragDownload { .. } | UiCommand::OfferDownload { .. }
+        ) && !download_list
+        {
+            return Err("only the download lists may do that".into());
+        }
+        // The cameras and microphones are the main UI page's to report: the
+        // order in Settings is made of what it says.
+        let main_page = origin
+            .strip_prefix("magnetite://ui/")
+            .is_some_and(|page| page.is_empty() || page.starts_with(['?', '#']));
+        if matches!(cmd, UiCommand::MediaDevices { .. }) && !main_page {
+            return Err("only the main page may do that".into());
         }
         // Pictures are stored from Settings and the space dialog alone: the
         // welcome page has no use for them.
@@ -657,11 +708,26 @@ impl Ask {
             Target::Tab
         }
     }
+
+    /// How a tab for this link opens: `Switch` in front, else behind the
+    /// current tab, its page loading at once with `Load`. A page's link
+    /// opened in a new tab (Open Link in New Tab, ⌘-click, middle click)
+    /// does what Settings → Links say (`new_tab_links`); any other link
+    /// keeps what it asked for. Only the tab's opening: such a link from a
+    /// pinned tab is still no peek (`target`).
+    fn opens(&self, new_tab_links: NewTabLinks) -> NewTabLinks {
+        match (self.background, self.source) {
+            (false, _) => NewTabLinks::Switch,
+            (true, url_policy::Source::Page) => new_tab_links,
+            (true, _) => NewTabLinks::Inactive,
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{Ask, Target};
+    use crate::state::NewTabLinks;
     use crate::url_policy::Source;
 
     fn ask(source: Source) -> Ask {
@@ -726,6 +792,32 @@ mod tests {
             ..ask(Source::Page)
         };
         assert_eq!(locked_background.target("tab"), Target::Tab);
+    }
+
+    #[test]
+    fn a_pages_links_opened_in_a_new_tab_open_as_the_setting_says() {
+        let link = Ask {
+            background: true,
+            ..ask(Source::Page)
+        };
+        for setting in [
+            NewTabLinks::Inactive,
+            NewTabLinks::Load,
+            NewTabLinks::Switch,
+        ] {
+            assert_eq!(link.opens(setting), setting);
+        }
+        // What Magnetite's own UI opens in the background stays there, and a
+        // link that asks for the front gets it.
+        let from_ui = Ask {
+            background: true,
+            ..ask(Source::User)
+        };
+        assert_eq!(from_ui.opens(NewTabLinks::Switch), NewTabLinks::Inactive);
+        assert_eq!(
+            ask(Source::Page).opens(NewTabLinks::Inactive),
+            NewTabLinks::Switch
+        );
     }
 
     /// A file handed over by another app or typed in a terminal opens as its

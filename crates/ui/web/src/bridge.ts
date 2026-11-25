@@ -3,6 +3,7 @@
 // Rust -> JS: window.__magnetite.setState(state) and a few UI calls.
 // JS -> Rust: window.magnetiteQuery({request: JSON, onSuccess, onFailure}) (CEF message router).
 
+import { t } from "./i18n";
 import type { ShortcutAction, ShortcutFirst, ShortcutKeys } from "./settings/shortcutKeys";
 import type { Info } from "./settings/types";
 
@@ -152,6 +153,8 @@ export interface TabRuntime {
   microphone: boolean;
   /** A page shares this tab's picture right now (screen sharing). */
   shared: boolean;
+  /** This tab's page shares a tab right now (another one, or its own). */
+  sharing: boolean;
   dev: DevState;
 }
 
@@ -169,7 +172,7 @@ export interface Emulation {
 
 /** A page for developers (`dev.rs`). */
 export interface DevState {
-  /** Served from this computer or a host named in Settings → Developer. */
+  /** Served from this computer or a host named in Settings → Developer tools. */
   local: boolean;
   /** Console errors since the page began to load. */
   errors: number;
@@ -286,6 +289,8 @@ export interface UiState {
   extensions: ExtensionInfo[];
   /** Those of them pinned to the sidebar in that profile, in order. */
   pinned_extensions: string[];
+  /** Tabs whose rows offer to share them in place of the tab a page shares now. */
+  share_targets: Id[];
   /** The page being recorded as a video: its tab, and since when (ms since 1970). */
   recording: { tab: Id | null; since: number } | null;
 }
@@ -343,17 +348,25 @@ export interface Settings {
   search_template: string;
   /** Keywords that search one site from the command bar (`gh rust`). */
   site_searches: SiteSearch[];
+  /** What a link a page opens in a new tab does: waits without a page until opened, loads out of sight, or comes to the front. This device's own. */
+  new_tab_links: "inactive" | "load" | "switch";
+  /** Where the tab of such a link goes in Today: at the top, or below the tab whose page opened it. This device's own. */
+  new_tab_place: "top" | "below";
   external_links: "tab" | "peek" | "mini";
   /** Which space a link from another app opens in, by its site. */
   link_rules: LinkRule[];
-  /** The user's own CSS and JavaScript per site (Settings → Custom CSS & JS). */
+  /** The user's own CSS and JavaScript per site (Settings → User scripts and styles). */
   site_code: SiteCode[];
   /** The system-wide quick search key (⌥⌘N) is on; this device's own choice. */
   quick_search: boolean;
   chrome_toolbar: boolean;
+  /** Unpacked extensions stay on while Developer mode is off; this device's own, applies at the next start. */
+  keep_unpacked_extensions: boolean;
   appearance: Appearance;
   auto_pip: boolean;
   several_windows: boolean;
+  /** With several windows, the private space opens in a window of its own; this device's own choice. */
+  private_window: boolean;
   strip_trackers: boolean;
   /** A web panel closes by itself when a page behind it is used. */
   panel_autoclose: boolean;
@@ -368,9 +381,9 @@ export interface Settings {
   library_opens: LibraryView;
   /** The order Ctrl+Tab goes through the tabs in: by last use, or as the sidebar lists them. */
   tab_order: "recent" | "sidebar";
-  /** Chromium's password manager and autofill: which parts are on (Settings → Passwords & autofill). */
+  /** Chromium's password manager and autofill: which parts are on (Settings → Passwords and autofill). */
   autofill: { passwords: boolean; addresses: boolean; cards: boolean; breach_check: boolean };
-  /** Tell websites not to sell or share the user's data: Global Privacy Control (Settings → Data & privacy). */
+  /** Tell websites not to sell or share the user's data: Global Privacy Control (Settings → Data and privacy). */
   global_privacy_control: boolean;
   /** Where downloads go (Settings → General): `folder` as a whole path, empty for the system's Downloads folder; `ask` to be asked for each file. A patch can empty `folder`; a new one comes from `choose_download_folder`. */
   downloads: DownloadPrefs;
@@ -378,8 +391,12 @@ export interface Settings {
   page_zoom: number;
   /** Spell check in text fields, and the languages websites are asked for, the preferred one first, as language tags; empty for the system's (Settings → General). */
   languages: { spellcheck: boolean; languages: string[] };
-  /** The ad blocker (Settings → Ad blocking); this device's own choice, never synced. */
-  /** Developer features (Settings → Developer). */
+  /** The language of Magnetite's own texts; null: the system's. Counts from the next start. */
+  language: string | null;
+  /** The cameras and microphones websites get first, the preferred first (Settings → Permissions), by `MediaDevice` id; empty for the system's order. This device's own, never synced. */
+  device_order: { cameras: string[]; microphones: string[] };
+  /** The ad blocker (Settings → Content blocking); this device's own choice, never synced. */
+  /** Developer features (Settings → Developer tools). */
   developer: { enabled: boolean; hosts: string[] };
   /** Which sites the system's own web engine shows (Settings → Protected video): the known streaming services, and sites of the user's own, by host. This device's own, never synced. */
   system_engine: { known: boolean; auto: boolean; sites: string[]; chromium: string[] };
@@ -440,6 +457,8 @@ export interface Appearance {
   sidebar_width: number;
   /** Navigation, address and window buttons in a bar across the top. */
   top_bar: boolean;
+  /** The side the sidebar is docked on; the right counts only with the top bar (`dockedSide`). */
+  sidebar_side: SidebarSide;
   /** A row of extension icons below the sidebar's address, in place of the icons in its title band. */
   extension_bar: boolean;
   /** When the frame shows around the pages (`windowed`: not in full screen); without it they reach the window's edges. */
@@ -447,6 +466,31 @@ export interface Appearance {
   /** How each space looks beyond its colour, by space id; a space without an entry has `DEFAULT_LOOK`. Kept on this device. */
   looks: Record<Id, SpaceLook>;
 }
+
+/** A side of the window the sidebar can be docked on. */
+export type SidebarSide = "left" | "right";
+
+/**
+ * The side the sidebar is docked on now: the chosen one with the top bar on,
+ * the left without it, where the window's buttons need the sidebar's top
+ * band (`Appearance::docked_side`).
+ */
+export const dockedSide = (a: Pick<Appearance, "top_bar" | "sidebar_side">): SidebarSide => (a.top_bar ? a.sidebar_side : "left");
+
+/**
+ * The layouts Settings and the first start offer: where back, forward and
+ * the address sit, and with the top bar the side of the sidebar.
+ */
+export const LAYOUTS = {
+  sidebar: { top_bar: false, sidebar_side: "left" },
+  top_bar: { top_bar: true, sidebar_side: "left" },
+  top_bar_right: { top_bar: true, sidebar_side: "right" },
+} as const satisfies Record<string, Pick<Appearance, "top_bar" | "sidebar_side">>;
+export type Layout = keyof typeof LAYOUTS;
+
+/** Which of the `LAYOUTS` appearance `a` has. */
+export const layoutOf = (a: Pick<Appearance, "top_bar" | "sidebar_side">): Layout =>
+  !a.top_bar ? "sidebar" : dockedSide(a) === "right" ? "top_bar_right" : "top_bar";
 
 /** One space's look beyond its colour. */
 export interface SpaceLook {
@@ -489,6 +533,12 @@ export interface SyncSettings {
   last_error: string | null;
 }
 
+/**
+ * The profile a new space or favorite runs in: one there is, a new one by
+ * this name, or a private one of its own.
+ */
+export type ChosenProfile = { id: Id } | { new: string } | "private";
+
 export type Command =
   | { cmd: "ready" }
   | { cmd: "activate_tab"; id: Id }
@@ -500,7 +550,10 @@ export type Command =
   | { cmd: "pin_extension"; id: string; pinned: boolean; profile?: Id }
   | { cmd: "extension_options"; id: string }
   | { cmd: "go_forward" }
+  /** Middle click on back (-1), reload (0) or forward (1): that page of the front page's history in a new tab. */
+  | { cmd: "open_history_tab"; step: -1 | 0 | 1 }
   | { cmd: "reload"; id?: Id }
+  /** The system's share menu at (`x`, `y`) on the screen (`screenX`, `screenY`). */
   | { cmd: "share"; id: Id; x: number; y: number }
   /** `notify`: the sidebar shows the result too (for a sender that closes at once). */
   | { cmd: "copy_link"; variant: LinkVariant; notify?: boolean }
@@ -513,6 +566,7 @@ export type Command =
   | { cmd: "capture_cancel" }
   | { cmd: "capture_copy"; notify?: boolean }
   | { cmd: "capture_save" }
+  /** As `share`, for the last capture. */
   | { cmd: "capture_share"; x: number; y: number }
   | { cmd: "capture_dismiss" }
   | { cmd: "site_permissions" }
@@ -545,14 +599,18 @@ export type Command =
   | { cmd: "prev_space" }
   | { cmd: "pin"; id: Id }
   | { cmd: "unpin"; id: Id }
+  | { cmd: "remove_pinned"; id: Id }
   | { cmd: "reset_tab"; id: Id }
   | { cmd: "rename_tab"; id: Id; title: string }
   | { cmd: "set_keep_active"; id: Id; keep: boolean }
   | { cmd: "set_web_panel"; id: Id; panel: boolean }
   | { cmd: "set_panel_mobile"; id: Id; mobile: boolean }
   | { cmd: "toggle_web_panel"; id: Id }
-  /** A new space; it becomes the current one unless `stay` is set. */
-  | { cmd: "new_space"; title: string; icon?: string; stay?: boolean }
+  /**
+   * A new space; it becomes the current one unless `stay` is set. It runs in
+   * `profile`; without it, in the main profile.
+   */
+  | { cmd: "new_space"; title: string; icon?: string; stay?: boolean; profile?: ChosenProfile }
   | { cmd: "rename_space"; id: Id; title?: string; icon?: string }
   | { cmd: "delete_space"; id: Id }
   | { cmd: "move_space"; id: Id; index: number }
@@ -596,11 +654,13 @@ export type Command =
   | { cmd: "make_default_browser" }
   /** The system's dialog for the folder downloads are saved to; answers with the settings' `downloads` once it is closed. */
   | { cmd: "choose_download_folder" }
-  /** What is named changes; `downloads` and `languages` may each name one of their two parts. */
-  | { cmd: "set_settings"; settings: Partial<Omit<Settings, "downloads" | "languages">> & { downloads?: Partial<DownloadPrefs>; languages?: Partial<Settings["languages"]> } }
+  /** What is named changes; `downloads`, `languages` and `device_order` may each name one of their two parts. */
+  | { cmd: "set_settings"; settings: Partial<Omit<Settings, "downloads" | "languages" | "device_order">> & { downloads?: Partial<DownloadPrefs>; languages?: Partial<Settings["languages"]>; device_order?: Partial<Settings["device_order"]> } }
   /** Store an own image (WebP as base64) for `slot` of space `space`, or remove it (`null`). Settings page only. */
   | { cmd: "set_appearance_image"; slot: "empty" | "sidebar"; space: Id; data: string | null }
   | { cmd: "get_settings" }
+  /** The cameras and microphones connected now. The main page alone. */
+  | { cmd: "media_devices"; cameras: MediaDevice[]; microphones: MediaDevice[] }
   | { cmd: "sync_create"; server: string; invite?: string }
   | { cmd: "sync_join"; server: string; words: string }
   | { cmd: "sync_now" }
@@ -609,6 +669,8 @@ export type Command =
   | { cmd: "sync_delete_chain" }
   | { cmd: "new_profile"; name: string; ephemeral?: boolean }
   | { cmd: "rename_profile"; id: Id; name: string }
+  /** Profile `id` to place `index` of the lasting profiles, counted without it. */
+  | { cmd: "move_profile"; id: Id; index: number }
   | { cmd: "delete_profile"; id: Id }
   /** `synced` false keeps the space on this device alone. */
   | { cmd: "set_space_synced"; id: Id; synced: boolean }
@@ -666,10 +728,20 @@ export type Command =
   | { cmd: "show_archive" }
   | { cmd: "downloads" }
   | { cmd: "open_download"; id: Id; reveal?: boolean }
-  /** Put a finished download's file, or its path as text, on the clipboard. */
-  | { cmd: "copy_download"; id: Id; what: "file" | "path" }
+  /** Put a finished download's file or its path, or a download's link (`link`), on the clipboard. */
+  | { cmd: "copy_download"; id: Id; what: "file" | "path" | "link" }
   /** Fetch a failed download again (`retryable`); it comes back as a new entry. */
   | { cmd: "retry_download"; id: Id }
+  /** Pause, resume or cancel a running download. */
+  | { cmd: "control_download"; id: Id; what: "pause" | "resume" | "cancel" }
+  /** Off the list; the file stays. */
+  | { cmd: "remove_download"; id: Id }
+  /** The file to the system's trash; the entry stays. */
+  | { cmd: "trash_download"; id: Id }
+  /** macOS: drag the file out from the pointer (fails once the button is up). */
+  | { cmd: "drag_download"; id: Id }
+  /** Elsewhere: the page's next drag picker takes the file (`downloadDrag.ts`). */
+  | { cmd: "offer_download"; id: Id }
   | { cmd: "clear_downloads" }
   | { cmd: "show_downloads" }
   /** One of Chromium's own pages (saved passwords, addresses, cards) as a peek, in the logins of `profile`. */
@@ -691,28 +763,40 @@ export type Command =
   | { cmd: "answer_permission"; id: string; answer: PromptAnswer }
   | { cmd: "sidebar_width"; width: number; done?: boolean }
   | { cmd: "web_panel_width"; width: number | null; done?: boolean }
+  | { cmd: "web_panel_grip"; x?: number; done?: boolean }
   | { cmd: "update_status" }
   | { cmd: "check_updates" }
   | { cmd: "install_update" }
+  /** Quit and start again (a new language counts from the next start). */
+  | { cmd: "restart" }
   | { cmd: "open_update_page" }
+  | { cmd: "open_software_centre" }
   | { cmd: "set_tab_profile"; id: Id; profile: Id | null }
   | { cmd: "set_favorite_spaces"; id: Id; spaces: Id[] }
   | { cmd: "move_favorite"; id: Id; index: number }
-  | { cmd: "add_favorite"; url: string }
+  /** A new favorite, last in the list of `profile`; without it, of the main profile. */
+  | { cmd: "add_favorite"; url: string; profile?: ChosenProfile }
+  /** Favorite `id` goes to `url` from now on; its page loads it. */
+  | { cmd: "set_favorite_address"; id: Id; url: string }
+  /** The path of the data folder to the clipboard. */
+  | { cmd: "copy_data_dir" }
+  /** The data folder in the system's file manager. */
+  | { cmd: "open_data_dir" }
   | { cmd: "pinned_to_bookmarks"; space: Id; remove?: boolean }
   | { cmd: "clear_bookmarks"; space: Id }
   | { cmd: "duplicate_favorite"; id: Id }
   | { cmd: "media"; id: Id; action: MediaAction }
   | { cmd: "set_muted"; id: Id; muted: boolean }
   | { cmd: "picture_in_picture"; id: Id }
+  | { cmd: "share_tab_instead"; id: Id }
   | { cmd: "import_sources" }
   /** Read browser `key` and say what an import would add; nothing is added. */
   | { cmd: "import_preview"; key: string }
   | { cmd: "import_from"; key: string }
   /** The text of a bookmarks file (the HTML browsers export): its bookmarks join the current space's. */
   | { cmd: "import_bookmarks"; html: string; space?: Id }
-  /** The bookmarks of space `space`, or of every space, as the text of a file. */
-  | { cmd: "export_bookmarks"; format: BookmarkFormat; space?: Id }
+  /** The bookmarks of the spaces `spaces`, or of every space when none is named, as the text of a file. */
+  | { cmd: "export_bookmarks"; format: BookmarkFormat; spaces?: Id[] }
   | { cmd: "shortcut"; shortcut: string | { select_tab: number } | { select_space: number } }
   | { cmd: "set_shortcut"; action: ShortcutAction; keys: string | null }
   | { cmd: "set_shortcut_first"; action: ShortcutAction; first: ShortcutFirst }
@@ -797,6 +881,12 @@ export interface SplitDropFrame {
   panes: SplitDropPane[];
 }
 
+/** A camera or microphone as Chromium names it. `id` is what the order keeps: `default` for the system's default microphone, else `label`. */
+export interface MediaDevice {
+  id: string;
+  label: string;
+}
+
 /**
  * Replies of the commands that answer with data (`handle_command` in
  * crates/app/src/app/commands.rs). `{ image?: undefined }` and the like stand for the
@@ -819,6 +909,8 @@ interface Replies {
   /** The recorded page's next picture (a JPEG, base64), or the end. */
   dev_record_frame: { frame?: string; done?: boolean };
   new_profile: { id: Id };
+  add_favorite: { id: Id; profile: Id };
+  copy_data_dir: { ok: boolean };
   export_bookmarks: { text: string; name: string; bookmarks: number };
   smart_save: { id: Id };
   smart_connect: Account;
@@ -890,8 +982,6 @@ declare global {
       record: () => void;
       /** The recording is in the Downloads folder as `name`. */
       recordingReady: (r: { name: string }) => void;
-      /** macOS: a two-finger swipe began somewhere in the app. */
-      swipeBegan: () => void;
       /** The window this page is in has this size now, in window points. */
       windowSize: (width: number, height: number) => void;
       /** The empty page: where the pages over it are now. */
@@ -938,6 +1028,12 @@ export interface DownloadEntry {
   risky: boolean;
   /** Failed, and the app can fetch it again: in the run it failed in. */
   retryable: boolean;
+  /** Failed because it was cancelled. */
+  canceled: boolean;
+  /** Running, but paused. */
+  paused: boolean;
+  /** The app knows the link it came from: in the run it started in. */
+  link: boolean;
 }
 
 /** What a permission prompt asks for (`PromptKind` in the engine). */
@@ -979,13 +1075,26 @@ export type UpdateStatus =
   | { state: "checking" }
   | { state: "up_to_date"; checked_at: number }
   | { state: "available"; version: string; notes_url: string; installable: boolean }
+  /** A newer release is out, and the system's package manager installs it. */
+  | { state: "system_update"; version: string; notes_url: string }
   | { state: "installing"; version: string }
+  /** The check found no answer. */
+  | { state: "check_failed"; error: string }
+  /** The install, or a system package's restart, failed. */
   | { state: "failed"; error: string };
+
+/** How the package manager updates an rpm or deb install. */
+export interface SystemPackage {
+  /** The terminal command that installs the update (null: unknown package). */
+  command: string | null;
+  /** The software centre "open_software_centre" opens, by name. */
+  centre: string | null;
+}
 
 export interface UpdateInfo {
   status: UpdateStatus;
   /** An rpm or deb install, also once `status` has moved on from "system". */
-  system: boolean;
+  system: SystemPackage | null;
   /** The running version. */
   version: string;
 }
@@ -1046,9 +1155,29 @@ const prompts = cached(() => send({ cmd: "permission_prompts" }).then((r) => r.i
 const updates = cached(() => send({ cmd: "update_status" }).then((u) => (u.status ? u : undefined)));
 const notices = signal<string>();
 const captures = signal<CaptureEvent>();
-const swipes = signal();
 const records = signal();
 const pageCards = cached<PageCards>();
+
+/**
+ * Where this page's top left corner lies on the screen, as the last pointer
+ * event over it showed. `window.screenX` and `screenY` give the corner of the
+ * whole window, where a page docked inside the frame (the sidebar on the
+ * right or below the top bar) does not begin.
+ */
+let pageOrigin: { x: number; y: number } | null = null;
+addEventListener("pointermove", (e) => (pageOrigin = { x: e.screenX - e.clientX, y: e.screenY - e.clientY }), { capture: true, passive: true });
+
+/**
+ * The point on the screen where what click `e` opens belongs (the share
+ * menu): the pointer's, or for a click made with the keyboard, which has no
+ * pointer (`detail` 0), the middle of the clicked element's bottom edge.
+ */
+export function screenPoint(e: { detail: number; screenX: number; screenY: number; currentTarget: Element }) {
+  if (e.detail > 0) return { x: e.screenX, y: e.screenY };
+  const r = e.currentTarget.getBoundingClientRect();
+  const origin = pageOrigin ?? { x: window.screenX, y: window.screenY };
+  return { x: origin.x + r.left + r.width / 2, y: origin.y + r.bottom };
+}
 
 /**
  * Keep the window's size where the styles read it (`--win-w`, `--win-h`):
@@ -1079,7 +1208,6 @@ window.__magnetite = {
   captureBusy: ({ what }) => captures.emit({ kind: "busy", what }),
   record: records.emit,
   recordingReady: ({ name }) => captures.emit({ kind: "recorded", name }),
-  swipeBegan: swipes.emit,
   windowSize,
   pageCards: pageCards.emit,
 };
@@ -1088,12 +1216,14 @@ windowSize(window.outerWidth, window.outerHeight);
 
 /**
  * Where the pages lie over the empty page, in window points: the size of the
- * page area they were laid out in, and each page's (and docked DevTools')
- * `[x, y, width, height]` in it.
+ * page area they were laid out in, how far inside its edges they stay (the
+ * frame around the page; 0 without it), and each page's (and docked
+ * DevTools') `[x, y, width, height]` in it.
  */
 export interface PageCards {
   width: number;
   height: number;
+  inset: number;
   cards: [x: number, y: number, width: number, height: number][];
 }
 /** The empty page: the pages over it, now and whenever they move. */
@@ -1120,8 +1250,6 @@ export const onOpenHistory = historyOpens.on;
 export const onOpenArchive = archiveOpens.on;
 /** Results of the capture tool, for the sidebar toast. */
 export const onCapture = captures.on;
-/** macOS: each two-finger swipe as it begins, anywhere in the app. */
-export const onSwipeBegan = swipes.on;
 export const onSiteDataCleared = clearReports.on;
 /** Copy results from keyboard shortcuts pressed in a page window. */
 export const onCopied = copies.on;
@@ -1200,18 +1328,22 @@ export function splitGroup(state: UiState, split: SplitNode, id: Id): Id[] {
 /** The app runs on macOS (Finder, ⌘ shortcuts). */
 export const IS_MAC = navigator.userAgent.includes("Mac");
 
+/** The app runs on Windows (Explorer, the Recycle Bin). */
+export const IS_WINDOWS = navigator.userAgent.includes("Windows");
+
 /**
  * A shortcut as this system writes it. On macOS `mac` as it is ("⇧⌘T");
  * elsewhere `other` when the keys differ there, or else `mac` with its
- * modifier signs spelled out, ⌘ being Ctrl ("Ctrl+Shift+T").
+ * modifier signs spelled out in the page's language, ⌘ being Ctrl
+ * ("Ctrl+Shift+T").
  */
 export function keyLabel(mac: string, other?: string): string {
   if (IS_MAC) return mac;
   if (other) return other;
   const [, mods = "", key = ""] = /^([⌘⌥⇧⌃]*)(.*)$/u.exec(mac) ?? [];
   const names: string[] = [];
-  if (mods.includes("⌘") || mods.includes("⌃")) names.push("Ctrl");
-  if (mods.includes("⌥")) names.push("Alt");
-  if (mods.includes("⇧")) names.push("Shift");
+  if (mods.includes("⌘") || mods.includes("⌃")) names.push(t("settings.keys.ctrl"));
+  if (mods.includes("⌥")) names.push(t("settings.keys.alt"));
+  if (mods.includes("⇧")) names.push(t("settings.keys.shift"));
   return [...names, key.trim()].filter(Boolean).join("+");
 }

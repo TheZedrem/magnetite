@@ -3,14 +3,18 @@
 The sidebar is Magnetite's main control. It holds the address row, the
 favorites, the pinned and Today tabs of the current space, and the space
 switcher. It is a page of its own (`magnetite://ui/`) docked at the left of
-the window; the web pages take the rest.
+the window, or with the top bar at the right (below); the web pages take
+the rest.
 
 ## Layout
 
 From top to bottom:
 
 1. **Title band**: window buttons, the sidebar button, pinned extensions
-   (`extensions.md`), back, forward and reload.
+   (`extensions.md`), back, forward and reload. A middle click on back or
+   forward opens the page it would go to in a new tab, and on reload the
+   page itself; such a tab opens as a page's link opened in a new tab does
+   ("Tab rows"), in the page's profile. The top bar's buttons do the same.
 2. **Address row**: site controls, the host of the current page and a
    copy-link button. A click on the host opens the command bar with the
    address (`command-bar.md`). An open peek shows its controls here instead.
@@ -23,9 +27,10 @@ From top to bottom:
 5. **Space title**, then the **pinned** tabs and folders of that space
    (`spaces.md`). Only the current space is rendered.
 6. A divider with **Clear**, which archives all Today tabs of the space.
-7. The **New Tab** row, then the **Today** tabs. New tabs appear at the top.
+7. The **New Tab** row, then the **Today** tabs. New tabs appear at the top
+   (a page's new tab can go below its tab instead, "Tab rows" below).
 8. **Footer**: the button for bookmarks, the history, downloads and the
-   archive (`bookmarks.md`, `history.md`, `archive.md`; its menu also opens
+   archive (`bookmarks.md`, `history.md`, `downloads.md`, `archive.md`; its menu also opens
    Settings), one icon
    per space, and
    "+" (New Space, Private Space, New Folder, New Smart Folder, New Split,
@@ -57,7 +62,7 @@ the row turns the icon into a back arrow that takes the page back.
   opened in the background and was not viewed yet.
 - A click shows the tab and loads its page if needed. Tabs without a loaded
   page are dimmed. A page is unloaded once it has been off screen for more
-  than 4 hours (Settings → Tabs & archive: 10 minutes, 30 minutes,
+  than 4 hours (Settings → Tabs and archive: 10 minutes, 30 minutes,
   2, 4 or 12 hours, or never), unless it has media, is being shared, is the tab its space
   returns to, is a favorite or pinned, or is kept active. When the system runs short
   of memory, such pages are unloaded without waiting, also with "never":
@@ -68,7 +73,31 @@ the row turns the icon into a back arrow that takes the page back.
   for the space's empty window (`spaces.md`, "Look").
 - **Favorites and pinned tabs stay loaded** once opened, until they are
   closed, also when the system runs short of memory.
-- **Load pinned tabs at start** (Settings → Tabs & archive, off by
+- **Links opened in a new tab** (Open Link in New Tab, `Cmd`+click,
+  middle click on a page's link) become Today tabs behind the current
+  one, without a page until they are opened. Settings → Links → "Links
+  opened in a new tab" can instead load them in the background, or switch
+  to the new tab. The choice is this device's own, `settings.new_tab_links`
+  (`"inactive"`, `"load"` or `"switch"`) in `state.json`; it is not
+  synced. A tab of the hidden private space stays behind in every case.
+- **Where such a tab goes.** At the top of Today, as every new tab. With
+  Settings → Links → "Where the new tab goes" set to "below the tab it came
+  from", a tab that a tab's page opens (a link in a new tab, `window.open`,
+  a middle click on back, forward or reload) goes directly below that tab
+  when it is in Today; the tabs the same page opened before, and the tabs
+  those opened, stay between them, so several links read in the order they
+  were opened. Below a split means below its row, which shows at its first
+  page that has a row (its other pages show none); a split whose row is with
+  the pinned tabs leaves the tab at the top. The tabs a split's pages opened
+  count as its row's. The tab of a pinned tab, a favorite, a peek, a mini
+  window, a web panel or an extension, and one that goes to another space,
+  is at the top; so are a link from another app (no tab opened it, and a
+  rule may send it to another space), the command bar's new tab, kept peeks
+  and mini windows and restored tabs. Which tab opened which is not saved:
+  after a restart the next tab of a page goes directly below it. This
+  device's own, `settings.new_tab_place` (`"top"` or `"below"`); it is not
+  synced.
+- **Load pinned tabs at start** (Settings → Tabs and archive, off by
   default): the favorites and pinned tabs of every space load their pages
   in the background when Magnetite starts, three at a time, so none waits
   for its first click. Web panels and tabs that are no web address
@@ -76,17 +105,50 @@ the row turns the icon into a back arrow that takes the page back.
 - Closing a favorite or a pinned tab unloads it and takes it back to its
   pinned page, which it opens at next time. Its title stays the last page's
   until then.
+- A pinned tab without a loaded page, at its pinned page, has nothing to
+  close: on hover its row shows a minus in place of the close button, which
+  removes the tab from the space. (Away from its pinned page, the close
+  button takes it back there first.) It goes to the archive at its pinned
+  page, under its own title if its page is loaded there, else that page's
+  title from the history, never the title of another page it was left on,
+  and comes back from there as a Today tab (`archive.md`). One of
+  Magnetite's own pages or of a private profile just closes, also from the
+  menu, and is gone for good. A row whose page was just closed with its
+  button or a middle click keeps the close button until the pointer leaves.
+- After a click that takes a row away, the rows below move up under the
+  pointer. The second click of a double click that lands on another
+  element than the first does nothing on a pinned tab (close, minus,
+  middle click), on "Clear", on a folder row and its buttons, on a snoozed
+  item's "Wake now", on a split row's cell and on a tab of another device.
+  So a double click removes one pinned tab and never unloads the next
+  one, archives all of Today, opens a folder for renaming, breaks up a
+  split or takes over another device's tab. A double click on one element
+  works as before, and quick clicks in one place on Today tabs close one
+  tab after another.
 - **Keep active** in the menu of a Today tab spares that tab: its page is
   never unloaded for being off screen, and it is not auto-archived. A check mark shows it in the menu and a small flash on the
   row; the same entry lets the tab sleep again. Closing the tab ends it.
 - Double-click renames a tab; "Use page title" in the context menu undoes
   it. A favorite is renamed from its context menu, in a row under the
-  tiles of its list. Middle-click closes a tab.
+  tiles of its list. Middle-click does what the row's close button or
+  minus does; on an item a smart folder got from its source it closes,
+  which does nothing without a loaded page (such an item snoozes instead).
+  It does nothing on a row while it is being renamed or a snooze time is
+  being picked.
 - The context menu has the actions that fit the tab, among them Reload,
   Share…, Copy link, Pin tab, Unpin tab, Add to favorites, Remove from
   favorites, Open in split view, Duplicate tab, Rename, Move to another
-  space, and Archive (Today) or Close. "Duplicate tab" opens the tab's
+  space, and Archive (Today) or Close. Close is there only while a
+  favorite's or pinned tab's page is loaded, or while a favorite is away
+  from its pinned page (Close takes it back), since otherwise it would do
+  nothing; a pinned tab also has "Remove from pinned tabs", loaded or not,
+  except an item a smart folder got from its source, which the next
+  refresh would bring back. "Duplicate tab" opens the tab's
   address as a new Today tab; a favorite has "Duplicate favorite" instead.
+- With one other space, the row names it ("Move to Work"). With more,
+  "Move to another space" shows them as a list in the menu's place, below a
+  row back to the menu; past ten spaces the list scrolls. A menu taller
+  than the window starts at the window's top and scrolls.
 
 ## Shared tabs
 
@@ -103,7 +165,19 @@ the share dialog), that tab is marked wherever it shows:
   loading another page.
 - A shared tab is not unloaded or archived in the background.
 
-Sharing a window or the whole screen marks no tab.
+While a page shares a tab, the rows of the other loaded tabs of that
+page's profile show a share button left of the close button on hover. It
+shares that tab in place of the shared one, as Chromium's "Share this tab
+instead" does: no dialog, and the tab in front stays in front. The mark
+moves with the share. The sharing page's own tab and tabs without a loaded
+page get no button, as Chromium has no tab to switch to there. A page that
+asked for no switching (`surfaceSwitching: "exclude"`) keeps its tab; the
+button does nothing then.
+
+Sharing a window or the whole screen marks no tab. On macOS a shared
+Magnetite window shows the sidebar and the pages in it, as on screen; that
+takes Magnetite's CEF build with `window-share.patch`, and the Screen
+Recording permission, as sharing any other app's window does.
 
 How it works: CEF does not say which tab a capture shows, so the pages
 tell. Every web page gets a capture handle, a random text set with
@@ -123,8 +197,16 @@ Not marked, for that reason:
 - a page that sets a capture handle of its own, which replaces ours;
 - captures started by an extension.
 
+The share button needs Magnetite's CEF build with `tab-share-instead.patch`
+(named in its `magnetite-patches.txt`). Chromium puts a sharing bar on
+every tab of the profile while a page shares a tab, and its "Share this
+tab instead" button on the tabs it can switch to. CEF has no call for it,
+so the patch lets the app press that button of a given tab. With the
+official CEF there is no button.
+
 Code: `crates/engine/src/tabshare.rs`, `tabshare_hook.js`;
-`crates/app/src/state/tabs.rs` (`in_use`); `crates/ui/web/src/Rows.tsx`.
+`crates/app/src/state/tabs.rs` (`in_use`, `share_targets`);
+`crates/ui/web/src/Rows.tsx`.
 
 ## Moving tabs
 
@@ -146,7 +228,9 @@ Code: `crates/engine/src/tabshare.rs`, `tabshare_hook.js`;
   another page on screen, else the space's first tab). With none left, no
   tab is in front; a closed pinned tab does not load again by itself.
 - "Remove from favorites" and "Move to …" put the tab at the top of Today,
-  in the current space or the chosen one.
+  in the current space or the chosen one. Where the spaces use more than
+  one profile, each space to move to shows its profile in a small box
+  after its name, so two spaces of the same name can be told apart.
 - Moving does not reload the page, unless the tab lands in another
   profile: then it loads again there. A tab that enters Pinned or the favorites
   takes its current address as home page if it has none; a tab that enters
@@ -156,7 +240,8 @@ Code: `crates/engine/src/tabshare.rs`, `tabshare_hook.js`;
 
 - Every profile has its own list of favorites, and a favorite runs in the
   profile of its list: its cookies and logins are that profile's. The lists
-  stand one below the other, in the order of the profiles.
+  stand one below the other, in the order of the profiles (Settings →
+  Profiles sorts them).
 - With favorites in the default profile only, the list has no title. With
   more than one list, or when the only one belongs to another profile, each
   list is titled with its profile's name. A click on a title collapses or
@@ -173,7 +258,14 @@ Code: `crates/engine/src/tabshare.rs`, `tabshare_hook.js`;
   (`split-view.md`).
 - A favorite shows in every space, or only in the spaces it names. The
   context menu has "Show in every space" and "Show only in <the current
-  space>"; Settings → Spaces → Favorites has the choice for every favorite
+  space>"; Settings → Favorites lists every favorite with its name and,
+  beside it, the address it goes to, deletes one from its row (a second
+  click confirms, as for every deletion there; its page moves to the
+  archive), and has a page per favorite (as
+  Settings → Spaces has per space) with its name, its address to change (the
+  favorite goes there from then on, and its page loads it at once; what is
+  no address of a website is refused), its profile, its deletion and the
+  choice for that favorite
   and any space, or several of them. So a space can have favorites of its own next to those
   all spaces share. A new favorite shows in every space. A favorite for
   one space only is left out of that space's Ctrl+Tab order and web panel
@@ -213,9 +305,11 @@ window and the keyboard. `Cmd+S` shows it again. (On Windows the
 window's buttons are in a row above the pages at the top right, with or
 without the sidebar, unless the top bar is on, which has them.) While it is
 hidden on macOS or Windows,
-moving the pointer to the window's left edge slides the sidebar out over the
-pages, along the window's whole height, without taking the keyboard from the
-page. It leaves when the pointer does, or on Esc; its sidebar button or
+moving the pointer to the window's edge on the sidebar's side slides the
+sidebar out over the pages, along the window's whole height, without taking
+the keyboard from the page. Where a page reaches that edge (no frame around
+the page) the strip that reacts is 3 points wide instead of 8, so the
+page's own edge, its scrollbar on the right, stays in reach. It leaves when the pointer does, or on Esc; its sidebar button or
 `Cmd+S` docks it again. The sidebar is docked at every start.
 
 The pages cover the window's close, minimize and full screen buttons while
@@ -223,7 +317,7 @@ the sidebar is hidden, so the sidebar that slides out has them, in its title
 band. With the top bar on they stay in the top bar. The gap above the pages
 still drags the window.
 
-Dragging the sidebar's right edge sets its width (220 to 360 points, 264 by
+Dragging the sidebar's edge towards the pages sets its width (220 to 360 points, 264 by
 default; double-click resets). Settings → Appearance has the width too, plus
 text size (85 to 130 %), row density (compact, comfortable, spacious), the
 layout and the frame around the page (both below).
@@ -248,6 +342,12 @@ switches at once, without a restart.
   windows just below the bar.
 - The sidebar keeps the rest: favorites, tabs, the footer. Hidden (`Cmd+S`),
   it still slides out over the pages, below the bar.
+- Layout → **Top bar, sidebar right** docks the sidebar at the right of the
+  window, below the bar. The pages, the edge that slides out the hidden
+  sidebar and web panels (`web-panels.md`) move with it. Only with the top
+  bar, which has the window's buttons: without it they would lie over the
+  pages. Turning the bar off ("Toggle top bar") docks the sidebar at the
+  left; turning it on again puts it back at the right.
 - Empty space in the bar drags the window; a double-click maximizes it.
 
 ## Frame around the page
@@ -279,12 +379,13 @@ without a restart, and is the same in every window.
 | Pin or unpin the active tab | Cmd+D |
 | Show or hide the sidebar | Cmd+S |
 | Back / forward / reload | Cmd+[ / Cmd+] / Cmd+R |
+| Reload without the cache: the page and its files are fetched anew; cookies and storage stay | Cmd+Shift+R |
 | History | Cmd+Y |
 | Print the page | Cmd+P |
 | Find in the page / next / previous match | Cmd+F / Cmd+G / Cmd+Shift+G |
 
 These are the keys until the user changes them (`shortcuts.md`); the digits,
-back, forward and reload are fixed. "Show or hide the sidebar", "Pin or
+back, forward and both reloads are fixed. "Show or hide the sidebar", "Pin or
 unpin the active tab", print and find go to the page first, which may use
 the key itself. The six shortcuts above "Pin or unpin" are taken before the
 page sees the key.
@@ -299,7 +400,7 @@ way ends the round. The list never takes the keyboard.
 
 | Setting | Values | Default |
 |---|---|---|
-| Settings → Tabs & archive → "Ctrl+Tab goes through the tabs" | by last use, in sidebar order | by last use |
+| Settings → Tabs and archive → "Ctrl+Tab goes through the tabs" | by last use, in sidebar order | by last use |
 
 In sidebar order the two keys go through the rows of the current space in
 the order of `Cmd+1` to `Cmd+9`: the pinned tabs, those in open folders
@@ -322,7 +423,9 @@ only.
 Icons: for a page in the default profile the sidebar shows the icon the page
 reported (its address is kept per tab in `state.json`). Otherwise it uses
 the local cache, `<data-dir>/favicons/<host>.png`, written when a page loads
-(never for a private profile). Without an icon the row shows the first
+(never for a private profile). A page of a private profile fetches its icon
+itself, in its own context, and the sidebar shows it from memory; it is
+not saved. Without an icon the row shows the first
 letter of the host. The sidebar never fetches the icon of a site that was
 not opened.
 
@@ -333,5 +436,5 @@ not opened.
 
 Code: `crates/core/src/{model,sidebar}.rs`, `crates/app/src/app/tabs.rs`,
 `crates/app/src/state/{tabs,folders,profiles}.rs`,
-`crates/engine/src/{keys,floatbar,favicon}.rs`,
+`crates/engine/src/{keys,frame,floatbar,favicon}.rs`,
 `crates/ui/web/src/{App,Rows}.tsx`.

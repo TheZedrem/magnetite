@@ -32,12 +32,12 @@ impl MagnetiteApp {
     pub(super) fn sync_connect(&self, job: Job) -> Result<(), String> {
         use std::sync::atomic::Ordering;
         if self.sync_connecting.swap(true, Ordering::SeqCst) {
-            return Err("Still connecting to the sync server.".into());
+            return Err(magnetite_ui::t!("app.sync.still_connecting").into());
         }
         if sync::signed_in(&self.data_dir) {
             if self.with_state(|s| s.settings.sync.enabled) {
                 self.sync_connecting.store(false, Ordering::SeqCst);
-                return Err("This device is in a sync chain already. Leave it first.".into());
+                return Err(magnetite_ui::t!("app.sync.in_a_chain").into());
             }
             // A sync code without sync being on (the state was started
             // fresh, or the app closed in the middle of joining): nothing
@@ -76,6 +76,7 @@ impl MagnetiteApp {
                 }
                 .into(),
                 taken: s.settings.sync.taken.clone(),
+                applied: s.settings.sync.applied.clone(),
             };
             Some(Job::Sync {
                 me,
@@ -134,8 +135,13 @@ impl MagnetiteApp {
                 for c in contents {
                     engine.close_content(c);
                 }
-                // Another device may have changed a shortcut's keys.
+                // Another device may have changed a shortcut's keys, or
+                // settings the engine holds a copy of.
                 self.apply_shortcut_keys(engine);
+                let (toolbar, dock) =
+                    self.with_state(|s| (s.settings.chrome_toolbar, s.settings.devtools_dock));
+                engine.set_chrome_toolbar(toolbar || engine.config().chrome_toolbar);
+                Self::apply_devtools_dock(engine, dock);
                 // Shows what is open already; nothing new loads (`adopt_pull`).
                 self.present(engine);
                 self.push_state(engine);
@@ -144,25 +150,50 @@ impl MagnetiteApp {
                 tabs,
                 sent,
                 forgotten,
+                edits,
+                unlisted,
                 version,
             } => {
-                let sent = self.with_state(|s| {
+                let (sent, closed, edited, noted) = self.with_state(|s| {
                     let sync = &mut s.settings.sync;
                     // A stored version never goes down (rollback protection).
                     let known = sync.versions.entry(DEVICES.into()).or_insert(0);
                     *known = (*known).max(version);
                     sync.taken.retain(|id| !forgotten.contains(id));
+                    sync.applied.retain(|id| !unlisted.contains(id));
                     // Not those taken while this round was under way: with a
                     // click, or opened after an earlier round's answer.
                     let new = |t: &RemoteTab| !sync.taken.contains(&t.id);
                     let sent: Vec<_> = sent.into_iter().filter(new).collect();
                     s.device_tabs = tabs.into_iter().filter(new).collect();
-                    sent
+                    // Phones' changes, each once (a round that ran before
+                    // this device made one hands it over again).
+                    let (mut closed, mut edited, mut noted) = (Vec::new(), false, false);
+                    for edit in edits {
+                        if s.settings.sync.applied.contains(&edit.id) {
+                            continue;
+                        }
+                        s.settings.sync.applied.push(edit.id);
+                        noted = true;
+                        let made = s.apply_phone_edit(&edit.change);
+                        edited |= made.changed;
+                        closed.extend(made.closed);
+                    }
+                    (sent, closed, edited, noted)
                 });
-                // Tabs sent here open by themselves, in the background.
-                let any = !sent.is_empty();
+                for c in closed {
+                    engine.close_content(c);
+                }
+                // Tabs sent here open by themselves, in the background. The
+                // edits made go out as notes with the next round, the
+                // changed sidebar with them.
+                let any = !sent.is_empty() || noted;
                 for tab in sent {
                     self.take_device_tab(engine, &tab, true);
+                }
+                if edited {
+                    self.present(engine);
+                    self.tell_settings_pages(engine);
                 }
                 self.push_state(engine);
                 if any {

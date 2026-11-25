@@ -3,9 +3,9 @@
 # the H.264, AAC and HEVC decoders and the H.264 encoder for calls those
 # leave out, and our patches
 # (https://github.com/magnetite-browser/magnetite-cef). There is one for
-# macOS on Apple silicon, one for Linux on x86_64 and one for Windows on
-# x86_64; every other system builds with the official CEF, which the build
-# downloads by itself.
+# macOS on Apple silicon and on Intel, for Linux on x86_64 and on arm64, and
+# for Windows on x86_64; any other system builds with the official CEF, which
+# the build downloads by itself.
 #
 #   scripts/cef.sh DIR
 #
@@ -24,8 +24,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # README, "Checking a release"). THIRD_PARTY_NOTICES.md and
 # docs/legal/license-compatibility.md name what is pinned here (the release,
 # its Chromium version, the CEF commit): change them with it.
-RELEASE=156.0.31-3
-NAME="cef_binary_156.0.31+ge603d97+chromium-156.0.8078.111"
+RELEASE=156.0.31-11
+NAME="cef_binary_156.0.31+ge603d97+chromium-156.0.8078.122"
 
 case ${1:-} in
   "" | -h | --help) sed -n '/^set -euo/q; 2,$p' "$0"; exit 0 ;;
@@ -33,17 +33,25 @@ esac
 case "$(host_os)-$(host_arch)" in
   macos-aarch64)
     ARCHIVE="${NAME}_macosarm64_minimal.tar.bz2"
-    SHA256=6e9f9b84deecfdb2e3d49ca483654df4e75cee217894174a00bd26a74dc8b625
+    SHA256=7087eb1910b9fcddf153987e7638d22f3866cf08cb909d624e6272af03945478
+    ;;
+  macos-x86_64)
+    ARCHIVE="${NAME}_macosx64_minimal.tar.bz2"
+    SHA256=18e23970febac13022c412e598c2b948d0633338786ec0f28ae6ef9fb8bccf84
     ;;
   linux-x86_64)
     ARCHIVE="${NAME}_linux64_minimal.tar.bz2"
-    SHA256=dc04b72446432d875d44c380e8399ce8c563cf4195374bd998aead7506e64604
+    SHA256=73f32d6fc0330cc7d914a19e262784dd7b91efb6f5ce6b3b149118e1ceafd274
+    ;;
+  linux-aarch64)
+    ARCHIVE="${NAME}_linuxarm64_minimal.tar.bz2"
+    SHA256=e4fed38c4c58f3c8dc784a42694e721b02d3c7e8f7ca450b83315a4f7149fde4
     ;;
   windows-x86_64)
     ARCHIVE="${NAME}_windows64_minimal.tar.bz2"
-    SHA256=132ba888465842fa2ae6fe7a1303da1c3228194f9984d2d55696435c0b243cb8
+    SHA256=dca806bf5939c790a624d9114cd766bb2720f88091e20b962a77806c271db2bc
     ;;
-  *) die "Magnetite's own CEF build is for macOS on Apple silicon, Linux on x86_64 and Windows on x86_64 only" ;;
+  *) die "Magnetite's own CEF build is for macOS, Linux on x86_64 and arm64, and Windows on x86_64 only" ;;
 esac
 
 # The CEF version the Rust bindings are made for: "156.7.0+156.0.31" -> 156.0.31.
@@ -75,11 +83,11 @@ rm -rf "$unpacked"
 tar -xjf "$archive" -C "$dir/archive"
 # The layout cef-dll-sys makes of a download: the runtime next to the files
 # the C++ wrapper library is built from. On macOS the runtime is the
-# framework (the archive's Release folder); on Linux and Windows it is
-# everything in Release (libcef.so or libcef.dll, magnetite-patches.txt, ...)
-# and Resources.
+# framework (the archive's Release folder), plus the list of our patches; on
+# Linux and Windows it is everything in Release (libcef.so or libcef.dll,
+# magnetite-patches.txt, ...) and Resources.
 if [[ $(host_os) == macos ]]; then
-  runtime=("$unpacked/Release/Chromium Embedded Framework.framework")
+  runtime=("$unpacked/Release/Chromium Embedded Framework.framework" "$unpacked/Release/magnetite-patches.txt")
 else
   runtime=("$unpacked"/Release/* "$unpacked"/Resources/*)
 fi

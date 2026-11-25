@@ -6,7 +6,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import icon from "./assets/icon.png";
 import { userImageUrl, windowBackground } from "./backgrounds";
 import { Close } from "./Icons";
-import { IS_MAC, applyAppearance, findTab, lookOf, onPageCards, send, subscribe, type PageCards, type UiState } from "./bridge";
+import { IS_MAC, IS_WINDOWS, applyAppearance, dockedSide, findTab, lookOf, onPageCards, send, subscribe, type PageCards, type SidebarSide, type UiState } from "./bridge";
+import { t } from "./i18n";
 import { useSidebarShortcuts } from "./useSidebarShortcuts";
 
 export function Empty() {
@@ -27,12 +28,13 @@ export function Empty() {
   // The space in front decides: each has its own look.
   const look = lookOf(appearance, state.active_space);
   const space = state.sidebar.spaces.find((s) => s.id === state.active_space);
-  const frame = windowBackground("frame", state.chrome, state.active_space, look, space?.accent);
-  // Outside macOS a web panel sits beside the pages: the gap after it is this page's, and the button to close it while no page is there.
+  const side = dockedSide(appearance);
+  const frame = windowBackground("frame", state.chrome, state.active_space, look, side, space?.accent);
+  // Outside macOS this page draws a web panel's close button while no page is there, and on Windows the gap beside the docked panel that resizes it (on Linux the panel's window has its own strip there, `PanelGrip.tsx`).
   const panel = !IS_MAC && state.web_panel ? findTab(state, state.web_panel) : null;
   const zoom = appearance.text_scale / 100;
   const grip = panel && (
-    <PanelResizer key={panel.id} id={panel.id} width={panel.panel_width} zoom={zoom} />
+    <PanelResizer key={panel.id} id={panel.id} width={panel.panel_width} zoom={zoom} side={side} inset={cards?.inset ?? DEFAULT_INSET} />
   );
   // Pages lie over this one: only the gaps around them show, and their shadows.
   if (state.panes.length > 0 || state.peek) {
@@ -50,7 +52,7 @@ export function Empty() {
   return (
     <div className="flex h-full select-none flex-col items-center justify-center gap-3.5" style={frame}>
       <img src={icon} width={72} height={72} alt="" draggable={false} />
-      <div className="text-[15px] text-[var(--muted)]">Press {IS_MAC ? "⌘T" : "Ctrl+T"} to open a tab</div>
+      <div className="text-[15px] text-[var(--muted)]">{t("page.empty.hint", { keys: IS_MAC ? "⌘T" : "Ctrl+T" })}</div>
       {grip}
     </div>
   );
@@ -65,13 +67,14 @@ const SHADOW_INSET = 2;
 
 /**
  * Where a shadow's edge goes that is `gap` points from its side of a page
- * area `size` points long. An edge at the frame's inset stays that far from
- * the side; one inside the area (a split's gap, beside docked DevTools) keeps
- * its share of the area. So while the window is resized the shadows stay
- * about where the pages go, before the app's next word puts them right.
+ * area `size` points long, whose pages are `inset` from its edges. An edge
+ * at the inset stays that far from the side; one inside the area (a split's
+ * gap, beside docked DevTools) keeps its share of the area. So while the
+ * window is resized the shadows stay about where the pages go, before the
+ * app's next word puts them right.
  */
-const shadowEdge = (gap: number, size: number) =>
-  gap <= INSET ? gap + SHADOW_INSET : `calc(${(gap / size) * 100}% + ${SHADOW_INSET}px)`;
+const shadowEdge = (gap: number, size: number, inset: number) =>
+  gap <= inset ? gap + SHADOW_INSET : `calc(${(gap / size) * 100}% + ${SHADOW_INSET}px)`;
 
 /**
  * A shadow under each page, where the app laid the pages out (`at`), with
@@ -85,10 +88,10 @@ function PageShadows({ at, zoom }: { at: PageCards; zoom: number }) {
         <div
           key={i}
           style={{
-            left: shadowEdge(x, at.width),
-            top: shadowEdge(y, at.height),
-            right: shadowEdge(at.width - x - width, at.width),
-            bottom: shadowEdge(at.height - y - height, at.height),
+            left: shadowEdge(x, at.width, at.inset),
+            top: shadowEdge(y, at.height, at.inset),
+            right: shadowEdge(at.width - x - width, at.width, at.inset),
+            bottom: shadowEdge(at.height - y - height, at.height, at.inset),
             borderRadius: Math.max(PAGE_RADIUS - SHADOW_INSET, 0),
           }}
         />
@@ -97,25 +100,27 @@ function PageShadows({ at, zoom }: { at: PageCards; zoom: number }) {
   );
 }
 
-// The page area's inset, the gap beyond a docked web panel, the panel's
-// widths and its close button, as the app lays them out (`CONTENT_INSET` in
-// frame.rs, `SPLIT_GAP` and `web_panel_rect` in content.rs, `SIZE` and
-// `MARGIN` in panel_close.rs).
-const INSET = 8;
+// The gap beyond a docked web panel, the panel's widths and its close
+// button, as the app lays them out (`SPLIT_GAP` and `web_panel_rect` in
+// content.rs, `SIZE` and `MARGIN` in panel_close.rs). The page area's inset
+// comes with the page cards (none without the frame around the page); until
+// they do, the frame's (`CONTENT_INSET` in frame.rs).
+const DEFAULT_INSET = 8;
 const GAP = 8;
 const CLOSE = { size: 32, margin: 8 };
 const PANEL = { usual: 420, min: 280, rest: 80 };
 
 /**
- * The gap between a docked web panel, `width` points wide (the usual width
+ * The gap beyond a docked web panel on Windows, `width` points wide (the usual width
  * without one), and the pages: drag to change the panel's width (the pages
  * follow live), release to keep it, double-click for the usual width. The gap
  * is laid out in window points; lengths on this page grow by `zoom`, its text
  * size. Beyond the gap, at the panel's top corner, is the round button that
  * closes panel `id`: a page beside the panel lies over it and has the same
- * button in the same place (`panel_close.rs`).
+ * button in the same place (`panel_close.rs`). The panel is at the edge of
+ * the sidebar's `side`, `inset` points inside the page area's edges.
  */
-function PanelResizer({ id, width, zoom }: { id: string; width?: number; zoom: number }) {
+function PanelResizer({ id, width, zoom, side, inset }: { id: string; width?: number; zoom: number; side: SidebarSide; inset: number }) {
   const [area, setArea] = useState(window.innerWidth);
   useEffect(() => {
     const measure = () => setArea(window.innerWidth);
@@ -134,9 +139,11 @@ function PanelResizer({ id, width, zoom }: { id: string; width?: number; zoom: n
   const latest = useRef(0);
   const apply = (done: boolean) => send({ cmd: "web_panel_width", width: latest.current, done });
   // A width within the panel's bounds, as the app keeps it.
-  const within = (w: number) => Math.max(1, Math.min(Math.max(w, PANEL.min), area - 2 * INSET - PANEL.rest));
-  // The pointer stays in the middle of the gap.
-  const wanted = (x: number) => within(Math.round(x - INSET - GAP / 2));
+  const within = (w: number) => Math.max(1, Math.min(Math.max(w, PANEL.min), area - 2 * inset - PANEL.rest));
+  // The pointer stays in the middle of the gap, counted from the panel's edge of the page.
+  const wanted = (x: number) => within(Math.round((side === "left" ? x : area - x) - inset - GAP / 2));
+  // `points` from the panel's edge of the page, in this page's lengths.
+  const fromEdge = (points: number) => (side === "left" ? { left: points / zoom } : { right: points / zoom });
   const shown = within(dragged ?? width ?? PANEL.usual);
   const stop = () => {
     cancelAnimationFrame(frame.current);
@@ -146,20 +153,20 @@ function PanelResizer({ id, width, zoom }: { id: string; width?: number; zoom: n
     <>
     <button
       className="panel-close"
-      style={{ left: (INSET + shown + GAP + CLOSE.margin) / zoom, top: (INSET + CLOSE.margin) / zoom, width: CLOSE.size / zoom, height: CLOSE.size / zoom }}
-      title="Close the panel"
-      aria-label="Close the panel"
+      style={{ ...fromEdge(inset + shown + GAP + CLOSE.margin), top: (inset + CLOSE.margin) / zoom, width: CLOSE.size / zoom, height: CLOSE.size / zoom }}
+      title={t("page.empty.close_panel")}
+      aria-label={t("page.empty.close_panel")}
       onClick={() => send({ cmd: "toggle_web_panel", id })}
     >
       <Close size={14} />
     </button>
-    <div
+    {IS_WINDOWS && <div
       className="panel-resizer"
-      style={{ left: (INSET + shown) / zoom, width: GAP / zoom, top: INSET / zoom, bottom: INSET / zoom }}
+      style={{ ...fromEdge(inset + shown), width: GAP / zoom, top: inset / zoom, bottom: inset / zoom }}
       role="separator"
       aria-orientation="vertical"
-      aria-label="Web panel width"
-      title="Drag to resize the panel · double-click to reset"
+      aria-label={t("page.empty.panel_width")}
+      title={t("page.empty.panel_resize_hint")}
       onPointerDown={(e) => {
         e.preventDefault();
         if (drag.current) return;
@@ -199,7 +206,7 @@ function PanelResizer({ id, width, zoom }: { id: string; width?: number; zoom: n
         if (ended.sent) send({ cmd: "web_panel_width", width: width ?? null, done: false });
       }}
       onDoubleClick={() => send({ cmd: "web_panel_width", width: null, done: true })}
-    />
+    />}
     </>
   );
 }

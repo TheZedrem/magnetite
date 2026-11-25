@@ -1,82 +1,116 @@
 // Settings → Spaces: every space in the order of the sidebar, to add, name
-// and sort; a page per space with all that is the space's own (name, icon,
-// look, profile, what stays on this device, keys); and the profiles, each
-// with the spaces and favorites that share its logins.
-import { useEffect, useState, useRef } from "react";
+// and sort, and a page per space with all that is the space's own (name,
+// icon, look, profile, what stays on this device, keys). Settings →
+// Profiles: the profiles, each with the spaces and the favorites that share
+// its logins. Settings → Favorites: the favorites.
+import { Fragment, useEffect, useLayoutEffect, useState, useRef, type ReactNode } from "react";
 import { Favicon } from "../Favicon";
 import { iconUrl, storeIcon } from "../backgrounds";
 import { Glyph, GLYPH_NAMES, glyphFor, SpaceIcon } from "../Glyphs";
-import { Back, Forward } from "../Icons";
+import { Forward } from "../Icons";
 import { accentCss, hostOf, send } from "../bridge";
 import { useArmed } from "../dismiss";
+import { t } from "../i18n";
 import { OwnImage, SpaceLookFields } from "./AppearanceSection";
+import { PickList, type PickOption } from "./PickList";
 import { Field, Group, Switch } from "./fields";
 import { keysLabel } from "./shortcutKeys";
+import { useSorting } from "./sorting";
 import type { Info, SettingsPatch } from "./types";
 
 type Space = Info["spaces"][number];
 type Profile = Info["profiles"][number];
 
 /** The name a profile goes by: the default one has none of its own. */
-export const profileName = (p: Profile | undefined) => (!p ? "A profile that is gone" : p.is_default ? "Main profile" : p.name);
+export const profileName = (p: Profile | undefined) => (!p ? t("spaces.profile_name.gone") : p.is_default ? t("spaces.profile_name.main") : p.name);
 
 /** Choices of a profile list that are no profile: make one. */
 const NEW = "\u0000new";
 const PRIVATE = "\u0000private";
-/** A choice of a list of spaces that is no space: several of them. */
-const SOME = "\u0000some";
+
+/**
+ * The name a new profile for `name` gets: a new profile is named after
+ * what it is for, with a number when that name is taken, so choosing
+ * "A new profile" twice makes two to tell apart.
+ */
+function freshProfileName(info: Info, name: string) {
+  const taken = new Set(info.profiles.filter((p) => !p.ephemeral).map((p) => profileName(p)));
+  let fresh = name;
+  for (let n = 2; taken.has(fresh); n++) fresh = `${name} ${n}`;
+  return fresh;
+}
+
+/** The spaces as choices, each with its icon and its colour. */
+export function spaceOptions(spaces: Space[]): PickOption[] {
+  return spaces.map((sp) => ({ value: sp.id, label: sp.title, icon: <SpaceIcon space={sp} size={12} />, color: accentCss(sp.accent ?? undefined) }));
+}
+
+/**
+ * A profile as a choice: its name and, beside it, the spaces that use it.
+ * A profile named after its only space says nothing twice.
+ */
+function profileOption(info: Info, p: Profile): PickOption {
+  const name = profileName(p);
+  const spaces = info.spaces.filter((s) => s.profile_id === p.id).map((s) => s.title);
+  return { value: p.id, label: name, hint: spaces.length === 1 && spaces[0] === name ? undefined : spaces.join(", ") };
+}
+
+/**
+ * The choices of a profile list: the lasting profiles by id, each with the
+ * spaces that use it, then `NEW` (one named `fresh`, else after what it is
+ * for: `after`) and `PRIVATE`.
+ */
+function profileOptions(info: Info, fresh?: string, after: "space" | "site" = "space"): PickOption[] {
+  return [
+    ...info.profiles.filter((p) => !p.ephemeral).map((p) => profileOption(info, p)),
+    { value: NEW, label: t("spaces.profile_choice.new"), hint: fresh ? t("spaces.profile_choice.new_named", { name: fresh }) : after === "site" ? t("spaces.profile_choice.new_after_site") : t("spaces.profile_choice.new_after_space"), apart: true },
+    { value: PRIVATE, label: t("spaces.profile_choice.private"), hint: t("spaces.profile_choice.private_hint") },
+  ];
+}
 
 /**
  * The profile something runs in, to change: the main one, a profile of its
  * own or one shared with others, or a private one that is forgotten when
  * Magnetite quits. `assign` gets the id of the profile chosen.
  */
-function ProfileChoice({ info, current, name, assign, label }: { info: Info; current: string; name: string; assign: (profile: string) => Promise<unknown>; label: string }) {
-  const kept = info.profiles.filter((p) => !p.ephemeral);
+function ProfileChoice({ info, current, name, assign, label, width }: { info: Info; current: string; name: string; assign: (profile: string) => Promise<unknown>; label: string; width?: number }) {
   const now = info.profiles.find((p) => p.id === current);
-  // A new profile is named after what it is for, with a number when that
-  // name is taken: choosing "A new profile" twice makes two to tell apart.
-  const taken = new Set(kept.map((p) => profileName(p)));
-  let fresh = name;
-  for (let n = 2; taken.has(fresh); n++) fresh = `${name} ${n}`;
+  const fresh = freshProfileName(info, name);
   // A new profile is being made and given: no other choice until then,
   // which the new one would otherwise replace when it arrives.
   const [creating, setCreating] = useState(false);
   const create = async (ephemeral: boolean) => {
     setCreating(true);
     try {
-      const r = await send({ cmd: "new_profile", name: ephemeral ? `${name} (private)` : fresh, ephemeral });
+      const r = await send({ cmd: "new_profile", name: ephemeral ? t("spaces.profile_name.private", { name }) : fresh, ephemeral });
       if (r.id) await assign(r.id);
     } finally {
       setCreating(false);
     }
   };
   return (
-    <select
-      className="field"
-      aria-label={label}
+    <PickList
+      options={profileOptions(info, fresh)}
+      chosen={[now?.ephemeral ? PRIVATE : current]}
+      label={label}
+      width={width}
+      align="right"
       disabled={creating}
-      value={now?.ephemeral ? PRIVATE : current}
-      onChange={(e) => {
-        const to = e.target.value;
+      onChoose={([to]) => {
         if (to === NEW) void create(false);
         else if (to === PRIVATE) void (now?.ephemeral ? undefined : create(true));
-        else void assign(to);
+        else if (to) void assign(to);
       }}
-    >
-      {kept.map((p) => <option key={p.id} value={p.id}>{profileName(p)}</option>)}
-      <option value={NEW}>A new profile, named “{fresh}”</option>
-      <option value={PRIVATE}>Private: forgotten when Magnetite quits</option>
-    </select>
+    />
   );
 }
 
-/** A profile to choose from a list: its name and the spaces that use it, as "Work (Office, Clients)". */
-export function profileLabel(info: Pick<Info, "spaces">, p: Profile): string {
-  const spaces = info.spaces.filter((s) => s.profile_id === p.id).map((s) => s.title);
-  // A profile named after its only space says nothing twice.
-  if (spaces.length === 0 || (spaces.length === 1 && spaces[0] === profileName(p))) return profileName(p);
-  return `${profileName(p)} (${spaces.join(", ")})`;
+/**
+ * One of `profiles` to choose, for a section that is about one profile:
+ * each with the spaces that use it.
+ */
+export function ProfilePick({ info, profiles, value, onChoose }: { info: Info; profiles: Profile[]; value: string | undefined; onChoose: (profile: string) => void }) {
+  return <PickList options={profiles.map((p) => profileOption(info, p))} chosen={value ? [value] : []} label={t("spaces.profile_label")} width={220} align="right" onChoose={([to]) => to && onChoose(to)} />;
 }
 
 /** All of one space. */
@@ -99,93 +133,220 @@ function SpacePage({ info, space, update, reload, open }: { info: Info; space: S
   const glyph = ownIcon == null ? glyphFor(space.icon) : null;
   return (
     <>
-      <button className="set-found" onClick={() => open("spaces")}>
-        <Back width={15} height={15} />
-        All spaces
-      </button>
-      <Group title="Name and icon">
-        <Field side label="Name">
-          <input className="field" style={{ width: 240 }} value={name} maxLength={80} aria-label="Name of the space" onChange={(e) => setName(e.target.value)} onBlur={rename} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+      <Group title={t("spaces.page.name_icon.title")}>
+        <Field side label={t("spaces.page.name_icon.name")}>
+          <input className="field" style={{ width: 240 }} value={name} maxLength={80} aria-label={t("spaces.page.name_icon.name_label")} onChange={(e) => setName(e.target.value)} onBlur={rename} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
         </Field>
-        <Field side label="Icon" hint="Shows on the space's button in the sidebar.">
+        <Field side label={t("spaces.page.name_icon.icon")} hint={t("spaces.page.name_icon.icon_hint")}>
           <button className="btn inline-flex items-center gap-2" aria-expanded={icons} onClick={() => setIcons(!icons)}>
             <span style={{ color: accentCss(space.accent ?? undefined) }}><SpaceIcon space={space} size={15} /></span>
-            {icons ? "Done" : "Change"}
+            {icons ? t("common.done") : t("common.change")}
           </button>
         </Field>
         {icons && (
-          <div className="set-row set-glyphs" role="group" aria-label="Icons">
+          <div className="set-row set-glyphs" role="group" aria-label={t("spaces.page.name_icon.icons")}>
             {/* A glyph takes the place of the own picture (`rename_space`). */}
             {GLYPH_NAMES.map((g) => (
-              <button key={g} title={g} aria-label={g} aria-pressed={glyph === g} data-active={glyph === g || undefined} onClick={() => void send({ cmd: "rename_space", id: space.id, icon: g }).then(reload)}>
+              <button key={g} title={t(`sidebar.glyphs.${g}`)} aria-label={t(`sidebar.glyphs.${g}`)} aria-pressed={glyph === g} data-active={glyph === g || undefined} onClick={() => void send({ cmd: "rename_space", id: space.id, icon: g }).then(reload)}>
                 <Glyph name={g} size={15} />
               </button>
             ))}
           </div>
         )}
         {icons && (
-          <Field side label="Your own icon" hint="A picture such as a PNG or an SVG, in place of the icons above. It syncs with the space, so it is kept small.">
+          <Field side label={t("spaces.page.name_icon.own_icon")} hint={t("spaces.page.name_icon.own_icon_hint")}>
             <OwnImage square preview={ownIcon} store={(file) => storeIcon(space.id, file)} reload={() => void reload()} />
           </Field>
         )}
       </Group>
-      <Group title="Look">
+      <Group title={t("spaces.page.look")}>
         <SpaceLookFields info={info} space={space} update={update} reload={() => void reload()} />
       </Group>
-      <Group title="Profile" hint="A profile is a set of logins of its own: cookies, site data and extensions. Spaces in one profile are signed in to the same accounts.">
+      <Group title={t("spaces.page.profile.title")} hint={t("spaces.page.profile.hint")}>
         <Field
           side
-          label="This space uses"
+          label={t("spaces.page.profile.uses")}
           hint={
             profile?.ephemeral
-              ? "A private profile: what its pages store is gone when Magnetite quits."
+              ? t("spaces.page.profile.private")
               : sharing.length > 0
-                ? `Shared with ${sharing.join(", ")}. Changing it loads this space's pages again, signed in as the other profile is.`
-                : "Changing it loads this space's pages again, signed in as the other profile is."
+                ? t("spaces.page.profile.shared", { spaces: sharing.join(", ") })
+                : t("spaces.page.profile.change")
           }
         >
-          <ProfileChoice info={info} current={space.profile_id} name={space.title} label={`Profile of ${space.title}`} assign={(to) => send({ cmd: "set_space_profile", id: space.id, profile: to }).then(reload)} />
+          <ProfileChoice info={info} current={space.profile_id} name={space.title} label={t("spaces.profile_of", { name: space.title })} width={220} assign={(to) => send({ cmd: "set_space_profile", id: space.id, profile: to }).then(reload)} />
         </Field>
       </Group>
-      <SpaceBookmarks space={space} reload={reload} />
-      <Group title="On this device">
+      <Group title={t("spaces.page.bookmarks.title")}>
+        <Field side label={space.bookmarks === 0 ? t("spaces.page.bookmarks.none") : t("spaces.page.bookmarks.count", { count: space.bookmarks })} hint={t("spaces.page.bookmarks.hint")}>
+          <button className="btn" onClick={() => open("bookmarks", space.id)}>{t("spaces.page.bookmarks.open")}</button>
+        </Field>
+      </Group>
+      <Group title={t("spaces.page.device.title")}>
         <label className="set-row flex cursor-default items-start gap-4" data-search-row>
           <span className="min-w-0 flex-1" data-search-name>
-            <span className="set-label block">Only on this device</span>
-            <span className="set-hint block">Not synced: the space stays here, and devices that still sync it lose it with their next sync.</span>
+            <span className="set-label block">{t("spaces.page.device.only")}</span>
+            <span className="set-hint block">{t("spaces.page.device.only_hint")}</span>
           </span>
-          <Switch label={`Keep ${space.title} only on this device`} checked={!space.synced} onChange={(only) => void send({ cmd: "set_space_synced", id: space.id, synced: !only }).then(reload)} />
+          <Switch label={t("spaces.page.device.only_switch", { name: space.title })} checked={!space.synced} onChange={(only) => void send({ cmd: "set_space_synced", id: space.id, synced: !only }).then(reload)} />
         </label>
-        <Field side label="Keys" hint={space.keys ? `${keysLabel(space.keys)} goes straight to this space.` : "No keys go straight to this space."}>
-          <button className="btn" onClick={() => open("shortcuts")}>Change in Shortcuts</button>
+        <Field side label={t("spaces.page.device.keys")} hint={space.keys ? t("spaces.page.device.keys_set", { keys: keysLabel(space.keys) }) : t("spaces.page.device.keys_none")}>
+          <button className="btn" onClick={() => open("shortcuts")}>{t("spaces.page.device.keys_change")}</button>
         </Field>
-        <Field side label="Links from other apps" hint={rules.length > 0 ? `Open here for ${rules.map((r) => r.site).join(", ")}.` : "No site's links are sent to this space."}>
-          <button className="btn" onClick={() => open("links")}>Change in Links</button>
+        <Field side label={t("spaces.page.device.links")} hint={rules.length > 0 ? t("spaces.page.device.links_set", { sites: rules.map((r) => r.site).join(", ") }) : t("spaces.page.device.links_none")}>
+          <button className="btn" onClick={() => open("links")}>{t("spaces.page.device.links_change")}</button>
         </Field>
       </Group>
       <Group>
-        <Field side label="Delete this space" hint={info.spaces.length < 2 ? "The last space cannot be deleted." : "Its pinned and Today tabs move to the archive."}>
+        <Field side label={t("spaces.page.delete.label")} hint={info.spaces.length < 2 ? t("spaces.page.delete.last") : t("spaces.page.delete.hint")}>
           <button className="btn" disabled={info.spaces.length < 2} data-danger={armed === space.id || undefined} onClick={() => arm(space.id, () => void send({ cmd: "delete_space", id: space.id }).then(reload).then(() => open("spaces")))}>
-            {armed === space.id ? "Click again to delete" : "Delete space…"}
+            {armed === space.id ? t("spaces.page.delete.confirm") : t("spaces.page.delete.button")}
           </button>
         </Field>
       </Group>
-      {current && <p className="hint">This is the space the window shows now.</p>}
+      {current && <p className="hint">{t("spaces.page.current")}</p>}
     </>
   );
 }
 
-/** The list of spaces, the profiles and the favorites. */
+/** The list of spaces. */
 function SpaceList({ info, reload, open }: { info: Info; reload: () => Promise<unknown>; open: (section: string, item?: string) => void }) {
   const [name, setName] = useState("");
-  const { armed, arm } = useArmed();
+  const kept = info.profiles.filter((p) => !p.ephemeral);
+  // The profile the new space gets; it stays chosen for the next one. One
+  // that is gone since falls back to the main profile.
+  const [spaceProfile, setSpaceProfile] = useState<string>();
+  const known = (to: string) => to === NEW || to === PRIVATE || kept.some((p) => p.id === to);
+  const chosen = spaceProfile && known(spaceProfile) ? spaceProfile : (kept.find((p) => p.is_default)?.id ?? "");
   const add = () => {
     const title = name.trim();
     if (!title) return;
     setName("");
-    void send({ cmd: "new_space", title, stay: true }).then(reload);
+    const profile = chosen === PRIVATE ? "private" : chosen === NEW ? { new: freshProfileName(info, title) } : { id: chosen };
+    void send({ cmd: "new_space", title, stay: true, profile }).then(reload);
   };
-  const move = (id: string, index: number) => void send({ cmd: "move_space", id, index }).then(reload);
+  const move = (id: string, index: number) => send({ cmd: "move_space", id, index }).then(reload);
+  const main = kept.find((p) => p.is_default)?.id ?? "";
+  // The profile a space had before it was made private here, to give back
+  // when it is private no longer; the main one where that is not known.
+  const before = useRef<Record<string, string>>({});
+  // The space whose profile is being changed: one change at a time.
+  const [changing, setChanging] = useState<string>();
+  const setPrivate = async (sp: Space, on: boolean) => {
+    setChanging(sp.id);
+    try {
+      let to = before.current[sp.id];
+      if (on) {
+        before.current[sp.id] = sp.profile_id;
+        to = (await send({ cmd: "new_profile", name: t("spaces.profile_name.private", { name: sp.title }), ephemeral: true })).id;
+      } else if (!to || !kept.some((p) => p.id === to)) {
+        to = main;
+      }
+      if (to) await send({ cmd: "set_space_profile", id: sp.id, profile: to });
+      await reload();
+    } finally {
+      setChanging(undefined);
+    }
+  };
+  // Dragging a row sorts as well: the line shows where it would land.
+  /** Where the dragged space ends up when dropped on the row of `target`, or null when it would not move. */
+  const landing = (dragged: string, target: string, below: boolean) => {
+    const from = info.spaces.findIndex((sp) => sp.id === dragged);
+    const i = info.spaces.findIndex((sp) => sp.id === target);
+    if (from < 0 || i < 0) return null;
+    let to = below ? i + 1 : i;
+    if (from < to) to -= 1;
+    return to === from ? null : to;
+  };
+  const sorting = useSorting(landing, move);
+  return (
+      <Group title={t("spaces.list.title")} hint={t("spaces.list.hint")}>
+        {info.spaces.map((sp, i) => {
+          const profile = info.profiles.find((p) => p.id === sp.profile_id);
+          const isPrivate = !!profile?.ephemeral;
+          return (
+          <div
+            key={sp.id}
+            className="set-row set-space"
+            data-search-row
+            data-sortable={info.spaces.length > 1 || undefined}
+            {...sorting.row(sp.id)}
+            {...sorting.handle(sp.id, info.spaces.length > 1)}
+          >
+            {/* The whole row is dragged by; the handle shows that, and takes the keys. */}
+            <span
+              className="set-grip"
+              role="button"
+              tabIndex={info.spaces.length > 1 ? 0 : -1}
+              aria-disabled={info.spaces.length < 2 || undefined}
+              title={t("spaces.sort.title")}
+              aria-label={t("spaces.sort.space", { name: sp.title, position: i + 1, total: info.spaces.length })}
+              onKeyDown={(e) => {
+                const to = e.key === "ArrowUp" ? i - 1 : e.key === "ArrowDown" ? i + 1 : -1;
+                if (to < 0 || to >= info.spaces.length) return;
+                e.preventDefault();
+                void move(sp.id, to);
+              }}
+            >
+              <Grip />
+            </span>
+            <span className="set-space-icon" style={{ color: accentCss(sp.accent ?? undefined) }}><SpaceIcon space={sp} size={16} /></span>
+            <span className="sr-only" data-search-name>{sp.title}</span>
+            <input
+              key={sp.title}
+              className="field set-space-name"
+              defaultValue={sp.title}
+              maxLength={80}
+              aria-label={t("spaces.list.name_label", { name: sp.title })}
+              onBlur={(e) => {
+                const to = e.target.value.trim();
+                if (!to) e.target.value = sp.title;
+                else if (to !== sp.title) void send({ cmd: "rename_space", id: sp.id, title: to }).then(reload);
+              }}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            />
+            {/* The rest of the row opens the space's page; the keyboard has the arrow for that. */}
+            <button className="set-space-open" tabIndex={-1} aria-hidden="true" onClick={() => open("spaces", sp.id)} title={t("spaces.everything_about", { name: sp.title })}>
+              <span className="set-hint block truncate" style={{ marginTop: 0 }}>
+                {isPrivate ? t("spaces.list.private_profile") : profileName(profile)}
+                {!sp.synced && ` · ${t("spaces.list.only_device")}`}
+                {sp.keys && ` · ${keysLabel(sp.keys)}`}
+                {sp.id === info.active_space && ` · ${t("spaces.list.current")}`}
+              </span>
+            </button>
+            <label className="set-space-private" title={isPrivate ? t("spaces.list.private.on_title") : t("spaces.list.private.off_title")}>
+              <span>{t("spaces.list.private.label")}</span>
+              <Switch label={t("spaces.list.private.switch", { name: sp.title })} checked={isPrivate} disabled={changing !== undefined} onChange={(on) => void setPrivate(sp, on)} />
+            </label>
+            <button className="set-space-go" onClick={() => open("spaces", sp.id)} title={t("spaces.everything_about", { name: sp.title })} aria-label={t("spaces.everything_about", { name: sp.title })}>
+              <Forward width={15} height={15} />
+            </button>
+          </div>
+          );
+        })}
+        <Field label={t("spaces.list.new.label")} hint={t("spaces.list.new.hint")}>
+          <div className="flex flex-wrap gap-2">
+            {/* The name gives way to the profile, which shows its choice whole. */}
+            <input className="field" style={{ flex: "1 1 160px", maxWidth: 280 }} value={name} placeholder={t("spaces.list.new.name")} maxLength={80} aria-label={t("spaces.list.new.name_label")} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+            <PickList options={profileOptions(info)} chosen={[chosen]} label={t("spaces.list.new.profile_label")} width={190} onChoose={([to]) => to && setSpaceProfile(to)} />
+            <button className="btn" disabled={!name.trim()} onClick={add}>{t("spaces.list.new.add")}</button>
+          </div>
+        </Field>
+      </Group>
+  );
+}
+
+/**
+ * Settings → Profiles: every lasting profile with the spaces and the
+ * favorites that use it, each in a column of its own (a space and a
+ * favorite may have the same name), to sort, add, rename and delete. Their
+ * order is the order of every list of profiles, and of the lists of
+ * favorites in the sidebar.
+ */
+export function ProfilesSection({ info, reload, open }: { info: Info; reload: () => Promise<unknown>; open: (section: string, item?: string) => void }) {
+  const { armed, arm } = useArmed();
+  const kept = info.profiles.filter((p) => !p.ephemeral);
+  const main = kept.find((p) => p.is_default)?.id;
   const [profile, setProfile] = useState("");
   // Why a profile could not be deleted (it is in use since the list was drawn).
   const [undeleted, setUndeleted] = useState<string>();
@@ -200,156 +361,151 @@ function SpaceList({ info, reload, open }: { info: Info; reload: () => Promise<u
     setProfile("");
     void send({ cmd: "new_profile", name, ephemeral: false }).then(reload);
   };
-  // Dragging a row sorts as well: the line shows where it would land.
-  const [dragged, setDragged] = useState<string | null>(null);
-  const [over, setOver] = useState<{ id: string; below: boolean } | null>(null);
-  const isBelow = (e: React.DragEvent<HTMLElement>) => {
-    const box = e.currentTarget.getBoundingClientRect();
-    return e.clientY > box.top + box.height / 2;
-  };
-  /** Where the dragged space ends up when dropped on row `i`, or null when it would not move. */
-  const landing = (i: number, below: boolean) => {
-    const from = info.spaces.findIndex((sp) => sp.id === dragged);
-    if (from < 0) return null;
+  const spacesOf = (id: string) => info.spaces.filter((s) => s.profile_id === id);
+  // A favorite without a profile of its own is in the main one.
+  const favoritesOf = (id: string) => info.favorites.filter((f) => (f.profile_id ?? main) === id).map((f) => f.title || hostOf(f.url));
+  const move = (id: string, index: number) => send({ cmd: "move_profile", id, index }).then(reload);
+  // Dragging by the handle sorts: the other profiles make room where it would land.
+  /** Where the dragged profile ends up when dropped on the row of `target`, or null when it would not move. */
+  const landing = (dragged: string, target: string, below: boolean) => {
+    const from = kept.findIndex((p) => p.id === dragged);
+    const i = kept.findIndex((p) => p.id === target);
+    if (from < 0 || i < 0) return null;
     let to = below ? i + 1 : i;
     if (from < to) to -= 1;
     return to === from ? null : to;
   };
-  const kept = info.profiles.filter((p) => !p.ephemeral);
-  const usedBy = (id: string) => [
-    ...info.spaces.filter((s) => s.profile_id === id).map((s) => s.title),
-    ...info.favorites.filter((f) => f.profile_id === id).map((f) => f.title || hostOf(f.url)),
-  ];
+  const sorting = useSorting(landing, move);
   return (
     <>
-      <Group title="Spaces" hint="A space is a sidebar of its own for one part of your day, with its own tabs. Their order here is their order in the sidebar: drag a space by its handle to sort.">
-        {info.spaces.map((sp, i) => (
-          <div
-            key={sp.id}
-            className="set-row set-space"
-            data-search-row
-            data-dragged={dragged === sp.id || undefined}
-            data-before={(over?.id === sp.id && !over.below) || undefined}
-            data-after={(over?.id === sp.id && over.below) || undefined}
-            draggable={info.spaces.length > 1}
-            onDragStart={(e) => {
-              setDragged(sp.id);
-              e.dataTransfer.effectAllowed = "move";
-              e.dataTransfer.setData("text/plain", sp.title);
-            }}
-            onDragEnd={() => { setDragged(null); setOver(null); }}
-            onDragOver={(e) => {
-              const below = isBelow(e);
-              if (landing(i, below) === null) return setOver(null);
-              e.preventDefault();
-              if (over?.id !== sp.id || over.below !== below) setOver({ id: sp.id, below });
-            }}
-            onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(null)}
-            onDrop={(e) => {
-              e.preventDefault();
-              const index = landing(i, isBelow(e));
-              if (dragged && index !== null) move(dragged, index);
-              setDragged(null);
-              setOver(null);
-            }}
-          >
-            {/* Not a <button>: a drag cannot start on one. The row is what is shown being dragged. */}
-            <span
-              className="set-grip"
-              role="button"
-              tabIndex={info.spaces.length > 1 ? 0 : -1}
-              aria-disabled={info.spaces.length < 2 || undefined}
-              draggable={info.spaces.length > 1}
-              onDragStart={(e) => {
-                const row = e.currentTarget.parentElement;
-                if (row) e.dataTransfer.setDragImage(row, 16, row.offsetHeight / 2);
-              }}
-              title="Drag to sort, or press the up and down arrow keys"
-              aria-label={`Sort ${sp.title}: space ${i + 1} of ${info.spaces.length}. The up and down arrow keys move it.`}
-              onKeyDown={(e) => {
-                const to = e.key === "ArrowUp" ? i - 1 : e.key === "ArrowDown" ? i + 1 : -1;
-                if (to < 0 || to >= info.spaces.length) return;
-                e.preventDefault();
-                move(sp.id, to);
-              }}
-            >
-              <Grip />
-            </span>
-            <button className="set-space-open" onClick={() => open("spaces", sp.id)} title={`Everything about ${sp.title}`}>
-              <span className="set-space-icon" style={{ color: accentCss(sp.accent ?? undefined) }}><SpaceIcon space={sp} size={16} /></span>
-              <span className="min-w-0 flex-1">
-                <span className="set-label block truncate" data-search-name>{sp.title}</span>
-                <span className="set-hint block truncate" style={{ marginTop: 0 }}>
-                  {profileName(info.profiles.find((p) => p.id === sp.profile_id))}
-                  {!sp.synced && " · only on this device"}
-                  {sp.keys && ` · ${keysLabel(sp.keys)}`}
-                  {sp.id === info.active_space && " · current"}
-                </span>
-              </span>
-              <Forward width={15} height={15} className="text-[var(--muted)]" />
-            </button>
-          </div>
-        ))}
-        <Field label="A new space" hint="It comes last in the sidebar, in the main profile.">
-          <div className="flex gap-2">
-            <input className="field" style={{ maxWidth: 280 }} value={name} placeholder="Name" maxLength={80} aria-label="Name of the new space" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
-            <button className="btn" disabled={!name.trim()} onClick={add}>Add space</button>
-          </div>
-        </Field>
-      </Group>
-
-      <Group title="Profiles" hint="A profile is a set of logins of its own: cookies, site data and extensions. What uses the same profile is signed in to the same accounts; a second profile is how to use a second account of one site. A private profile is not listed: it is forgotten when Magnetite quits.">
-        {kept.map((p) => {
-          const used = usedBy(p.id);
+      <Group title={t("spaces.profiles.title")} hint={t("spaces.profiles.hint")}>
+        <div className="set-row set-profile set-profile-head" aria-hidden="true">
+          <span />
+          <span>{t("spaces.profile_label")}</span>
+          <span>{t("spaces.profiles.used_by_spaces")}</span>
+          <span>{t("spaces.profiles.used_by_favorites")}</span>
+          <span />
+        </div>
+        {kept.map((p, i) => {
+          const spaces = spacesOf(p.id);
+          const favorites = favoritesOf(p.id);
           return (
-            <div key={p.id} className="set-row flex flex-wrap items-center gap-x-3 gap-y-2" data-search-row>
-              {p.is_default ? (
-                <span className="set-label w-[200px] shrink-0" data-search-name>Main profile</span>
-              ) : (
-                <span className="sr-only" data-search-name>{p.name} profile</span>
-              )}
-              {!p.is_default && (
-                <input
-                  key={p.name}
-                  className="field"
-                  style={{ width: 200 }}
-                  defaultValue={p.name}
-                  aria-label="Name of the profile"
-                  onBlur={(e) => {
-                    const to = e.target.value.trim();
-                    if (to && to !== p.name) void send({ cmd: "rename_profile", id: p.id, name: to }).then(reload);
-                  }}
-                  onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-                />
-              )}
-              <span className="set-hint min-w-0 flex-1" style={{ marginTop: 0 }} data-search-name>
-                {used.length > 0 ? `Used by ${used.join(", ")}` : "Not used"}
-                {!p.synced && " · only on this device"}
+            <div key={p.id} className="set-row set-profile" data-search-row {...sorting.row(p.id)}>
+              <span
+                className="set-grip"
+                role="button"
+                tabIndex={kept.length > 1 ? 0 : -1}
+                aria-disabled={kept.length < 2 || undefined}
+                {...sorting.handle(p.id, kept.length > 1)}
+                title={kept.length > 1 ? t("spaces.sort.title") : t("spaces.sort.profile_alone")}
+                aria-label={t("spaces.sort.profile", { name: profileName(p), position: i + 1, total: kept.length })}
+                onKeyDown={(e) => {
+                  const to = e.key === "ArrowUp" ? i - 1 : e.key === "ArrowDown" ? i + 1 : -1;
+                  if (to < 0 || to >= kept.length) return;
+                  e.preventDefault();
+                  void move(p.id, to);
+                }}
+              >
+                <Grip />
               </span>
-              {!p.is_default && used.length === 0 && (
-                <button className="btn" data-danger={armed === p.id || undefined} title="Its logins, cookies and site data leave this computer the next time Magnetite starts" onClick={() => arm(p.id, () => void deleteProfile(p.id))}>
-                  {armed === p.id ? "Click again to delete" : "Delete"}
-                </button>
+              {p.is_default ? (
+                <span className="set-label set-profile-text" data-search-name>{t("spaces.profile_name.main")}</span>
+              ) : (
+                <span>
+                  <span className="sr-only" data-search-name>{t("spaces.profiles.search_name", { name: p.name })}</span>
+                  <input
+                    key={p.name}
+                    className="field"
+                    defaultValue={p.name}
+                    aria-label={t("spaces.profiles.name_label")}
+                    onBlur={(e) => {
+                      const to = e.target.value.trim();
+                      if (to && to !== p.name) void send({ cmd: "rename_profile", id: p.id, name: to }).then(reload);
+                    }}
+                    onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                  />
+                </span>
               )}
+              <Clamped count={spaces.length} of={t("spaces.profiles.all_spaces_of", { count: spaces.length, name: profileName(p) })}>
+                <span className="set-profile-cap">{t("spaces.profiles.used_by_spaces_caption")} </span>
+                {!p.synced && `${t("spaces.list.only_device")} · `}
+                {spaces.length > 0
+                  ? spaces.map((sp, i) => (
+                      <span key={sp.id}>
+                        {i > 0 && ", "}
+                        <button className="set-profile-link" title={t("spaces.everything_about", { name: sp.title })} onClick={() => open("spaces", sp.id)}>{sp.title}</button>
+                      </span>
+                    ))
+                  : t("common.none")}
+              </Clamped>
+              <Clamped count={favorites.length} of={t("spaces.profiles.all_favorites_of", { count: favorites.length, name: profileName(p) })}>
+                <span className="set-profile-cap">{t("spaces.profiles.used_by_favorites_caption")} </span>
+                {favorites.length > 0 ? favorites.join(", ") : t("common.none")}
+              </Clamped>
+              <span>
+                {!p.is_default && spaces.length === 0 && favorites.length === 0 && (
+                  <button className="btn" data-danger={armed === p.id || undefined} title={t("spaces.profiles.delete_title")} onClick={() => arm(p.id, () => void deleteProfile(p.id))}>
+                    {armed === p.id ? t("spaces.profiles.delete_confirm") : t("common.delete")}
+                  </button>
+                )}
+              </span>
             </div>
           );
         })}
-        {undeleted && <p className="set-row set-hint" role="alert" style={{ marginTop: 0, color: "var(--danger)" }}>That profile was not deleted: {undeleted}.</p>}
-        <Field label="A new profile" hint="It starts empty: nothing is signed in. Give it to a space on that space's page, or to a favorite below.">
+        {undeleted && <p className="set-row set-hint" role="alert" style={{ marginTop: 0, color: "var(--danger)" }}>{t("spaces.profiles.undeleted", { reason: undeleted })}</p>}
+        <Field label={t("spaces.profiles.new.label")} hint={t("spaces.profiles.new.hint")}>
           <div className="flex gap-2">
-            <input className="field" style={{ maxWidth: 280 }} placeholder="Name" aria-label="Name of the new profile" value={profile} onChange={(e) => setProfile(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addProfile()} />
-            <button className="btn" disabled={!profile.trim()} onClick={addProfile}>Add profile</button>
+            <input className="field" style={{ maxWidth: 280 }} placeholder={t("spaces.profiles.new.name")} aria-label={t("spaces.profiles.new.name_label")} value={profile} onChange={(e) => setProfile(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addProfile()} />
+            <button className="btn" disabled={!profile.trim()} onClick={addProfile}>{t("spaces.profiles.new.add")}</button>
           </div>
         </Field>
       </Group>
-
-      <FavoriteList info={info} reload={reload} />
+      <Group title={t("spaces.profiles.for_favorites.title")} hint={t("spaces.profiles.for_favorites.hint")}>
+        <Field side label={t("spaces.profiles.for_favorites.label")} hint={t("spaces.profiles.for_favorites.label_hint")}>
+          <button className="btn" onClick={() => open("favorites")}>{t("spaces.profiles.for_favorites.open")}</button>
+        </Field>
+      </Group>
     </>
   );
 }
 
+/**
+ * The names that use a profile: two lines of them at most, and a button
+ * that shows the rest when there are more (`count` names; `of` names the
+ * button for those who do not see whose row it is in). A profile with many spaces or favorites
+ * stays a row as tall as the others, to read down and to drag.
+ */
+function Clamped({ count, of, children }: { count: number; of: string; children: ReactNode }) {
+  const names = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  // More names than two lines hold, at the width the column has now.
+  const [long, setLong] = useState(false);
+  useLayoutEffect(() => {
+    const el = names.current;
+    if (!el || open) return;
+    const measure = () => setLong(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const resized = new ResizeObserver(measure);
+    resized.observe(el);
+    return () => resized.disconnect();
+  }, [open, count]);
+  return (
+    <span className="set-hint set-profile-text min-w-0" style={{ marginTop: 0 }} data-search-name>
+      <span ref={names} className="set-profile-names" data-open={open || undefined}>{children}</span>
+      {(long || open) && (
+        <button className="set-profile-more" aria-expanded={open} aria-label={open ? undefined : of} onClick={() => setOpen(!open)}>
+          {open ? t("spaces.profiles.less") : t("spaces.profiles.more", { count })}
+        </button>
+      )}
+    </span>
+  );
+}
+
+/** A favorite's address as its row shows it: without the "https://" every address has, and without the slash of a bare site. */
+const shortAddress = (url: string) => url.replace(/^https:\/\//, "").replace(/^([^/?#]+)\/$/, "$1");
+
 /** The six dots a row is dragged by. */
-function Grip() {
+export function Grip() {
   return (
     <svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true">
       {[3, 8, 13].flatMap((y) => [2, 8].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.4" />))}
@@ -359,223 +515,301 @@ function Grip() {
 
 type Favorite = Info["favorites"][number];
 
+/** The name a favorite goes by: its own, else its site's. */
+export const favoriteName = (f: Favorite) => f.title || hostOf(f.url);
+/** The address it is a favorite of, not the page it happens to show. */
+const addressOf = (f: Favorite) => f.home || f.url;
+
 /**
- * The favorites: to sort (inside the list of their profile, as in the
- * sidebar), name, show in every space or in some, give a profile, remove,
- * and add by address.
+ * Takes favorite `id` out of the favorites; its page is in the archive
+ * afterwards. It goes there by way of a space: the one in front, but never
+ * the private one (it is not among `info.spaces`), which takes no tab of
+ * another profile.
  */
-function FavoriteList({ info, reload }: { info: Info; reload: () => Promise<unknown> }) {
+function removeFavorite(info: Info, id: string) {
+  const leaveTo = (info.spaces.find((sp) => sp.id === info.active_space) ?? info.spaces[0])?.id ?? info.active_space;
+  return send({ cmd: "move_tab", id, space: leaveTo, section: "today", index: 0 }).then(() => send({ cmd: "close_tab", id }));
+}
+
+/** All of one favorite: its name and address, where it shows, its profile, and its removal. */
+function FavoritePage({ info, favorite: f, reload, open }: { info: Info; favorite: Favorite; reload: () => Promise<unknown>; open: (section: string, item?: string) => void }) {
+  const { armed, arm } = useArmed(4000);
+  const main = info.profiles.find((p) => p.is_default)?.id ?? "";
+  const name = favoriteName(f);
+  /** What the field holds becomes the favorite's address; nothing typed, or the same address, changes nothing. */
+  const saveAddress = () => {
+    const to = addressField.current?.value.trim();
+    if (!to || to === addressOf(f)) return discard();
+    // The answer is for what was sent: an address typed since stays as it is, not saved yet.
+    const still = () => addressField.current?.value.trim() === to;
+    send({ cmd: "set_favorite_address", id: f.id, url: to }).then(
+      // The address as the app keeps it may be the one typed, spelled out: nothing is changed then.
+      () => (setRefused(undefined), still() && setChanged(false)),
+      (err: unknown) => still() && setRefused(err instanceof Error ? err.message : String(err)),
+    ).then(reload).catch(() => undefined);
+  };
+  // The spaces just chosen, until their save is done and the page has read
+  // the answer: two quick clicks both count, the second on top of the
+  // first. Each choice has a number, so the answer to an older one does not
+  // end a newer one.
+  // Why the address typed was not taken (it is none of a website).
+  const [refused, setRefused] = useState<string>();
+  // The address field holds another address than the favorite's: not saved yet.
+  const [changed, setChanged] = useState(false);
+  const addressField = useRef<HTMLInputElement>(null);
+  // The field follows the favorite's address, but for one typed and not saved.
+  const address = addressOf(f);
+  useLayoutEffect(() => {
+    if (!changed && addressField.current) addressField.current.value = address;
+    // Only a new address moves the field, not the end of a draft (Discard does that itself).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address]);
+  /** The favorite's address back in its field, and what was typed forgotten. */
+  const discard = () => {
+    if (addressField.current) addressField.current.value = addressOf(f);
+    setChanged(false);
+    setRefused(undefined);
+  };
+  const [picked, setPicked] = useState<{ spaces: string[]; turn: number }>();
+  const turns = useRef(0);
+  const choose = (spaces: string[]) => {
+    const turn = ++turns.current;
+    setPicked({ spaces, turn });
+    const done = () => setPicked((p) => (p?.turn === turn ? undefined : p));
+    void send({ cmd: "set_favorite_spaces", id: f.id, spaces }).then(reload).then(done, done);
+  };
+  return (
+    <>
+      <Group title={t("spaces.favorites.page.name_address")}>
+        <Field side label={t("spaces.favorites.page.name")} hint={t("spaces.favorites.page.name_hint")}>
+          <input
+            key={f.title}
+            className="field"
+            style={{ width: 240 }}
+            defaultValue={f.title}
+            placeholder={hostOf(addressOf(f))}
+            aria-label={t("spaces.favorites.name_label", { name })}
+            onBlur={(e) => {
+              const to = e.target.value.trim();
+              if (to !== f.title) void send({ cmd: "rename_tab", id: f.id, title: to }).then(reload);
+            }}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+          />
+        </Field>
+        <Field label={t("spaces.favorites.page.address")} hint={t("spaces.favorites.page.address_hint")}>
+          {/* Whole, in a field as wide as the card. Saved on Enter or on leaving it; Esc puts the old one back. Once it is changed, the field's end has a button for each of the two. */}
+          <span className="set-field-end" data-invalid={refused !== undefined || undefined}>
+          <input
+            ref={addressField}
+            defaultValue={addressOf(f)}
+            spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
+            aria-label={t("spaces.favorites.page.address_label", { name })}
+            aria-invalid={refused !== undefined || undefined}
+            onChange={(e) => setChanged(e.target.value.trim() !== addressOf(f))}
+            onBlur={(e) => {
+              // Leaving it for one of its two buttons leaves the rest to that button.
+              if (e.relatedTarget && e.relatedTarget !== e.currentTarget && e.currentTarget.parentElement?.contains(e.relatedTarget)) return;
+              saveAddress();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
+              if (e.key !== "Escape") return;
+              // Esc here is for the field alone.
+              e.stopPropagation();
+              discard();
+              e.currentTarget.blur();
+            }}
+          />
+          {changed && <button className="btn sm ghost" title={t("spaces.favorites.page.address_discard_title")} onClick={discard}>{t("spaces.favorites.page.address_discard")}</button>}
+          {changed && <button className="btn sm primary" title={t("spaces.favorites.page.address_save_title")} onClick={saveAddress}>{t("common.save")}</button>}
+          </span>
+          {refused && <p className="set-hint" role="alert" style={{ color: "var(--danger)" }}>{refused}</p>}
+        </Field>
+      </Group>
+      <Group title={t("spaces.favorites.page.where")}>
+        <Field side label={t("spaces.favorites.page.shows")} hint={t("spaces.favorites.page.shows_hint")}>
+          <PickList several none={t("spaces.favorites.every_space")} options={spaceOptions(info.spaces)} chosen={picked?.spaces ?? f.only_in} label={t("spaces.favorites.shows_label", { name })} width={220} align="right" onChoose={choose} />
+        </Field>
+      </Group>
+      <Group title={t("spaces.page.profile.title")}>
+        <Field side label={t("spaces.page.profile.uses")} hint={t("spaces.favorites.page.profile_hint")}>
+          <ProfileChoice info={info} current={f.profile_id ?? main} name={name} label={t("spaces.profile_of", { name })} width={220} assign={(to) => send({ cmd: "set_tab_profile", id: f.id, profile: to === main ? null : to }).then(reload)} />
+        </Field>
+      </Group>
+      <Group>
+        <Field side label={t("spaces.favorites.page.remove")} hint={t("spaces.favorites.remove_title")}>
+          <button
+            className="btn"
+            data-danger={armed === f.id || undefined}
+            onClick={() => arm(f.id, () => void removeFavorite(info, f.id).then(reload).then(() => open("favorites")))}
+          >
+            {armed === f.id ? t("spaces.favorites.remove_confirm") : t("common.delete")}
+          </button>
+        </Field>
+      </Group>
+    </>
+  );
+}
+
+/**
+ * Settings → Favorites: the favorites as a list like that of the spaces,
+ * each with its address, to sort (inside the list of their profile, as in
+ * the sidebar), name and add by address, and a page per favorite with all
+ * that is its own (`item` names it; without one, or once it is gone, the
+ * list).
+ */
+export function FavoritesSection({ info, reload, item, open }: { info: Info; reload: () => Promise<unknown>; item?: string; open: (section: string, item?: string) => void }) {
+  const favorite = item ? info.favorites.find((f) => f.id === item) : undefined;
+  return favorite ? <FavoritePage key={favorite.id} info={info} favorite={favorite} reload={reload} open={open} /> : <FavoriteList info={info} reload={reload} open={open} />;
+}
+
+/** The list of favorites. */
+function FavoriteList({ info, reload, open }: { info: Info; reload: () => Promise<unknown>; open: (section: string, item?: string) => void }) {
   const { armed, arm } = useArmed(4000);
   const main = info.profiles.find((p) => p.is_default)?.id ?? "";
   const profileOf = (f: Favorite) => f.profile_id ?? main;
-  // Where a removed favorite goes on its way to the archive: the space in
-  // front, but never the private one (it is not among `info.spaces`),
-  // which takes no tab of another profile.
-  const leaveTo = (info.spaces.find((sp) => sp.id === info.active_space) ?? info.spaces[0])?.id ?? info.active_space;
   const listOf = (f: Favorite) => info.favorites.filter((x) => profileOf(x) === profileOf(f));
-  const move = (id: string, index: number) => void send({ cmd: "move_favorite", id, index }).then(reload);
-  // Dragging by the handle sorts: the line shows where the favorite would land.
-  const [dragged, setDragged] = useState<string | null>(null);
-  const [over, setOver] = useState<{ id: string; below: boolean } | null>(null);
-  const isBelow = (e: React.DragEvent<HTMLElement>) => {
-    const box = e.currentTarget.getBoundingClientRect();
-    return e.clientY > box.top + box.height / 2;
-  };
+  const move = (id: string, index: number) => send({ cmd: "move_favorite", id, index }).then(reload);
+  // Dragging a row sorts: the other rows make room where the favorite would land.
   /** Where the dragged favorite ends up in its list when dropped on `target`; null: nowhere new, or another profile's list. */
-  const landing = (target: Favorite, below: boolean) => {
+  const landing = (dragged: string, targetId: string, below: boolean) => {
     const from = info.favorites.find((f) => f.id === dragged);
-    if (!from || profileOf(from) !== profileOf(target)) return null;
+    const target = info.favorites.find((f) => f.id === targetId);
+    if (!from || !target || profileOf(from) !== profileOf(target)) return null;
     const list = listOf(target);
     let to = list.indexOf(target) + (below ? 1 : 0);
     if (list.indexOf(from) < to) to -= 1;
     return to === list.indexOf(from) ? null : to;
   };
-  // The spaces just chosen for a favorite, until its save is done and the
-  // page has read the answer: two quick clicks both count, the second on
-  // top of the first. Each choice has a number, so the answer to an older
-  // one does not end a newer one.
-  const [picked, setPicked] = useState<Record<string, { spaces: string[]; turn: number }>>({});
-  const turns = useRef(0);
-  const choose = (id: string, spaces: string[]) => {
-    const turn = ++turns.current;
-    setPicked((p) => ({ ...p, [id]: { spaces, turn } }));
-    const done = () => setPicked((p) => (p[id]?.turn === turn ? Object.fromEntries(Object.entries(p).filter(([key]) => key !== id)) : p));
-    void send({ cmd: "set_favorite_spaces", id, spaces }).then(reload).then(done, done);
-  };
-  // The favorites whose spaces are being chosen one by one.
-  const [choosing, setChoosing] = useState<Set<string>>(new Set());
+  const sorting = useSorting(landing, move);
+  // As in the sidebar: one list per profile, in the order of the profiles,
+  // which is how the app keeps them (`normalise_favorites`).
+  const lists = new Set(info.favorites.map(profileOf)).size;
   const [url, setUrl] = useState("");
   const [failed, setFailed] = useState<string>();
-  const add = () => {
+  // The profile the new favorite gets; it stays chosen for the next one. One
+  // that is gone since falls back to the main profile.
+  const [newProfile, setNewProfile] = useState<string>();
+  const kept = info.profiles.filter((p) => !p.ephemeral);
+  const chosen = newProfile && (newProfile === NEW || newProfile === PRIVATE || kept.some((p) => p.id === newProfile)) ? newProfile : main;
+  const [adding, setAdding] = useState(false);
+  const add = async () => {
     const address = url.trim();
-    if (!address) return;
+    if (!address || adding) return;
     setFailed(undefined);
-    send({ cmd: "add_favorite", url: address }).then(
-      () => { setUrl(""); void reload(); },
-      (e: unknown) => setFailed(e instanceof Error ? e.message : String(e)),
-    );
+    setAdding(true);
+    try {
+      // The app makes the favorite and its profile in one step: an address
+      // that is none makes no profile, and the favorite is never in the main
+      // profile on its way to another. A new profile is named after the
+      // site, as the app names the favorite.
+      const site = address.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").split(/[/?#]/)[0]!.replace(/^www\./, "");
+      const profile = chosen === PRIVATE ? "private" : chosen === NEW ? { new: freshProfileName(info, site) } : { id: chosen };
+      const added = await send({ cmd: "add_favorite", url: address, profile });
+      setUrl("");
+      // A profile made for this favorite is not made again for the next.
+      if (chosen === NEW) setNewProfile(added.profile);
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : String(e));
+    } finally {
+      // The form waits for the new profile to be on the list: until then
+      // the choice would show the main profile, and the next favorite get it.
+      await reload().catch(() => undefined);
+      setAdding(false);
+    }
   };
   return (
-    <Group title="Favorites" hint="The sites at the top of the sidebar. A favorite shows in every space, or only in the spaces you choose. Each runs in a profile; a copy in another profile (right-click → Duplicate favorite) is a second account of the same site.">
-      {info.favorites.map((f) => {
-        const name = f.title || hostOf(f.url);
+    <Group title={t("spaces.favorites.title")} hint={t("spaces.favorites.hint")}>
+      {/* What the two columns of a row are, as the list of profiles heads its own. */}
+      {info.favorites.length > 0 && (
+        <div className="set-row set-fav-cols" aria-hidden="true">
+          <span className="set-fav-cols-lead" />
+          <span className="set-space-name">{t("spaces.favorites.columns.name")}</span>
+          <span className="min-w-0 flex-1">{t("spaces.favorites.columns.address")}</span>
+        </div>
+      )}
+      {info.favorites.map((f, i) => {
+        const name = favoriteName(f);
+        const address = addressOf(f);
         const list = listOf(f);
         const place = list.indexOf(f);
-        const shows = picked[f.id]?.spaces ?? f.only_in;
-        const some = shows.length > 1 || choosing.has(f.id);
+        const only = f.only_in.map((id) => info.spaces.find((sp) => sp.id === id)?.title).filter(Boolean);
+        // The first of a profile's list is headed by the profile, once there is more than one list.
+        const heads = lists > 1 && (i === 0 || profileOf(info.favorites[i - 1]!) !== profileOf(f));
         return (
+          <Fragment key={f.id}>
+          {heads && <div className="set-row set-fav-head">{profileName(info.profiles.find((p) => p.id === profileOf(f)))}</div>}
           <div
-            key={f.id}
-            className="set-row set-fav"
+            className="set-row set-space"
             data-search-row
-            data-dragged={dragged === f.id || undefined}
-            data-before={(over?.id === f.id && !over.below) || undefined}
-            data-after={(over?.id === f.id && over.below) || undefined}
-            onDragOver={(e) => {
-              const below = isBelow(e);
-              if (landing(f, below) === null) return setOver(null);
-              e.preventDefault();
-              if (over?.id !== f.id || over.below !== below) setOver({ id: f.id, below });
-            }}
-            onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(null)}
-            onDrop={(e) => {
-              e.preventDefault();
-              const index = landing(f, isBelow(e));
-              if (dragged && index !== null) move(dragged, index);
-              setDragged(null);
-              setOver(null);
-            }}
+            data-sortable={list.length > 1 || undefined}
+            {...sorting.row(f.id)}
+            {...sorting.handle(f.id, list.length > 1)}
           >
+            {/* The whole row is dragged by; the handle shows that, and takes the keys. */}
             <span
               className="set-grip"
               role="button"
               tabIndex={list.length > 1 ? 0 : -1}
               aria-disabled={list.length < 2 || undefined}
-              draggable={list.length > 1}
-              title="Drag to sort, or press the up and down arrow keys"
-              aria-label={`Sort ${name}: favorite ${place + 1} of ${list.length}. The up and down arrow keys move it.`}
-              onDragStart={(e) => {
-                setDragged(f.id);
-                e.dataTransfer.effectAllowed = "move";
-                e.dataTransfer.setData("text/plain", name);
-                const row = e.currentTarget.parentElement;
-                if (row) e.dataTransfer.setDragImage(row, 16, 24);
-              }}
-              onDragEnd={() => { setDragged(null); setOver(null); }}
+              title={list.length > 1 ? t("spaces.sort.title") : t("spaces.sort.favorite_alone")}
+              aria-label={t("spaces.sort.favorite", { name, position: place + 1, total: list.length })}
               onKeyDown={(e) => {
                 const to = e.key === "ArrowUp" ? place - 1 : e.key === "ArrowDown" ? place + 1 : -1;
                 if (to < 0 || to >= list.length) return;
                 e.preventDefault();
-                move(f.id, to);
+                void move(f.id, to);
               }}
             >
               <Grip />
             </span>
-            <Favicon url={f.url} />
-            <span className="sr-only" data-search-name>{name} {hostOf(f.url)}</span>
+            <span className="set-space-icon"><Favicon url={f.url} /></span>
+            <span className="sr-only" data-search-name>{name} {hostOf(address)}</span>
             <input
               key={f.title}
-              className="field min-w-0 flex-1"
-              style={{ minWidth: 140 }}
+              className="field set-space-name"
               defaultValue={f.title}
-              placeholder={hostOf(f.url)}
-              title={f.url}
-              aria-label={`Name of the favorite ${name}`}
+              placeholder={hostOf(address)}
+              aria-label={t("spaces.favorites.name_label", { name })}
               onBlur={(e) => {
                 const to = e.target.value.trim();
                 if (to !== f.title) void send({ cmd: "rename_tab", id: f.id, title: to }).then(reload);
               }}
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             />
-            <select
-              className="field"
-              style={{ width: 170 }}
-              aria-label={`Where ${name} shows`}
-              value={some ? SOME : (shows[0] ?? "")}
-              onChange={(e) => {
-                const to = e.target.value;
-                const next = new Set(choosing);
-                if (to === SOME) next.add(f.id);
-                else next.delete(f.id);
-                setChoosing(next);
-                if (to !== SOME) choose(f.id, to ? [to] : []);
-              }}
-            >
-              <option value="">Every space</option>
-              {info.spaces.map((sp) => <option key={sp.id} value={sp.id}>Only {sp.title}</option>)}
-              {/* Also while it is the choice made: with a space deleted, two may be left. */}
-              {(info.spaces.length > 2 || some) && <option value={SOME}>Several spaces…</option>}
-            </select>
-            <span style={{ width: 170 }} className="flex-none">
-              <ProfileChoice info={info} current={profileOf(f)} name={name} label={`Profile of ${name}`} assign={(to) => send({ cmd: "set_tab_profile", id: f.id, profile: to === main ? null : to }).then(reload)} />
-            </span>
+            {/* The rest of the row is its address, as much of it as fits, and opens the favorite's page; the keyboard has the arrow for that. */}
+            <button className="set-space-open" tabIndex={-1} aria-hidden="true" onClick={() => open("favorites", f.id)} title={t("spaces.everything_about", { name })}>
+              <span className="set-hint block truncate" style={{ marginTop: 0 }}>
+                {shortAddress(address)}
+                {only.length > 0 && ` · ${t("spaces.favorites.only_in", { spaces: only.join(", ") })}`}
+              </span>
+            </button>
+            {/* Removing is common enough to need no page: a first click arms it, as everywhere. */}
             <button
               className="btn"
               data-danger={armed === f.id || undefined}
-              title="Takes it out of the favorites; its page is in the archive afterwards"
-              onClick={() => arm(f.id, () => void send({ cmd: "move_tab", id: f.id, space: leaveTo, section: "today", index: 0 }).then(() => send({ cmd: "close_tab", id: f.id })).then(reload))}
+              title={t("spaces.favorites.remove_title")}
+              onClick={() => arm(f.id, () => void removeFavorite(info, f.id).then(reload))}
             >
-              {armed === f.id ? "Click again" : "Remove"}
+              {armed === f.id ? t("spaces.favorites.remove_confirm") : t("common.delete")}
             </button>
-            {some && (
-              <span className="flex basis-full flex-wrap items-center gap-1.5 pl-[58px]" role="group" aria-label={`Spaces ${name} shows in`}>
-                {info.spaces.map((sp) => {
-                  const on = shows.includes(sp.id);
-                  return (
-                    <button
-                      key={sp.id}
-                      className="set-chip"
-                      aria-pressed={on}
-                      onClick={() => choose(f.id, on ? shows.filter((x) => x !== sp.id) : [...shows, sp.id])}
-                    >
-                      {sp.title}
-                    </button>
-                  );
-                })}
-                {shows.length === 0 && <span className="set-hint" style={{ marginTop: 0 }}>None chosen: it shows in every space.</span>}
-              </span>
-            )}
+            <button className="set-space-go" onClick={() => open("favorites", f.id)} title={t("spaces.everything_about", { name })} aria-label={t("spaces.everything_about", { name })}>
+              <Forward width={15} height={15} />
+            </button>
           </div>
+          </Fragment>
         );
       })}
-      <Field label="A new favorite" hint="By its address. It comes last, in the main profile, and shows in every space.">
-        <div className="flex gap-2">
-          <input className="field" style={{ maxWidth: 360 }} placeholder="example.com" aria-label="Address of the new favorite" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
-          <button className="btn" disabled={!url.trim()} onClick={add}>Add favorite</button>
+      <Field label={t("spaces.favorites.new.label")} hint={t("spaces.favorites.new.hint")}>
+        <div className="flex flex-wrap gap-2">
+          <input className="field" style={{ flex: "1 1 200px", maxWidth: 360 }} placeholder="example.com" aria-label={t("spaces.favorites.new.address_label")} value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void add()} />
+          <PickList options={profileOptions(info, undefined, "site")} chosen={[chosen]} label={t("spaces.favorites.new.profile_label")} width={190} onChoose={([to]) => to && setNewProfile(to)} />
+          <button className="btn" disabled={!url.trim() || adding} onClick={() => void add()}>{t("spaces.favorites.new.add")}</button>
         </div>
         {failed && <p className="set-hint" role="alert" style={{ color: "var(--danger)" }}>{failed}</p>}
       </Field>
-    </Group>
-  );
-}
-
-/** All that is about the bookmarks of one space. */
-function SpaceBookmarks({ space, reload }: { space: Space; reload: () => Promise<unknown> }) {
-  const { armed, arm } = useArmed(4000);
-  const [said, setSaid] = useState<string>();
-  const say = (text: string) => { setSaid(text); void reload(); };
-  const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
-  const toBookmarks = (remove: boolean) =>
-    send({ cmd: "pinned_to_bookmarks", space: space.id, remove }).then(
-      (r) => say(`${r.bookmarks ? `${plural(r.bookmarks, "bookmark")} added` : "Every pinned tab is a bookmark already"}${remove ? `; ${plural(r.pinned, "pinned tab")} closed.` : "."}`),
-      (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)),
-    );
-  return (
-    <Group title="Bookmarks" hint="Saved addresses of this space, apart from its tabs. Importing and exporting is in Data & privacy.">
-      <Field side label={space.bookmarks === 0 ? "No bookmarks" : plural(space.bookmarks, "bookmark")} hint="Deleting removes all of them, folders included. It cannot be undone.">
-        <button className="btn" disabled={!space.bookmark_tree} data-danger={armed === "clear" || undefined} onClick={() => arm("clear", () => void send({ cmd: "clear_bookmarks", space: space.id }).then((r) => say(`${plural(r.bookmarks, "bookmark")} deleted.`)))}>
-          {armed === "clear" ? "Click again to delete" : "Delete bookmarks…"}
-        </button>
-      </Field>
-      <Field side label="Pinned tabs as bookmarks" hint={`${space.pinned === 0 ? "This space has no pinned tabs." : `${plural(space.pinned, "pinned tab")}.`} Copy keeps them pinned. Move closes them after: they are bookmarks then, and in the archive. Folders come along; smart folders do not.`}>
-        <div className="flex gap-2">
-          <button className="btn" disabled={space.pinned === 0} onClick={() => void toBookmarks(false)}>Copy</button>
-          <button className="btn" disabled={space.pinned === 0} data-danger={armed === "move" || undefined} onClick={() => arm("move", () => void toBookmarks(true))}>
-            {armed === "move" ? "Click again to move" : "Move…"}
-          </button>
-        </div>
-      </Field>
-      {said && <p className="set-row set-hint" role="status" style={{ marginTop: 0 }}>{said}</p>}
     </Group>
   );
 }

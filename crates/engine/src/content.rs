@@ -1,10 +1,13 @@
 //! Content windows: one frameless child window per loaded tab, and the
 //! top-level windows of mini windows (`mini.rs`).
 
+use std::sync::{Arc, Mutex};
+
 use cef::*;
 
 use magnetite_core::split::{Bounds, SplitNode};
 
+use crate::SidebarSide;
 use crate::client::{Kind, MagnetiteClient};
 use crate::engine::Engine;
 #[cfg(target_os = "macos")]
@@ -81,12 +84,15 @@ pub(crate) struct QueuedContent {
 /// No popup of a page has it.
 pub(crate) const EXTENSION_TAB_POPUP: i32 = -1;
 
-/// A tab an extension asked for, between CEF's question (`on_before_popup`)
-/// and the view of its page, which CEF makes within the same call
-/// (`on_popup_browser_view_created`).
+/// A tab an extension or a page asked for, between CEF's question
+/// (`on_before_popup`) and the view of its page
+/// (`on_popup_browser_view_created`), which CEF makes within the same call
+/// for an extension's tab and right after it for a page's.
 pub(crate) struct PendingTab {
     pub url: String,
     pub background: bool,
+    /// The page that asked; none: an extension did.
+    pub page: Option<ContentId>,
 }
 
 /// Space between split pages (and around docked `DevTools`).
@@ -321,15 +327,51 @@ impl Engine {
         let ours = self
             .content_id_for(opener)
             .or_else(|| self.shadow_owner(opener));
-        if crate::stray::is_blank(&url) || ours.is_none() {
+        if crate::stray::opens_nothing(opener, &url) || ours.is_none() {
             return false;
         }
-        self.lock().pending_tab = Some(PendingTab { url, background });
+        self.lock().pending_tab = Some(PendingTab {
+            url,
+            background,
+            page: None,
+        });
         true
     }
 
-    /// CEF made `view` for the tab an extension opened from the page in
-    /// `source`: it becomes a page of ours in a window of its own (hidden),
+    /// Whether the tab the page in `opener` asks for, in front and showing
+    /// `url`, comes to us as the page's own popup (`adopt_extension_tab`
+    /// takes its view) and not as an address to open. The page then gets a
+    /// window back, as in other browsers: one that gets none takes its
+    /// popup for blocked, and some then go to the address themselves, so it
+    /// opened twice (the ads in Google's results). Not for a page locked to
+    /// its site, whose links open as a peek, for a mini window, whose tabs
+    /// open in the main window, or for a window without an address.
+    pub(crate) fn expect_page_tab(&self, opener: Option<&Browser>, url: &str) -> bool {
+        let Some(id) = self.content_id_for(opener) else {
+            return false;
+        };
+        if crate::stray::opens_nothing(opener, url)
+            || self.content_lock(id).is_some()
+            || self.is_mini(id)
+        {
+            return false;
+        }
+        self.lock().pending_tab = Some(PendingTab {
+            url: url.to_string(),
+            background: false,
+            page: Some(id),
+        });
+        true
+    }
+
+    /// No tab is expected any more: the popup asked about last was given
+    /// up, or another one is asked about.
+    pub(crate) fn forget_pending_tab(&self) {
+        self.lock().pending_tab = None;
+    }
+
+    /// CEF made `view` for the tab an extension or the page itself opened
+    /// from the page in `source`: it becomes a page of ours in a window of its own (hidden),
     /// in `source`'s profile, as `build_content` makes one. The extension
     /// holds this very tab, so nothing is loaded a second time and the id
     /// it got stays good. CEF needs the view in a window before this
@@ -354,7 +396,7 @@ impl Engine {
         let Some((profile, ephemeral)) = opener else {
             return false;
         };
-        crate::trace(&format!("extension tab: content #{id}"));
+        crate::trace(&format!("adopted tab: content #{id}"));
         let serial = self.next_serial();
         self.lock().contents.insert(
             id,
@@ -381,6 +423,7 @@ impl Engine {
             id,
             url: tab.url,
             background: tab.background,
+            from: tab.page,
             context: profile,
         });
         true
@@ -498,6 +541,11 @@ impl Engine {
             let mut inner = self.lock();
             inner.win.split = None;
             inner.win.shown = Some(id);
+            // It gets the keyboard (below), back from a web panel's strip too.
+            #[cfg(target_os = "linux")]
+            {
+                inner.win.last_focused = Some(id);
+            }
         }
         self.update_focus_ring(None);
         self.update_dividers(None);
@@ -506,6 +554,7 @@ impl Engine {
             return;
         };
         self.place(id, &rect);
+        let reshown = window.is_visible() == 0;
         window.show();
         self.keep_attached(id, &window);
         window.bring_to_top();
@@ -514,9 +563,14 @@ impl Engine {
         self.place_notifications();
         #[cfg(target_os = "macos")]
         crate::mac::hide_status_pill();
+        // On Linux before the keyboard goes to the page: under Wayland the
+        // panel takes it when it is shown again.
+        #[cfg(target_os = "linux")]
+        self.raise_web_panel(reshown);
         view.request_focus();
-        self.raise_web_panel();
-        self.raise_peek();
+        #[cfg(not(target_os = "linux"))]
+        self.raise_web_panel(reshown);
+        self.raise_peek(reshown);
     }
 
     /// Show a split: every page of `tree` in its tile, `focus` focused.
@@ -530,10 +584,16 @@ impl Engine {
             let mut inner = self.lock();
             inner.win.split = Some(tree.clone());
             inner.win.shown = None;
+            #[cfg(target_os = "linux")]
+            if focus.is_some() {
+                inner.win.last_focused = focus;
+            }
         }
         self.layout_split(tree);
+        let mut reshown = false;
         for id in tree.ids() {
             if let Some((window, _)) = self.content_handles(id) {
+                reshown |= window.is_visible() == 0;
                 window.show();
                 self.keep_attached(id, &window);
                 window.bring_to_top();
@@ -546,26 +606,40 @@ impl Engine {
         self.update_focus_ring(focus);
         #[cfg(target_os = "macos")]
         crate::mac::hide_status_pill();
+        #[cfg(target_os = "linux")]
+        self.raise_web_panel(reshown);
         if let Some((_, view)) = focus.and_then(|f| self.content_handles(f)) {
             view.request_focus();
         }
-        self.raise_web_panel();
-        self.raise_peek();
+        #[cfg(not(target_os = "linux"))]
+        self.raise_web_panel(reshown);
+        self.raise_peek(reshown);
     }
 
     /// Pages were raised (`show_content`, `show_split`): an open peek goes
-    /// back above them, with its backdrop and the keyboard.
-    fn raise_peek(&self) {
+    /// back above them, with its backdrop and the keyboard. `reshown`: a
+    /// page or panel was newly shown (`panel_stack::keep_above`).
+    fn raise_peek(&self, reshown: bool) {
         // Its own statement: `content_handles` locks again.
         let peek = self.lock().win.peek;
         let Some(id) = peek else { return };
         let Some((window, view)) = self.content_handles(id) else {
             return;
         };
-        window.bring_to_top();
+        #[cfg(target_os = "linux")]
+        crate::panel_stack::keep_above(&window, None, reshown);
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = reshown;
+            window.bring_to_top();
+        }
         self.update_peek_backdrop();
         // The backdrop went above the peek's docked DevTools too.
         self.show_docked(id, true);
+        #[cfg(target_os = "linux")]
+        {
+            self.lock().win.last_focused = Some(id);
+        }
         view.request_focus();
     }
 
@@ -652,12 +726,20 @@ impl Engine {
     fn end_peek_if(&self, ends: impl FnOnce(ContentId) -> bool) {
         let ended = {
             let mut inner = self.lock();
-            let ended = inner.win.peek.is_some_and(ends);
-            if ended {
+            let peek = inner.win.peek.filter(|p| ends(*p));
+            if peek.is_some() {
                 inner.win.peek = None;
             }
-            ended
+            peek
         };
+        // The keyboard, back from the web panel's strip, goes to the page
+        // under it, not to the peek that goes away (`grip_returns_keyboard`).
+        #[cfg(target_os = "linux")]
+        if ended.is_some() && self.lock().win.last_focused == ended {
+            let under = self.top_page_id();
+            self.lock().win.last_focused = under;
+        }
+        let ended = ended.is_some();
         #[cfg(target_os = "macos")]
         if ended {
             crate::mac::hide_peek_backdrop();
@@ -671,6 +753,9 @@ impl Engine {
         #[cfg(target_os = "linux")]
         if ended {
             self.sync_peek_buttons();
+            // The web panel's close button, over the page again.
+            self.sync_panel_close();
+            self.raise_web_panel_after_map();
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
         let _ = ended;
@@ -705,6 +790,12 @@ impl Engine {
             let mut inner = self.lock();
             let before = inner.win.web_panel.replace(id);
             inner.win.web_panel_width = width;
+            // It gets the keyboard (below), and gets it back from its strip
+            // (`grip_returns_keyboard`).
+            #[cfg(target_os = "linux")]
+            {
+                inner.win.last_focused = Some(id);
+            }
             before.filter(|b| *b != id)
         };
         // The panel shown until now goes once this one is over it (at the
@@ -717,6 +808,12 @@ impl Engine {
             if let Some((window, _)) = self.content_handles(before) {
                 crate::mac::round_window_corners(window.window_handle(), 10.0, false);
             }
+            // No longer tied to the page it lay over (`end_web_panel_if`
+            // no longer sees it as the panel).
+            #[cfg(target_os = "linux")]
+            if let (Some(window), Some(frame)) = (self.page_window(before), self.frame_window()) {
+                crate::panel_stack::release(&window, &frame);
+            }
             self.hide_here(before);
         };
         let Some((window, view)) = self.content_handles(id) else {
@@ -727,7 +824,7 @@ impl Engine {
             // The pages make room beside it.
             self.dock_web_panel();
         } else {
-            self.place(id, &web_panel_rect(&self.page_area(), width));
+            self.place(id, &self.web_panel_window_place(width));
         }
         // A shadow sets it off from the page it lies on.
         #[cfg(target_os = "macos")]
@@ -738,24 +835,182 @@ impl Engine {
         // Its docked DevTools, and with them the dividers
         // (`show_dividers`): the grip at its edge among them.
         self.show_docked(id, true);
+        #[cfg(target_os = "linux")]
+        {
+            // `KWin` ignores the size of a window it is still mapping, which
+            // leaves a new panel as wide as the page it was made for.
+            let win = self.current_window();
+            Engine::post_delayed(
+                Box::new(move || {
+                    let engine = Engine::global();
+                    engine.in_window(win, || {
+                        let width = {
+                            let inner = engine.lock();
+                            (inner.win.web_panel == Some(id)).then_some(inner.win.web_panel_width)
+                        };
+                        if let Some(width) = width {
+                            engine.place(id, &engine.web_panel_window_place(width));
+                        }
+                    });
+                }),
+                250,
+            );
+            crate::panel_stack::keep_above(&window, self.top_page().as_ref(), false);
+        }
         hide_before();
         view.request_focus();
-        self.raise_peek();
+        self.raise_peek(true);
     }
 
     /// Pages were raised (`show_content`, `show_split`): an open web panel
-    /// goes back above them, and its grip with it. The keyboard stays
-    /// where it is.
-    fn raise_web_panel(&self) {
+    /// goes back above them, and its grip with it. `reshown`: one of them
+    /// was newly shown (`panel_stack::keep_above`).
+    fn raise_web_panel(&self, reshown: bool) {
         // Its own statement: `content_handles` locks again.
         let panel = self.lock().win.web_panel;
         let Some(id) = panel else { return };
         if let Some((window, _)) = self.content_handles(id) {
-            window.bring_to_top();
+            #[cfg(target_os = "linux")]
+            {
+                self.lift_web_panel(id, &window, reshown);
+                if reshown {
+                    self.raise_web_panel_after_map();
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                let _ = reshown;
+                window.bring_to_top();
+            }
             // Its docked DevTools, and with them the dividers
             // (`show_dividers`): the grip at its edge among them.
             self.show_docked(id, true);
         }
+    }
+
+    /// The window the web panel is kept above: the page in front or, of a
+    /// split, the pane with the keyboard, which is the one a window manager
+    /// raises (the first pane, under the panel, until one has it).
+    #[cfg(target_os = "linux")]
+    fn top_page(&self) -> Option<Window> {
+        self.page_window(self.top_page_id()?)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn top_page_id(&self) -> Option<ContentId> {
+        let inner = self.lock();
+        match inner.win.split.as_ref().filter(|t| t.pane_count() > 1) {
+            Some(tree) => {
+                let panes = tree.ids();
+                // The panel itself may have the keyboard: then the pane
+                // that had it last, or the first.
+                (inner.win.last_focused)
+                    .filter(|id| panes.contains(id))
+                    .or(inner.win.focused_pane.filter(|id| panes.contains(id)))
+                    .or_else(|| panes.first().copied())
+            }
+            None => inner.win.shown,
+        }
+    }
+
+    /// The web panel `window` (page `id`) above the pages, and its docked
+    /// `DevTools` and device bar above it. `reshown`: as for
+    /// `panel_stack::keep_above`.
+    #[cfg(target_os = "linux")]
+    fn lift_web_panel(&self, id: ContentId, window: &Window, reshown: bool) {
+        crate::panel_stack::keep_above(window, self.top_page().as_ref(), reshown);
+        for docked in self.docked_windows(id) {
+            crate::panel_stack::keep_above(&docked, Some(window), reshown);
+        }
+    }
+
+    /// Page `id` got the keyboard: remembered for when the web panel's strip
+    /// takes it (`grip_returns_keyboard`). Under X11 a click raised the page, and
+    /// a window manager that does not keep transient windows above their
+    /// parent then has it over the web panel.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn keep_web_panel_above(&self, id: ContentId) {
+        {
+            let mut inner = self.lock();
+            let before = inner.win.last_focused.replace(id);
+            if before != Some(id) {
+                inner.win.keyboard_before = Some((before, std::time::Instant::now()));
+            }
+        }
+        if !crate::cef_app::runs_on_x11() {
+            return;
+        }
+        // Under a peek it stays where it is.
+        let panel = {
+            let inner = self.lock();
+            inner
+                .win
+                .web_panel
+                .filter(|p| *p != id && inner.win.peek.is_none())
+        };
+        if let Some((panel, window)) = panel.and_then(|p| Some((p, self.page_window(p)?))) {
+            self.lift_web_panel(panel, &window, false);
+            // Tied to this pane now, the panel may lie under the other one.
+            if self
+                .lock()
+                .win
+                .split
+                .as_ref()
+                .is_some_and(|t| t.pane_count() > 1)
+            {
+                self.raise_web_panel_after_map();
+            }
+        }
+    }
+
+    /// Under X11, after a page was newly shown, a peek ended, or a pane of
+    /// a split got the keyboard. `KWin` finishes mapping a page after the
+    /// panel was raised and then has it on top, and does not restack the
+    /// panel for its new parent: the panel is raised once more when that is
+    /// done, with what lies above the pages.
+    #[cfg(target_os = "linux")]
+    fn raise_web_panel_after_map(&self) {
+        if !crate::cef_app::runs_on_x11() {
+            return;
+        }
+        // In the window it was asked for, which may no longer be current.
+        let win = self.current_window();
+        Engine::post_delayed(
+            Box::new(move || {
+                let engine = Engine::global();
+                engine.in_window(win, || engine.settle_web_panel());
+            }),
+            400,
+        );
+    }
+
+    /// The raise of `raise_web_panel_after_map`, once the page is mapped.
+    #[cfg(target_os = "linux")]
+    fn settle_web_panel(&self) {
+        let panel = {
+            let inner = self.lock();
+            inner.win.web_panel.filter(|_| inner.win.peek.is_none())
+        };
+        let Some((panel, window)) = panel.and_then(|p| Some((p, self.page_window(p)?))) else {
+            return;
+        };
+        // The other panes first: the one the panel is tied to ends up above
+        // them, and the panel above it.
+        let split = {
+            let inner = self.lock();
+            (inner.win.split.as_ref())
+                .filter(|t| t.pane_count() > 1)
+                .map_or_else(Vec::new, SplitNode::ids)
+        };
+        for pane in split.into_iter().filter_map(|id| self.page_window(id)) {
+            pane.bring_to_top();
+        }
+        crate::panel_stack::settle_above(&window, self.top_page().as_ref());
+        for docked in self.docked_windows(panel) {
+            docked.bring_to_top();
+        }
+        // Raised over by the page: the notifications.
+        self.place_notifications();
     }
 
     /// The dividers were put above everything (`show_dividers`): the web
@@ -784,7 +1039,7 @@ impl Engine {
             inner.contents.get(&panel)?.window.as_ref()?;
             inner.win.web_panel_width
         };
-        Some(web_panel_rect(&self.page_area(), width))
+        Some(self.web_panel_place(width))
     }
 
     #[cfg(target_os = "macos")]
@@ -792,11 +1047,10 @@ impl Engine {
     /// `Move` (the panel follows), let go or double-clicked (the usual
     /// width again).
     pub(crate) fn web_panel_divider(&self, action: DividerAction) {
-        let area = self.page_area();
         match action {
             // The pointer stays in the middle of the grip.
             DividerAction::Move(pos) => {
-                let wanted = pos - area.x - WEB_PANEL_GRIP / 2;
+                let wanted = self.web_panel_width_at(pos, WEB_PANEL_GRIP);
                 self.resize_web_panel(u32::try_from(wanted.max(0)).ok(), false);
             }
             DividerAction::Equalize => self.resize_web_panel(None, true),
@@ -807,6 +1061,29 @@ impl Engine {
         }
     }
 
+    /// Where the current window's web panel lies, `width` points wide (none:
+    /// the usual width): at the page area's edge on the sidebar's side.
+    pub(crate) fn web_panel_place(&self, width: Option<u32>) -> Rect {
+        web_panel_rect(&self.page_area(), width, self.sidebar_side())
+    }
+
+    /// Where the current window's web panel's window goes: its place, and on
+    /// Linux its strip beyond (`web_panel_window_rect`).
+    pub(crate) fn web_panel_window_place(&self, width: Option<u32>) -> Rect {
+        web_panel_window_rect(&self.web_panel_place(width), self.sidebar_side())
+    }
+
+    /// The width a web panel has with the middle of its grip, `grip`
+    /// points wide, at `x` on the screen: from the page area's edge on the
+    /// sidebar's side to the grip.
+    pub(crate) fn web_panel_width_at(&self, x: i32, grip: i32) -> i32 {
+        let area = self.page_area();
+        match self.sidebar_side() {
+            SidebarSide::Left => x - area.x - grip / 2,
+            SidebarSide::Right => area.x + area.width - x - grip / 2,
+        }
+    }
+
     /// Make the open web panel `width` points wide, as far as its bounds
     /// allow (none: the usual width). `done` ends a drag: the width is
     /// reported, to be kept.
@@ -814,19 +1091,30 @@ impl Engine {
         let Some(id) = self.lock().win.web_panel else {
             return;
         };
-        let area = self.page_area();
+        let (area, side) = (self.page_area(), self.sidebar_side());
         // What it comes to within the bounds, so a drag past them does not
         // leave a width to drag back from.
-        let width = width.and_then(|w| u32::try_from(web_panel_rect(&area, Some(w)).width).ok());
+        let width =
+            width.and_then(|w| u32::try_from(web_panel_rect(&area, Some(w), side).width).ok());
         self.lock().win.web_panel_width = width;
         if WEB_PANEL_DOCKED {
             self.dock_web_panel();
         } else {
-            self.place(id, &web_panel_rect(&area, width));
+            self.place(
+                id,
+                &web_panel_window_rect(&web_panel_rect(&area, width, side), side),
+            );
             self.show_dividers();
+            // The gap and button of the page behind the tabs moved with it.
+            #[cfg(target_os = "linux")]
+            self.apply_drag_regions();
         }
         if done {
             self.emit(EngineEvent::WebPanelResized { id, width });
+            // A drag or double click on the strip, which took the keyboard
+            // or whose window a window manager gave it.
+            #[cfg(target_os = "linux")]
+            self.grip_returns_keyboard();
         }
     }
 
@@ -844,6 +1132,13 @@ impl Engine {
         #[cfg(target_os = "macos")]
         if let Some((window, _)) = ended.and_then(|id| self.content_handles(id)) {
             crate::mac::round_window_corners(window.window_handle(), 10.0, false);
+        }
+        #[cfg(target_os = "linux")]
+        if let (Some((window, _)), Some(frame)) = (
+            ended.and_then(|id| self.content_handles(id)),
+            self.frame_window(),
+        ) {
+            crate::panel_stack::release(&window, &frame);
         }
         if ended.is_some() {
             // Its grip goes with it.
@@ -934,6 +1229,8 @@ impl Engine {
                 if w.focused_pane == Some(id) {
                     w.focused_pane = None;
                 }
+                #[cfg(target_os = "linux")]
+                w.last_focused.take_if(|f| *f == id);
                 if w.shown == Some(id) {
                     w.shown = None;
                 }
@@ -991,11 +1288,40 @@ impl Engine {
             b.go_forward();
         }
     }
+    /// The address `step` entries away from the current one in page `id`'s
+    /// history: `-1` the page back would go to, `1` forward, `0` the page
+    /// itself. `None` past either end, and where the engine does not tell
+    /// (back and forward of a system page on Windows).
+    pub fn content_history_url(&self, id: ContentId, step: i32) -> Option<String> {
+        if self.is_system_page(id) {
+            return crate::system::backend::history_url(id, step);
+        }
+        let host = self.content_browser(id)?.host()?;
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        // CEF visits the entries before it returns: on the UI thread, where
+        // this runs, it does not post the visit.
+        let mut visitor = HistoryVisitor::new(seen.clone());
+        host.navigation_entries(Some(&mut visitor), 0);
+        let entries = std::mem::take(&mut *seen.lock().ok()?);
+        let current = entries.iter().position(|(_, current)| *current)?;
+        let at = current.checked_add_signed(isize::try_from(step).ok()?)?;
+        entries.into_iter().nth(at).map(|(url, _)| url)
+    }
     pub fn content_reload(&self, id: ContentId) {
         if self.is_system_page(id) {
             crate::system::backend::reload(id);
         } else if let Some(b) = self.content_browser(id) {
             b.reload();
+        }
+    }
+    /// Load page `id` again past the cache: the page and what it loads are
+    /// fetched anew, and the fresh files take the cached ones' place.
+    /// Cookies, storage and other pages' files stay.
+    pub fn content_hard_reload(&self, id: ContentId) {
+        if self.is_system_page(id) {
+            crate::system::backend::hard_reload(id);
+        } else if let Some(b) = self.content_browser(id) {
+            b.reload_ignore_cache();
         }
     }
     /// Print page `id`: Chromium's print preview over the page.
@@ -1134,7 +1460,7 @@ impl Engine {
         self.lock().contents.get(&id)?.window.clone()
     }
 
-    fn content_handles(&self, id: ContentId) -> Option<(Window, PageView)> {
+    pub(crate) fn content_handles(&self, id: ContentId) -> Option<(Window, PageView)> {
         let inner = self.lock();
         let c = inner.contents.get(&id)?;
         Some((c.window.clone()?, c.view.clone()))
@@ -1294,8 +1620,8 @@ wrap_browser_view_delegate! {
             if is_devtools != 0 {
                 return Some(crate::devdock::DevToolsViewDelegate::new());
             }
-            // An extension's tab becomes a page like this one; a page's
-            // popup window keeps CEF's default view.
+            // An extension's tab, or a page's, becomes a page like this
+            // one; a page's popup window keeps CEF's default view.
             let engine = Engine::global();
             let tab = engine.lock().pending_tab.is_some();
             tab.then(|| ContentViewDelegate::new(engine.chrome_toolbar()))
@@ -1307,7 +1633,7 @@ wrap_browser_view_delegate! {
             is_devtools: ::std::os::raw::c_int,
         ) -> ::std::os::raw::c_int {
             // DevTools dock beside the page unless the user wants Chromium's
-            // own window. An extension's tab becomes a page of ours. A
+            // own window. An extension's tab, or a page's, becomes a page of ours. A
             // page's popup window (the only other popup that gets here, see
             // on_before_popup) gets CEF's default window.
             match (is_devtools != 0, browser_view, popup_browser_view) {
@@ -1330,7 +1656,24 @@ wrap_window_delegate! {
         // The making of the page this window belongs to (`ContentState`).
         serial: u64,
     }
-    impl ViewDelegate {}
+    impl ViewDelegate {
+        // Views gives a window its theme's background again on each theme
+        // change. On Linux a page window's background is see-through where
+        // the CEF can do it: beside a web panel's page, under its strip
+        // (`panel_close.rs`), the page under the panel shows. Elsewhere the
+        // page covers the window. Not a mini window: a window of its own.
+        fn on_theme_changed(&self, view: Option<&mut View>) {
+            #[cfg(target_os = "linux")]
+            if let Some(view) = view
+                && self.mini.is_none()
+                && crate::cef_app::clear_pages()
+            {
+                view.set_background_color(0);
+            }
+            #[cfg(not(target_os = "linux"))]
+            let _ = view;
+        }
+    }
     impl PanelDelegate {}
     impl WindowDelegate {
         fn on_window_created(&self, window: Option<&mut Window>) {
@@ -1367,6 +1710,10 @@ wrap_window_delegate! {
                     c.mini.as_ref().map(|m| m.row.clone())
                 })
             };
+            // Shown pages get the keyboard from us, never from AppKit's
+            // key view loop (it reads as a Tab press into the page).
+            #[cfg(target_os = "macos")]
+            crate::mac::no_key_loop_focus(window.window_handle());
             // A mini window: its row above the page (added after the page,
             // which must be the window's first Chrome-style view), and it
             // shows itself, in front, with the keyboard in the page.
@@ -1447,6 +1794,16 @@ wrap_window_delegate! {
         // size, in a split and as a web panel too. A frameless child window
         // has no resize handles anyway.
         fn can_resize(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { (self.mini.is_some() || cfg!(target_os = "linux")).into() }
+        // A web panel's strip stays along the window's far edge, also when
+        // the window manager chose the size. Posted: this runs inside the
+        // call that sized the window.
+        fn on_window_bounds_changed(&self, _window: Option<&mut Window>, _new_bounds: Option<&Rect>) {
+            #[cfg(target_os = "linux")]
+            {
+                let id = self.id;
+                Engine::post(Box::new(move || Engine::global().fit_panel_strip(id)));
+            }
+        }
         fn can_minimize(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { self.mini.is_some().into() }
         fn is_frameless(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { 1 }
         fn with_standard_window_buttons(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { 0 }
@@ -1480,47 +1837,75 @@ const WEB_PANEL_WIDTH: i32 = 420;
 const WEB_PANEL_MIN: i32 = 280;
 /// The least of the page behind a web panel that stays in sight.
 const WEB_PANEL_REST: i32 = 80;
-/// Width of the grip beside a web panel's edge.
+/// Width of the grip beside a web panel's far edge: the native divider on
+/// macOS, the strip in the panel's window on Linux (`panel_close.rs`).
+pub(crate) const WEB_PANEL_GRIP: i32 = 8;
+/// Where the grip to resize web panel `panel` lies on macOS: a strip
+/// beside its far edge from the sidebar's `side`, over the page.
 #[cfg(target_os = "macos")]
-const WEB_PANEL_GRIP: i32 = 8;
-/// Where the grip to resize web panel `panel` lies: a strip beside its far
-/// edge, over the page.
-#[cfg(target_os = "macos")]
-pub(crate) fn web_panel_grip(panel: &Rect) -> Rect {
+pub(crate) fn web_panel_grip(panel: &Rect, side: SidebarSide) -> Rect {
     Rect {
-        x: panel.x + panel.width,
+        x: match side {
+            SidebarSide::Left => panel.x + panel.width,
+            SidebarSide::Right => panel.x - WEB_PANEL_GRIP,
+        },
         width: WEB_PANEL_GRIP,
         ..panel.clone()
     }
 }
 
 /// Whether a web panel sits beside the pages, which make room for it,
-/// instead of lying over them. Outside macOS page windows are windows of
-/// their own to the window manager, which orders them by its own rules (a
-/// page that is shown or clicked comes to the top): a panel over a page
-/// would end up behind it.
-pub(crate) const WEB_PANEL_DOCKED: bool = !cfg!(target_os = "macos");
+/// instead of lying over them: on Windows, where floating is not built
+/// yet. macOS orders child windows itself, Linux has `panel_stack.rs`.
+pub(crate) const WEB_PANEL_DOCKED: bool = cfg!(target_os = "windows");
 
 /// A web panel's place: the full height of the content area, at the edge
-/// the sidebar is on, `width` points wide (none: the usual width) as far
-/// as the area has the room.
-pub(crate) fn web_panel_rect(area: &Rect, width: Option<u32>) -> Rect {
+/// the sidebar is on (`side`), `width` points wide (none: the usual width)
+/// as far as the area has the room.
+pub(crate) fn web_panel_rect(area: &Rect, width: Option<u32>, side: SidebarSide) -> Rect {
     let width = width.map_or(WEB_PANEL_WIDTH, |w| i32::try_from(w).unwrap_or(i32::MAX));
+    let width = (width.max(WEB_PANEL_MIN))
+        .min(area.width - WEB_PANEL_REST)
+        .max(1);
     Rect {
-        width: (width.max(WEB_PANEL_MIN))
-            .min(area.width - WEB_PANEL_REST)
-            .max(1),
+        x: match side {
+            SidebarSide::Left => area.x,
+            SidebarSide::Right => area.x + area.width - width,
+        },
+        width,
         ..area.clone()
+    }
+}
+
+/// Where the window of a web panel in `panel` (`web_panel_rect`) goes, the
+/// sidebar on its `side`: on Linux the strip to resize it is part of it,
+/// beyond its far edge.
+pub(crate) fn web_panel_window_rect(panel: &Rect, side: SidebarSide) -> Rect {
+    let strip = if cfg!(target_os = "linux") {
+        WEB_PANEL_GRIP
+    } else {
+        0
+    };
+    Rect {
+        x: match side {
+            SidebarSide::Left => panel.x,
+            SidebarSide::Right => panel.x - strip,
+        },
+        width: panel.width + strip,
+        ..panel.clone()
     }
 }
 
 /// What a docked web panel, `width` points wide (none: the usual width),
 /// leaves of `area` for the pages: the rest beyond the panel and a gap,
 /// where the grip to resize it is (`Empty.tsx`).
-pub(crate) fn beside_web_panel(area: &Rect, width: Option<u32>) -> Rect {
-    let taken = web_panel_rect(area, width).width + SPLIT_GAP;
+pub(crate) fn beside_web_panel(area: &Rect, width: Option<u32>, side: SidebarSide) -> Rect {
+    let taken = web_panel_rect(area, width, side).width + SPLIT_GAP;
     Rect {
-        x: area.x + taken,
+        x: match side {
+            SidebarSide::Left => area.x + taken,
+            SidebarSide::Right => area.x,
+        },
         width: (area.width - taken).max(1),
         ..area.clone()
     }
@@ -1626,17 +2011,30 @@ fn attach_toolbar(view: &BrowserView, shown: bool) {
         ..Default::default()
     }));
     holder.add_child_view(Some(&mut toolbar));
-    // The row would show as a line along the page's top edge (white on
-    // Windows): the window's box starts one point higher, so the row sits
-    // just above the window and the page fills it from its first row.
+    #[cfg(target_os = "linux")]
+    let strip = Engine::global().panel_strip_room(&window);
+    #[cfg(not(target_os = "linux"))]
+    let strip = (0, 0);
+    lay_out_page_window(&window, view, strip);
+}
+
+/// Lay out page window `window` around its page `view`: a box down the
+/// window, the page filling what its toolbar's row leaves, and `strip` (left,
+/// right) points beside the page for a web panel's strip on Linux
+/// (`panel_close.rs`). The hidden toolbar's row would show as a line along
+/// the page's top edge (white on Windows): then the box starts one point
+/// higher, so the row sits just above the window and the page fills it from
+/// its first row.
+pub(crate) fn lay_out_page_window(window: &Window, view: &BrowserView, strip: (i32, i32)) {
+    let hidden_toolbar = window.child_view_at(0).and_then(|v| v.as_panel()).is_some();
     if let Some(layout) = window.set_to_box_layout(Some(&BoxLayoutSettings {
         horizontal: 0,
         cross_axis_alignment: AxisAlignment::STRETCH,
         inside_border_insets: Insets {
-            top: -1,
-            left: 0,
+            top: if hidden_toolbar { -1 } else { 0 },
+            left: strip.0,
             bottom: 0,
-            right: 0,
+            right: strip.1,
         },
         ..Default::default()
     })) {
@@ -1659,9 +2057,28 @@ wrap_panel_delegate! {
     impl PanelDelegate {}
 }
 
+wrap_navigation_entry_visitor! {
+    // Collects a page's history, in order: each entry's address and
+    // whether it is the current one (`content_history_url`).
+    struct HistoryVisitor {
+        seen: Arc<Mutex<Vec<(String, bool)>>>,
+    }
+    impl NavigationEntryVisitor {
+        fn visit(&self, entry: Option<&mut NavigationEntry>, current: ::std::os::raw::c_int, _index: ::std::os::raw::c_int, _total: ::std::os::raw::c_int) -> ::std::os::raw::c_int {
+            let Some(entry) = entry else { return 1 };
+            let url = CefString::from(&entry.url()).to_string();
+            if let Ok(mut seen) = self.seen.lock() {
+                seen.push((url, current != 0));
+            }
+            1
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SidebarSide::{Left, Right};
 
     #[test]
     fn a_peek_fits_a_narrow_area() {
@@ -1687,7 +2104,7 @@ mod tests {
             width,
             height: 800,
         };
-        let width = |area_width, asked| web_panel_rect(&area(area_width), asked).width;
+        let width = |area_width, asked| web_panel_rect(&area(area_width), asked, Left).width;
         assert_eq!(width(1000, None), WEB_PANEL_WIDTH);
         assert_eq!(width(1000, Some(600)), 600);
         // Not narrower than a page can be used at, …
@@ -1695,7 +2112,10 @@ mod tests {
         // … and some of the page behind stays in sight.
         assert_eq!(width(1000, Some(5000)), 1000 - WEB_PANEL_REST);
         assert_eq!(width(300, None), 300 - WEB_PANEL_REST);
-        assert_eq!(web_panel_rect(&area(1000), None).x, 200);
+        assert_eq!(web_panel_rect(&area(1000), None, Left).x, 200);
+        // With the sidebar on the right, at the area's right edge.
+        let right = web_panel_rect(&area(1000), Some(500), Right);
+        assert_eq!((right.x, right.width), (200 + 1000 - 500, 500));
     }
 
     #[test]
@@ -1706,11 +2126,14 @@ mod tests {
             width: 1000,
             height: 800,
         };
-        let rest = beside_web_panel(&area, Some(500));
+        let rest = beside_web_panel(&area, Some(500), Left);
         assert_eq!(
             (rest.x, rest.width),
             (200 + 500 + SPLIT_GAP, 500 - SPLIT_GAP)
         );
         assert_eq!((rest.y, rest.height), (10, 800));
+        // The panel on the right: the pages keep the left part.
+        let rest = beside_web_panel(&area, Some(500), Right);
+        assert_eq!((rest.x, rest.width), (200, 500 - SPLIT_GAP));
     }
 }

@@ -64,7 +64,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SWP_SHOWWINDOW, SetWindowPos, WINDOW_EX_STYLE, WINDOWPOS, WM_MOVE, WM_SIZE,
     WM_WINDOWPOSCHANGED, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_POPUP, WS_VISIBLE,
 };
-use windows_core::{BOOL, HRESULT, HSTRING, Interface, PCWSTR, PWSTR, w};
+use windows::core::{BOOL, HRESULT, HSTRING, Interface, PCWSTR, PWSTR, w};
 
 use crate::engine::Engine;
 use crate::events::ContentId;
@@ -126,7 +126,7 @@ fn owned(text: PWSTR) -> Option<String> {
 }
 
 /// A string getter of WebView2's, called and its answer copied.
-fn get(call: impl FnOnce(*mut PWSTR) -> windows_core::Result<()>) -> Option<String> {
+fn get(call: impl FnOnce(*mut PWSTR) -> windows::core::Result<()>) -> Option<String> {
     let mut text = PWSTR::null();
     call(&raw mut text).ok()?;
     owned(text)
@@ -483,7 +483,7 @@ fn clear_with(view: &ICoreWebView2, domain: Option<String>, done: Cleared) {
 fn clear_everything(
     view: &ICoreWebView2,
     finish: impl Fn(Result<Option<usize>, String>) + 'static,
-) -> windows_core::Result<()> {
+) -> windows::core::Result<()> {
     // SAFETY: a live view; WebView2 keeps the handler until it reports.
     unsafe {
         let profile = view
@@ -505,7 +505,7 @@ fn clear_site(
     view: &ICoreWebView2,
     domain: String,
     finish: impl Fn(Result<Option<usize>, String>) + Clone + 'static,
-) -> windows_core::Result<()> {
+) -> windows::core::Result<()> {
     // SAFETY: a live view; WebView2 keeps the handler until it reports.
     unsafe {
         let manager = view.cast::<ICoreWebView2_2>()?.CookieManager()?;
@@ -1679,6 +1679,12 @@ pub(crate) fn reload(id: ContentId) {
     }
 }
 
+/// `reload`: the menu bar item that asks for a load past the cache is
+/// macOS's, and here WebView2 takes `Ctrl+Shift+R` itself.
+pub(crate) fn hard_reload(id: ContentId) {
+    reload(id);
+}
+
 pub(crate) fn stop(id: ContentId) {
     if let Some(view) = view_of(id) {
         // SAFETY: a live view.
@@ -1758,6 +1764,13 @@ pub(crate) fn address_of(id: ContentId) -> Option<String> {
     let view = view_of(id)?;
     // SAFETY: a live view.
     get(|u| unsafe { view.Source(u) }).filter(|u| is_web_address(u))
+}
+
+/// The address `step` entries away from the current one in page `id`'s
+/// history: only the page itself (`0`). WebView2 lists a page's history to
+/// no one, so back and forward (`-1`, `1`) are `None`.
+pub(crate) fn history_url(id: ContentId, step: i32) -> Option<String> {
+    (step == 0).then(|| address_of(id)).flatten()
 }
 
 #[cfg(test)]

@@ -86,6 +86,9 @@ wrap_client! {
         fn drag_handler(&self) -> Option<DragHandler> {
             Some(MagnetiteDragHandler::new(self.kind))
         }
+        fn dialog_handler(&self) -> Option<DialogHandler> {
+            Some(crate::downloads::MagnetiteDialogHandler::new())
+        }
         fn on_process_message_received(
             &self,
             browser: Option<&mut Browser>,
@@ -249,26 +252,32 @@ wrap_display_handler! {
     }
 }
 
-/// First entry of a CEF string list, via the C API (the wrapper owns the list).
+/// First entry of a CEF string list (see `strings`).
 pub(crate) fn first_string(list: &mut CefStringList) -> Option<String> {
+    strings(list).into_iter().next()
+}
+
+/// The entries of a CEF string list, via the C API (the wrapper owns the list).
+pub(crate) fn strings(list: &mut CefStringList) -> Vec<String> {
     let raw: *mut sys::_cef_string_list_t = list.into();
     // SAFETY: `raw` is a live list for the duration of the callback.
     unsafe {
-        if sys::cef_string_list_size(raw) == 0 {
-            return None;
-        }
-        // SAFETY: an all-zero cef_string_t is the documented empty string.
-        let mut value: sys::cef_string_t = std::mem::zeroed();
-        if sys::cef_string_list_value(raw, 0, &mut value) == 0 {
-            return None;
-        }
-        let s = if value.str_.is_null() {
-            String::new()
-        } else {
-            String::from_utf16_lossy(std::slice::from_raw_parts(value.str_, value.length))
-        };
-        sys::cef_string_utf16_clear(&mut value);
-        Some(s)
+        (0..sys::cef_string_list_size(raw))
+            .map_while(|index| {
+                // SAFETY: an all-zero cef_string_t is the documented empty string.
+                let mut value: sys::cef_string_t = std::mem::zeroed();
+                if sys::cef_string_list_value(raw, index, &mut value) == 0 {
+                    return None;
+                }
+                let s = if value.str_.is_null() {
+                    String::new()
+                } else {
+                    String::from_utf16_lossy(std::slice::from_raw_parts(value.str_, value.length))
+                };
+                sys::cef_string_utf16_clear(&mut value);
+                Some(s)
+            })
+            .collect()
     }
 }
 
@@ -304,6 +313,8 @@ wrap_life_span_handler! {
                     && Engine::global().expect_extension_tab(browser.as_deref(), url, background);
                 return i32::from(!taken);
             }
+            // What was expected of an earlier popup that never came.
+            Engine::global().forget_pending_tab();
             if page_asks_for_app(self.kind, frame.as_deref(), target_url) {
                 return 1;
             }
@@ -314,8 +325,16 @@ wrap_life_span_handler! {
             if self.kind == Kind::Content && target_disposition == WindowOpenDisposition::NEW_POPUP {
                 return 0;
             }
-            // Never let Chromium open its own windows: route to the app as a tab.
             let url = target_url.map(CefString::to_string).unwrap_or_default();
+            // A tab the page opens in front is the page's own popup, shown
+            // as a tab: the page gets its window (`expect_page_tab`).
+            if self.kind == Kind::Content
+                && target_disposition == WindowOpenDisposition::NEW_FOREGROUND_TAB
+                && Engine::global().expect_page_tab(browser.as_deref(), &url)
+            {
+                return 0;
+            }
+            // Never let Chromium open its own windows: route to the app as a tab.
             if !url.is_empty() {
                 Engine::global().request_open(
                     browser.as_deref(),
@@ -327,6 +346,11 @@ wrap_life_span_handler! {
                 );
             }
             1
+        }
+
+        fn on_before_popup_aborted(&self, _browser: Option<&mut Browser>, _popup_id: ::std::os::raw::c_int) {
+            // The popup a tab was expected of (`expect_page_tab`) is not made.
+            Engine::global().forget_pending_tab();
         }
 
         fn on_after_created(&self, browser: Option<&mut Browser>) {
@@ -375,6 +399,8 @@ wrap_focus_handler! {
                 engine.enter(home);
                 // The outline follows the keyboard at once, before the app hears of it.
                 engine.update_focus_ring(Some(id));
+                #[cfg(target_os = "linux")]
+                engine.keep_web_panel_above(id);
                 engine.emit(EngineEvent::ContentFocused { id });
             }
         }
@@ -905,34 +931,64 @@ pub(crate) fn same_site(a: &str, b: &str) -> bool {
     crate::sitedata::registrable_domain(a) == crate::sitedata::registrable_domain(b)
 }
 
+/// Command id of "Open Link in Peek" in a page's menu: the first id CEF
+/// leaves to us.
+const OPEN_LINK_IN_PEEK: ::std::os::raw::c_int = sys::cef_menu_id_t::MENU_ID_USER_FIRST as _;
+
+/// Put "Open Link in Peek" below "Open Link in New Window" in the menu `m`
+/// of the page `browser`: a Shift+click for the mouse. Chromium has that item
+/// only for a link it can open. The peek and a web panel go without, since a
+/// Shift+click there opens a tab.
+fn add_open_link_in_peek(m: &MenuModel, browser: Option<&Browser>) {
+    let Some(new_window) = keys::command_id_for("IDC_CONTENT_CONTEXT_OPENLINKNEWWINDOW") else {
+        return;
+    };
+    let Ok(at) = usize::try_from(m.index_of(new_window)) else {
+        return;
+    };
+    let engine = Engine::global();
+    let page = engine.content_id_for(browser);
+    if page.is_none() || page == engine.peek_content() || page == engine.web_panel_content() {
+        return;
+    }
+    m.insert_item_at(
+        at + 1,
+        OPEN_LINK_IN_PEEK,
+        Some(&CefString::from(magnetite_ui::t!("app.peek.open_link"))),
+    );
+}
+
 wrap_context_menu_handler! {
     struct MagnetiteContextMenuHandler {
         kind: Kind,
     }
     impl ContextMenuHandler {
-        /// The sidebar page draws its own menus; never show CEF's default one
-        /// there. Pages lose "Open Link in Incognito Window", which opens
-        /// nothing here (`on_open_urlfrom_tab`).
+        /// Our UI pages draw their own menus; CEF's menu there keeps only its
+        /// text editing items (`keep_text_editing`). Pages lose "Open Link in
+        /// Incognito Window", which opens nothing here (`on_open_urlfrom_tab`),
+        /// and gain "Open Link in Peek".
         fn on_before_context_menu(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             _frame: Option<&mut Frame>,
             _params: Option<&mut ContextMenuParams>,
             model: Option<&mut MenuModel>,
         ) {
             let Some(m) = model else { return };
             if matches!(self.kind, Kind::Sidebar | Kind::TopBar | Kind::Overlay) {
-                m.clear();
-            } else if self.kind == Kind::Content
-                && let Some(incognito) = keys::command_id_for("IDC_CONTENT_CONTEXT_OPENLINKOFFTHERECORD")
-            {
-                m.remove(incognito);
+                keep_text_editing(m);
+            } else if self.kind == Kind::Content {
+                if let Some(incognito) = keys::command_id_for("IDC_CONTENT_CONTEXT_OPENLINKOFFTHERECORD") {
+                    m.remove(incognito);
+                }
+                add_open_link_in_peek(m, browser.as_deref());
             }
         }
         /// "Inspect" in a page's menu opens `DevTools` through us, at the
         /// clicked element, so they dock and get our menu items. "Open Link
         /// in New Window" opens a mini window through us: Chromium would ask
-        /// for it just as for a Shift+click (`on_open_urlfrom_tab`).
+        /// for it just as for a Shift+click (`on_open_urlfrom_tab`). "Open
+        /// Link in Peek" asks for what a Shift+click asks for.
         fn on_context_menu_command(
             &self,
             browser: Option<&mut Browser>,
@@ -941,6 +997,11 @@ wrap_context_menu_handler! {
             command_id: ::std::os::raw::c_int,
             _event_flags: EventFlags,
         ) -> ::std::os::raw::c_int {
+            if self.kind == Kind::Content && command_id == OPEN_LINK_IN_PEEK {
+                let Some(url) = params.map(|p| CefString::from(&p.link_url()).to_string()) else { return 0 };
+                Engine::global().request_open(browser.as_deref(), url, UrlSource::Page, false, true, false);
+                return 1;
+            }
             // A page's popup window (`Kind::Stray`) has the item too.
             if matches!(self.kind, Kind::Content | Kind::Stray)
                 && Some(command_id) == keys::command_id_for("IDC_CONTENT_CONTEXT_OPENLINKNEWWINDOW")
@@ -958,6 +1019,31 @@ wrap_context_menu_handler! {
             engine.content_inspect(id, at.as_ref());
             1
         }
+    }
+}
+
+/// Trims the menu of a sidebar, top bar or overlay page to its text editing
+/// items: a text field there gets Cut, Copy and Paste, a selection Copy.
+/// Anywhere else nothing is left, and CEF shows no menu at all.
+fn keep_text_editing(m: &MenuModel) {
+    use sys::cef_menu_id_t::{MENU_ID_SELECT_ALL, MENU_ID_UNDO};
+    // CEF lists its standard items with its own ids, not Chromium's `IDC_*`:
+    // Undo to Select All are one block.
+    let editing = MENU_ID_UNDO as i32..=MENU_ID_SELECT_ALL as i32;
+    let separator = |i| m.type_at(i) == MenuItemType::SEPARATOR;
+    for i in (0..m.count()).rev() {
+        if !separator(i) && !editing.contains(&m.command_id_at(i)) {
+            m.remove_at(i);
+        }
+    }
+    // A separator stays only between two groups of items.
+    for i in (0..m.count()).rev() {
+        if separator(i) && (i + 1 == m.count() || separator(i + 1)) {
+            m.remove_at(i);
+        }
+    }
+    if m.count() > 0 && separator(0) {
+        m.remove_at(0);
     }
 }
 

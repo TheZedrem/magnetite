@@ -39,6 +39,8 @@ repository with its key.
   `scripts/release/linux-repo.sh`: `rpm/` (createrepo metadata, the signed
   `repomd.xml`) and `deb/` (a flat apt repository with a signed `InRelease`).
   It holds the latest release only. Installed systems need nothing older.
+  The site's root also serves that release's update manifest
+  (`latest.json` and its signature) for the app.
 - **Signatures.** One GPG key signs the rpm packages, each deb (a `.deb.asc`
   file in the release, checked before the repository lists the deb),
   `repomd.xml` and apt's
@@ -53,9 +55,15 @@ repository with its key.
   packages and puts both online. It holds no key and waits for no approval:
   as on macOS, publishing is what makes installed copies update.
 - **The app.** A packaged Magnetite (the `system-package` file next to the
-  binary) never asks the release host. When the package manager replaces its
-  binary, it offers "Restart to update" (`update::SystemBinary`). The tarball
-  keeps the old way: the release page.
+  binary, which names `deb` or `rpm`) never asks the release host on its
+  own. When the package manager replaces its binary, it offers "Restart to
+  update" (`update::SystemBinary`). "Check now" in Settings reads the
+  release's signed manifest from the repository's host, which the package
+  manager contacts anyway and which moves with the repository; it is online
+  together with the packages, so the version it names is one dnf and apt
+  can install. When it is newer, a dialog opens the desktop's software
+  centre on its updates (`update::SoftwareCentre`) or gives the apt or dnf
+  command. The tarball keeps the old way: the release page.
 - **First host: GitHub Pages**, where the releases already are. The site is
   about 500 MB (two formats, two CPUs), under the 1 GB limit, and GitHub's
   soft limit is 100 GB of traffic a month.
@@ -92,8 +100,17 @@ Later steps, each on its own:
   the Stackforge host, built into one release that is still published on
   GitHub, so that every installed copy follows. The Homebrew cask URL moves
   with it.
-- **Flatpak and AppImage** (phase 2) need their own update paths: Flathub,
-  or AppImage's zsync files on the same host.
+- **Flatpak** (phase 2) needs its own update path: Flathub.
+- **AppImage.** Releases carry one since 2026-11
+  (`scripts/linux-appimage.sh`): the tarball's files in one file, for
+  systems without rpm or deb. It bundles no system libraries, has no setuid
+  sandbox (Chromium's needs user namespaces). It updates itself as the
+  macOS app does: the signed `latest.json` names the release's AppImage
+  (`linux-<arch>-appimage`), the app downloads it, checks it and puts it in
+  place of its own file, then restarts (`update::install_appimage`). In a
+  folder it may not write to, the release page opens instead. AppImage's
+  own zsync updates are not used: their integrity rests on the host alone,
+  not on the release key.
 
 ## Consequences
 

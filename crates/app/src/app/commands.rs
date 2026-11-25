@@ -9,11 +9,13 @@ use magnetite_core::smart::{Service, SmartFolder, SmartSource};
 use magnetite_core::split::Side;
 use magnetite_core::{Color, SidebarNode, Space, TabItem};
 use magnetite_engine::{Engine, MediaAction, Shortcut};
+use magnetite_importer::ImportError;
+use magnetite_ui::t;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::state::import::{SpaceChoice, choose_spaces, preview};
-use crate::state::{AppState, ArcImport, SidebarEffect, icon_image_ok, new_id, now};
+use crate::state::{AppState, ArcImport, ChosenProfile, SidebarEffect, icon_image_ok, new_id};
 use crate::sync::{self, Job};
 use crate::{capture, downloads, lock, url_policy};
 
@@ -26,12 +28,31 @@ use super::{
 /// The largest bookmarks file `ImportBookmarks` reads: 16 MiB.
 const MAX_BOOKMARKS_FILE: usize = 16 << 20;
 
+/// Why another browser's data was not imported, for the page: in the
+/// user's language where Magnetite words it, else the importer's own text.
+fn import_error(error: ImportError) -> String {
+    match error {
+        ImportError::Empty(name) => t!("app.errors.nothing_to_import", name = name),
+        e => e.to_string(),
+    }
+}
+
+/// `import_error` for a bookmarks file.
+fn file_import_error(error: ImportError) -> String {
+    match error {
+        ImportError::Empty(_) => t!("app.errors.file_nothing_to_import").to_string(),
+        e => e.to_string(),
+    }
+}
+
 /// What `CopyDownload` puts on the clipboard.
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum DownloadCopy {
     File,
     Path,
+    /// The web address it was downloaded from.
+    Link,
 }
 
 /// The kinds of file bookmarks are exported as.
@@ -159,6 +180,11 @@ pub(super) enum UiCommand {
     },
     GoBack,
     GoForward,
+    /// Middle click on back (`-1`), reload (`0`) or forward (`1`): that page
+    /// of the history of the page in front opens in a new tab.
+    OpenHistoryTab {
+        step: i32,
+    },
     /// Open an extension (its popup) for the page in front.
     OpenExtension {
         id: String,
@@ -181,7 +207,7 @@ pub(super) enum UiCommand {
         #[serde(default)]
         id: Option<String>,
     },
-    /// System share menu for a tab's page at a point of the sidebar.
+    /// System share menu for a tab's page at (`x`, `y`) on the screen.
     Share {
         id: String,
         x: f64,
@@ -202,6 +228,10 @@ pub(super) enum UiCommand {
         id: String,
     },
     Unpin {
+        id: String,
+    },
+    /// A pinned tab leaves its space for the archive (`remove_pinned`).
+    RemovePinned {
         id: String,
     },
     ResetTab {
@@ -232,13 +262,16 @@ pub(super) enum UiCommand {
         title: String,
     },
     /// A new space. It becomes the current one, unless `stay` is set
-    /// (Settings → Spaces, whose page would go out of sight with it).
+    /// (Settings → Spaces, whose page would go out of sight with it). It
+    /// runs in `profile`, else in the default profile.
     NewSpace {
         title: String,
         #[serde(default)]
         icon: Option<String>,
         #[serde(default)]
         stay: bool,
+        #[serde(default)]
+        profile: Option<ChosenProfile>,
     },
     /// Give space `id` another name (an empty one keeps its name), another
     /// glyph, or both. A glyph takes the place of the space's own picture
@@ -516,6 +549,12 @@ pub(super) enum UiCommand {
     },
     /// Settings page (own tab) asks for everything it shows.
     GetSettings,
+    /// The cameras and microphones connected now (`MediaDevices`), from
+    /// the main UI page.
+    MediaDevices {
+        cameras: Vec<super::MediaDevice>,
+        microphones: Vec<super::MediaDevice>,
+    },
     /// Give shortcut `action` the keys `keys` (as `Combo` saves them), or
     /// none. An action that had these keys loses them. Answers
     /// `{"error": …}` for keys a shortcut cannot have.
@@ -576,6 +615,12 @@ pub(super) enum UiCommand {
     RenameProfile {
         id: String,
         name: String,
+    },
+    /// Reorder the profiles: put `id` at place `index` of the lasting ones,
+    /// counted without it (Settings → Profiles).
+    MoveProfile {
+        id: String,
+        index: usize,
     },
     /// Only unused, non-default profiles; their data is deleted at next start.
     DeleteProfile {
@@ -678,6 +723,7 @@ pub(super) enum UiCommand {
         notify: bool,
     },
     CaptureSave,
+    /// System share menu for the last capture at (`x`, `y`) on the screen.
     CaptureShare {
         x: f64,
         y: f64,
@@ -775,16 +821,30 @@ pub(super) enum UiCommand {
         id: String,
         profile: String,
     },
-    /// Favorite `id` to place `index` of its list (Settings → Spaces sorts
-    /// a whole list, whatever the space in front shows of it).
+    /// Favorite `id` to place `index` of its list (Settings → Favorites
+    /// sorts a whole list, whatever the space in front shows of it).
     MoveFavorite {
         id: String,
         index: usize,
     },
-    /// A new favorite for address `url`, last in the main profile's list.
+    /// A new favorite for address `url`, last in the list of `profile`
+    /// (none: the main profile). Answers with its id and its profile's.
     AddFavorite {
         url: String,
+        #[serde(default)]
+        profile: Option<ChosenProfile>,
     },
+    /// Favorite `id` goes to address `url` from now on, and shows it
+    /// (Settings → Favorites, the favorite's page).
+    SetFavoriteAddress {
+        id: String,
+        url: String,
+    },
+    /// Put the path of the data folder on the clipboard (Settings → Data
+    /// and privacy shows it).
+    CopyDataDir,
+    /// Show the data folder in the system's file manager.
+    OpenDataDir,
     /// The pinned tabs of space `space` as bookmarks of that space; with
     /// `remove` they then leave Pinned (closed, into the archive).
     PinnedToBookmarks {
@@ -887,13 +947,36 @@ pub(super) enum UiCommand {
         #[serde(default)]
         reveal: bool,
     },
-    /// Put download `id`'s file, or its path as text, on the clipboard.
+    /// Put download `id`'s file, its path or its link on the clipboard.
     CopyDownload {
         id: String,
         what: DownloadCopy,
     },
     /// Fetch failed download `id` again, as a new download.
     RetryDownload {
+        id: String,
+    },
+    /// Pause, resume or cancel running download `id`.
+    ControlDownload {
+        id: String,
+        what: magnetite_engine::DownloadControl,
+    },
+    /// Take download `id` off the list; the file stays.
+    RemoveDownload {
+        id: String,
+    },
+    /// Move download `id`'s file to the system's trash; the entry stays.
+    TrashDownload {
+        id: String,
+    },
+    /// Drag download `id`'s file out of the asking page, from the pointer
+    /// (macOS: `Engine::drag_file`).
+    DragDownload {
+        id: String,
+    },
+    /// Let the asking page's hidden file chooser take download `id`'s file,
+    /// so the page can drag it out (Windows, Linux: `Engine::offer_file`).
+    OfferDownload {
         id: String,
     },
     ClearDownloads,
@@ -958,12 +1041,22 @@ pub(super) enum UiCommand {
         #[serde(default)]
         done: bool,
     },
-    /// Dragging the grip beside a docked web panel: `width` follows the
+    /// Dragging the grip on the page behind the tabs: `width` follows the
     /// pointer (none: the usual width); `done` (on release) keeps it for
     /// that panel.
     WebPanelWidth {
         #[serde(default)]
         width: Option<u32>,
+        #[serde(default)]
+        done: bool,
+    },
+    /// Dragging the strip beyond a floating web panel's far edge (Linux):
+    /// `x` is where on the screen the strip's middle goes; `done` (on
+    /// release) keeps the width. Without `x`: the strip was pressed, or (with
+    /// `done`) let go without a move.
+    WebPanelGrip {
+        #[serde(default)]
+        x: Option<i32>,
         #[serde(default)]
         done: bool,
     },
@@ -973,8 +1066,13 @@ pub(super) enum UiCommand {
     CheckUpdates,
     /// Install the release found and restart (else open its page).
     InstallUpdate,
+    /// Quit and start again with the same arguments (Settings → General →
+    /// Language, which counts from the next start).
+    Restart,
     /// The release notes of the update found, in a new tab.
     OpenUpdatePage,
+    /// The system's software centre on its updates (rpm, deb).
+    OpenSoftwareCentre,
     /// Browsers on this computer we can import from.
     ImportSources,
     /// Read the browser `key` (see `ImportSources`) and say what an import
@@ -995,12 +1093,13 @@ pub(super) enum UiCommand {
         #[serde(default)]
         space: Option<String>,
     },
-    /// The bookmarks of space `space`, or of every space, as the text of a
-    /// file in `format`, with a name for the file.
+    /// The bookmarks of the spaces `spaces`, or of every space when none
+    /// is named, as the text of a file in `format`, with a name for the
+    /// file.
     ExportBookmarks {
         format: BookmarkFormat,
         #[serde(default)]
-        space: Option<String>,
+        spaces: Vec<String>,
     },
     /// Media row and tab speaker buttons; `id` is a tab id.
     Media {
@@ -1012,6 +1111,11 @@ pub(super) enum UiCommand {
         muted: bool,
     },
     PictureInPicture {
+        id: String,
+    },
+    /// The share button on a tab's row: share tab `id` in place of the tab
+    /// a page shares now.
+    ShareTabInstead {
         id: String,
     },
     Shortcut {
@@ -1034,9 +1138,24 @@ impl MagnetiteApp {
             if s.sidebar.profiles.iter().any(|p| p.id == id) {
                 Ok(s.context(Some(id)))
             } else {
-                Err("That profile is gone.".into())
+                Err(t!("app.errors.profile_gone").into())
             }
         })
+    }
+
+    /// Show the top bar and dock the sidebar as `appearance` has them. The
+    /// side changes before the bar goes and after it comes, so no window is
+    /// laid out with the sidebar on the right and no bar for the window's
+    /// buttons.
+    pub(super) fn apply_layout(engine: &Engine, appearance: &crate::state::Appearance) {
+        let side = appearance.docked_side();
+        if appearance.top_bar {
+            engine.set_top_bar_visible(true);
+            engine.set_sidebar_side(side);
+        } else {
+            engine.set_sidebar_side(side);
+            engine.set_top_bar_visible(false);
+        }
     }
 
     pub(super) fn handle_command(&self, engine: &Engine, cmd: UiCommand) -> Result<Value, String> {
@@ -1128,6 +1247,7 @@ impl MagnetiteApp {
             // The page in front, a peek included, like the menu bar's items.
             UiCommand::GoBack => self.page_command(engine, Shortcut::Back),
             UiCommand::GoForward => self.page_command(engine, Shortcut::Forward),
+            UiCommand::OpenHistoryTab { step } => self.open_history_tab(engine, step),
             UiCommand::Reload { id: None } => self.page_command(engine, Shortcut::Reload),
             UiCommand::Reload { id: Some(id) } => {
                 if let Some(c) = self.content_of(&id) {
@@ -1148,6 +1268,7 @@ impl MagnetiteApp {
             UiCommand::PrevSpace => self.handle_shortcut(engine, Shortcut::PrevSpace),
             UiCommand::Pin { id } => self.set_pinned(engine, &id, true),
             UiCommand::Unpin { id } => self.set_pinned(engine, &id, false),
+            UiCommand::RemovePinned { id } => self.remove_pinned(engine, &id),
             UiCommand::ResetTab { id } => {
                 let (home, content) = self.with_state(|s| {
                     let home = s.find_tab(&id).and_then(|(_, t)| t.home_url.clone());
@@ -1190,32 +1311,13 @@ impl MagnetiteApp {
                 });
                 self.push_state(engine);
             }
-            UiCommand::NewSpace { title, icon, stay } => {
-                let id = self.with_state(|s| {
-                    let id = new_id();
-                    let profile = s.default_profile_id();
-                    s.sidebar.spaces.push(Space {
-                        id: id.clone(),
-                        title: if title.trim().is_empty() {
-                            "New space".into()
-                        } else {
-                            title.trim().into()
-                        },
-                        icon: icon.or_else(|| Some("✦".into())),
-                        icon_image: None,
-                        accent: Some(Color {
-                            red: 0.55,
-                            green: 0.5,
-                            blue: 1.0,
-                        }),
-                        profile_id: profile,
-                        shortcut: None,
-                        pinned: vec![],
-                        today: vec![],
-                        bookmarks: Vec::new(),
-                    });
-                    id
-                });
+            UiCommand::NewSpace {
+                title,
+                icon,
+                stay,
+                profile,
+            } => {
+                let id = self.with_state(|s| s.new_space(&title, icon, profile))?;
                 if stay {
                     self.push_state(engine);
                     self.tell_settings_pages(engine);
@@ -1299,8 +1401,10 @@ impl MagnetiteApp {
             }
             UiCommand::ShareFolder { id } => {
                 let text = match self.with_state(|s| s.share_folder(&id)) {
-                    Ok(link) if engine.copy_text(&link) => "Link to folder copied".to_string(),
-                    Ok(_) => "Could not copy".to_string(),
+                    Ok(link) if engine.copy_text(&link) => {
+                        t!("app.notices.folder_link_copied").to_string()
+                    }
+                    Ok(_) => t!("app.notices.copy_failed").to_string(),
                     Err(e) => e.to_string(),
                 };
                 Self::ui_call(engine, "notice", &json!({ "text": text }));
@@ -1311,7 +1415,7 @@ impl MagnetiteApp {
             UiCommand::AddShared { url } => {
                 let added = self.with_state(|s| s.add_shared(&url));
                 let text = match &added {
-                    Ok(title) => format!("Added \u{201c}{title}\u{201d}"),
+                    Ok(title) => t!("app.notices.added", title = title),
                     Err(e) => e.to_string(),
                 };
                 self.push_state(engine);
@@ -1581,19 +1685,19 @@ impl MagnetiteApp {
                 // No window to open the dialog over is no choice made, and
                 // is said: a dialog closed without one is not.
                 if !engine.can_open_dialog() {
-                    return Err("The dialog could not be opened.".into());
+                    return Err(t!("app.errors.dialog_failed").into());
                 }
                 if let Some(ticket) = engine.defer_reply() {
                     let now = self.with_state(|s| s.settings.downloads.folder.clone());
                     let start = (!now.is_empty()).then(|| std::path::PathBuf::from(now));
                     engine.choose_folder(
-                        "Save downloads to",
+                        t!("app.downloads.choose_folder"),
                         start.as_deref(),
                         Box::new(move |chosen| {
                             let engine = Engine::global();
                             let Some(app) = super::global() else {
                                 return engine
-                                    .finish_reply(ticket, Err("Magnetite is closing".into()));
+                                    .finish_reply(ticket, Err(t!("app.errors.closing").into()));
                             };
                             // Chosen, and gone or no folder by now: said, where
                             // a dialog closed without a choice is not.
@@ -1603,7 +1707,7 @@ impl MagnetiteApp {
                             {
                                 return engine.finish_reply(
                                     ticket,
-                                    Err("That folder cannot be used.".into()),
+                                    Err(t!("app.errors.folder_unusable").into()),
                                 );
                             }
                             let (downloads, changed) = app.with_state(|s| {
@@ -1648,7 +1752,7 @@ impl MagnetiteApp {
             } => Self::smart_connect(engine, service, host, token),
             UiCommand::SmartDisconnect { id } => {
                 self.with_state(|s| s.accounts.remove(&id))
-                    .map_err(|e| format!("Cannot remove the account: {e}"))?;
+                    .map_err(|e| t!("app.smart.remove_failed", error = e))?;
                 self.show_state(engine);
             }
             UiCommand::SmartPreview { source, account } => {
@@ -1688,20 +1792,7 @@ impl MagnetiteApp {
                 self.smart_fetch(engine, &id);
             }
             UiCommand::NewProfile { name, ephemeral } => {
-                let id = self.with_state(|s| {
-                    let id = new_id();
-                    s.sidebar.profiles.push(magnetite_core::Profile {
-                        id: id.clone(),
-                        name: if name.trim().is_empty() {
-                            "New profile".into()
-                        } else {
-                            name.trim().into()
-                        },
-                        is_default: false,
-                        ephemeral,
-                    });
-                    id
-                });
+                let id = self.with_state(|s| s.add_profile(&name, ephemeral));
                 self.push_state(engine);
                 return Ok(json!({"id": id}));
             }
@@ -1714,6 +1805,11 @@ impl MagnetiteApp {
                     }
                 });
                 self.push_state(engine);
+            }
+            UiCommand::MoveProfile { id, index } => {
+                self.with_state(|s| s.move_profile(&id, index));
+                self.push_state(engine);
+                self.tell_settings_pages(engine);
             }
             UiCommand::DeleteProfile { id } => {
                 if !self.with_state(|s| s.delete_profile(&id)) {
@@ -1776,10 +1872,10 @@ impl MagnetiteApp {
             }
             UiCommand::OpenExtensionStore { id, profile } => {
                 if !magnetite_engine::is_extension_id(&id) {
-                    return Err("That is no extension.".into());
+                    return Err(t!("app.errors.no_extension").into());
                 }
                 if self.with_state(|s| s.profile_for_context(&profile).is_none()) {
-                    return Err("That profile is gone.".into());
+                    return Err(t!("app.errors.profile_gone").into());
                 }
                 let url = format!("https://chromewebstore.google.com/detail/{id}");
                 let source = url_policy::Source::User;
@@ -1799,39 +1895,61 @@ impl MagnetiteApp {
                 self.push_state(engine);
                 self.tell_settings_pages(engine);
             }
-            UiCommand::AddFavorite { url } => {
+            UiCommand::AddFavorite { url, profile } => {
                 let url = self.normalise_url(&url);
-                if url.starts_with("magnetite://")
-                    || !url_policy::allowed(&url, url_policy::Source::User)
-                {
-                    return Err("That is no address of a web page.".into());
+                // Stricter than what may be typed into the palette: no
+                // internal or local page.
+                if !url_policy::is_website(&url) {
+                    return Err(t!("app.errors.no_web_address").into());
                 }
                 // Named by its site until its page says what it is called.
                 let site = url.split_once("://").map_or(url.as_str(), |(_, rest)| rest);
                 let host = site.split(['/', '?', '#']).next().unwrap_or(site);
-                self.with_state(|s| {
-                    let profile_id = s.default_profile_id();
-                    let favorite = TabItem {
-                        home_url: Some(url.clone()),
-                        created_at: Some(now()),
-                        ..TabItem::new(new_id(), &url, host)
-                    };
-                    let lists = &mut s.sidebar.favorites;
-                    match lists.iter_mut().find(|f| f.profile_id == profile_id) {
-                        Some(list) => list.items.push(favorite),
-                        None => lists.push(magnetite_core::FavoriteSet {
-                            profile_id,
-                            items: vec![favorite],
-                        }),
+                let (id, profile) = self.with_state(|s| s.add_favorite(&url, host, profile))?;
+                self.push_state(engine);
+                self.tell_settings_pages(engine);
+                return Ok(json!({ "id": id, "profile": profile }));
+            }
+            UiCommand::SetFavoriteAddress { id, url } => {
+                let url = self.normalise_url(&url);
+                if !url_policy::is_website(&url) {
+                    return Err(t!("app.errors.no_web_address").into());
+                }
+                let site = url.split_once("://").map_or(url.as_str(), |(_, rest)| rest);
+                let host = site.split(['/', '?', '#']).next().unwrap_or(site);
+                let loaded = self.with_state(|s| {
+                    if !s.set_favorite_address(&id, &url, host) {
+                        return None;
                     }
-                    s.normalise_favorites();
+                    let loaded = s.runtime.get(&id).is_some_and(|r| r.content.is_some());
+                    // Not loaded: it opens at its new address when shown next.
+                    if !loaded && let Some(t) = s.find_tab_mut(&id) {
+                        t.url.clone_from(&url);
+                    }
+                    Some(loaded)
                 });
+                match loaded {
+                    None => return Err(t!("app.errors.favorite_gone").into()),
+                    Some(true) => self.load_in_tab(engine, &id, &url),
+                    Some(false) => {}
+                }
                 self.push_state(engine);
                 self.tell_settings_pages(engine);
             }
+            UiCommand::CopyDataDir => {
+                let copied = engine.copy_text(&self.data_dir.to_string_lossy());
+                return Ok(json!({ "ok": copied }));
+            }
+            UiCommand::OpenDataDir => {
+                // A folder given relative to where Magnetite was started.
+                let folder = std::path::absolute(&self.data_dir)
+                    .map_err(|_| t!("app.errors.data_dir_open").to_string())?;
+                downloads::open(&folder, false)
+                    .map_err(|_| t!("app.errors.data_dir_open").to_string())?;
+            }
             UiCommand::PinnedToBookmarks { space, remove } => {
                 if self.with_state(|s| s.space(&space).is_none() || s.is_private_space(&space)) {
-                    return Err("That space is gone.".into());
+                    return Err(t!("app.errors.space_gone").into());
                 }
                 let (added, pinned) = self.with_state(|s| {
                     let added = s.pinned_to_bookmarks(&space);
@@ -1967,6 +2085,7 @@ impl MagnetiteApp {
                 let (chromium, cef) = magnetite_engine::engine_versions();
                 let default_browser = engine.default_browser();
                 let adblock = self.adblock_json();
+                let media_devices = lock(&self.media_devices).clone();
                 return Ok(self.with_state(|s| {
                     // What stays on this device: the spaces marked so, and
                     // the profiles that only they use.
@@ -1985,7 +2104,7 @@ impl MagnetiteApp {
                         }).collect::<Vec<_>>(),
                         "spaces": s.sidebar.spaces.iter().filter(|sp| !s.is_private_space(&sp.id)).map(|sp| json!({"id": sp.id, "title": sp.title, "icon": sp.icon, "icon_image": sp.icon_image, "accent": sp.accent, "profile_id": sp.profile_id, "bookmarks": sp.bookmarks.iter().flat_map(SidebarNode::tabs).count(), "bookmark_tree": !sp.bookmarks.is_empty(), "pinned": s.plain_pinned(&sp.id).len(), "synced": !s.unsynced_spaces.contains(&sp.id), "keys": space_keys.iter().find_map(|(own, keys)| (own.id == sp.id).then(|| keys.to_string())), "shortcut": sp.shortcut})).collect::<Vec<_>>(),
                         "active_space": s.active_space,
-                        "favorites": s.sidebar.favorites.iter().flat_map(|f| f.items.iter()).map(|t| json!({"id": t.id, "title": t.title, "url": t.url, "profile_id": s.profile_for_tab(&t.id), "only_in": t.only_in.iter().filter(|sp| s.space(sp).is_some()).collect::<Vec<_>>()})).collect::<Vec<_>>(),
+                        "favorites": s.sidebar.favorites.iter().flat_map(|f| f.items.iter()).map(|t| json!({"id": t.id, "title": t.title, "url": t.url, "home": t.home_url, "profile_id": s.profile_for_tab(&t.id), "only_in": t.only_in.iter().filter(|sp| s.space(sp).is_some()).collect::<Vec<_>>()})).collect::<Vec<_>>(),
                         "archive_count": s.archive.len(),
                         "history_count": s.history.len(),
                         "default_browser": default_browser,
@@ -1994,9 +2113,12 @@ impl MagnetiteApp {
                         "repository": env!("CARGO_PKG_REPOSITORY"),
                         "engine": { "chromium": chromium, "cef": cef },
                         "data_dir": self.data_dir.display().to_string(),
+                        // What "Same as the system" is (Settings → General).
+                        "system_language": magnetite_ui::resolve(None, sys_locale::get_locales()),
                         // The chosen folder is not there: the page says so.
                         "download_folder_missing": !s.settings.downloads.folder.is_empty() && !std::path::Path::new(&s.settings.downloads.folder).is_dir(),
                         "adblock": adblock,
+                        "media_devices": media_devices,
                         // Whether this system has an engine of its own for
                         // pages, and the services that open there.
                         "system_engine": {
@@ -2014,6 +2136,20 @@ impl MagnetiteApp {
                         })).collect::<Vec<_>>(),
                     })
                 }));
+            }
+            UiCommand::MediaDevices {
+                cameras,
+                microphones,
+            } => {
+                let now = super::MediaDevices {
+                    cameras,
+                    microphones,
+                };
+                let changed =
+                    std::mem::replace(&mut *lock(&self.media_devices), now.clone()) != now;
+                if changed {
+                    self.tell_settings_pages(engine);
+                }
             }
             UiCommand::SetSpaceIconImage { id, data } => {
                 if data.as_deref().is_some_and(|d| !icon_image_ok(d)) {
@@ -2091,6 +2227,7 @@ impl MagnetiteApp {
             UiCommand::SetSettings { settings: patch } => {
                 let before = self.with_state(|s| s.settings.adblock.clone());
                 let downloads_before = self.with_state(|s| s.settings.downloads.clone());
+                let devices_before = self.with_state(|s| s.settings.device_order.clone());
                 let (settings, code_changed) = self.with_state(|s| {
                     let settings = s.settings.patched(patch)?;
                     let code_changed = settings.site_code != s.settings.site_code;
@@ -2102,7 +2239,7 @@ impl MagnetiteApp {
                     Ok::<_, String>((settings, code_changed))
                 })?;
                 engine.set_sidebar_width(settings.appearance.sidebar_width);
-                engine.set_top_bar_visible(settings.appearance.top_bar);
+                Self::apply_layout(engine, &settings.appearance);
                 engine.set_page_frame(settings.appearance.page_frame);
                 engine
                     .set_chrome_toolbar(settings.chrome_toolbar || engine.config().chrome_toolbar);
@@ -2117,6 +2254,9 @@ impl MagnetiteApp {
                 // reads the level when it starts, before Magnetite could set it.
                 engine.set_default_zoom(settings.page_zoom);
                 engine.set_languages(&settings.languages);
+                if settings.device_order != devices_before {
+                    engine.set_device_order(&settings.device_order);
+                }
                 self.settle_private_engines();
                 engine.set_system_engine_sites(self.system_engine_sites());
                 engine.set_quick_search_key(settings.quick_search);
@@ -2158,7 +2298,7 @@ impl MagnetiteApp {
                 if let Some(id) = &profile
                     && self.with_state(|s| s.profile_for_context(id).is_none())
                 {
-                    return Err("That profile is gone.".into());
+                    return Err(t!("app.errors.profile_gone").into());
                 }
                 let context = profile.or_else(|| self.with_state(|s| Some(s.default_profile_id())));
                 // The extension pages open as a tab of that profile: a tab
@@ -2178,12 +2318,13 @@ impl MagnetiteApp {
             }
             UiCommand::ToggleSidebar => self.handle_shortcut(engine, Shortcut::ToggleSidebar),
             UiCommand::ToggleTopBar => {
-                let on = self.with_state(|s| {
+                // A sidebar on the right goes left with the bar, and back.
+                let appearance = self.with_state(|s| {
                     let a = &mut s.settings.appearance;
                     a.top_bar = !a.top_bar;
-                    a.top_bar
+                    a.clone()
                 });
-                engine.set_top_bar_visible(on);
+                Self::apply_layout(engine, &appearance);
                 self.push_state(engine);
             }
             UiCommand::WindowMinimize => engine.minimize_frame(),
@@ -2230,8 +2371,8 @@ impl MagnetiteApp {
                     let browser = installed.iter().find(|b| b.key == key);
                     let name = browser.map_or(key.as_str(), |b| b.name);
                     let result = browser
-                        .ok_or_else(|| "it is not on this computer".to_string())
-                        .and_then(|b| magnetite_importer::import(b).map_err(|e| e.to_string()));
+                        .ok_or_else(|| t!("app.errors.not_on_computer").to_string())
+                        .and_then(|b| magnetite_importer::import(b).map_err(import_error));
                     match result {
                         Ok(snap) => read.push(match spaces.get(key) {
                             Some(chosen) => choose_spaces(snap, chosen),
@@ -2301,7 +2442,7 @@ impl MagnetiteApp {
                 if let Some(p) = &profile
                     && self.with_state(|s| s.profile_for_context(p).is_none())
                 {
-                    return Err("That profile is gone.".into());
+                    return Err(t!("app.errors.profile_gone").into());
                 }
                 self.pin_extension(engine, &id, pinned, profile.as_deref());
                 self.tell_settings_pages(engine);
@@ -2330,10 +2471,23 @@ impl MagnetiteApp {
                     .ok_or(())
                     .and_then(|f| downloads::open(&f, reveal).map_err(|_| ()));
                 if opened.is_err() {
-                    let text = "That file was moved or deleted.";
+                    let text = t!("app.notices.file_gone");
                     Self::ui_call(engine, "notice", &json!({ "text": text }));
                     self.show_downloads(engine);
                 }
+            }
+            UiCommand::CopyDownload {
+                id,
+                what: DownloadCopy::Link,
+            } => {
+                let link = self.with_state(|s| s.downloads.link(&id).map(str::to_string));
+                let copied = link.is_some_and(|link| engine.copy_text(&link));
+                let text = if copied {
+                    t!("app.notices.link_copied")
+                } else {
+                    t!("app.notices.copy_failed")
+                };
+                Self::ui_call(engine, "notice", &json!({ "text": text }));
             }
             UiCommand::CopyDownload { id, what } => {
                 let file = self.with_state(|s| s.downloads.file(&id).map(Path::to_path_buf));
@@ -2341,15 +2495,61 @@ impl MagnetiteApp {
                 let text = match (file.filter(|f| f.exists()), what) {
                     (None, _) => {
                         self.show_downloads(engine);
-                        "That file was moved or deleted."
+                        t!("app.notices.file_gone")
                     }
-                    (Some(f), DownloadCopy::File) if engine.copy_file(&f) => "File copied",
+                    (Some(f), DownloadCopy::File) if engine.copy_file(&f) => {
+                        t!("app.notices.file_copied")
+                    }
                     (Some(f), DownloadCopy::Path) if engine.copy_text(&f.to_string_lossy()) => {
-                        "Path copied"
+                        t!("app.notices.path_copied")
                     }
-                    (Some(_), _) => "Could not copy",
+                    (Some(_), _) => t!("app.notices.copy_failed"),
                 };
                 Self::ui_call(engine, "notice", &json!({ "text": text }));
+            }
+            UiCommand::ControlDownload { id, what } => {
+                let running = self.with_state(|s| {
+                    let (context, chromium_id) = s.downloads.running(&id)?;
+                    Some((context.map(str::to_string), chromium_id))
+                });
+                // Chromium's report of the change updates the list.
+                let done = running.is_some_and(|(context, chromium_id)| {
+                    engine.control_download(context.as_deref(), chromium_id, what)
+                });
+                if !done {
+                    self.show_downloads(engine);
+                }
+            }
+            UiCommand::RemoveDownload { id } => {
+                self.with_state(|s| {
+                    s.downloads.remove(&id);
+                    s.persist();
+                });
+                self.show_downloads(engine);
+            }
+            UiCommand::TrashDownload { id } => {
+                let file = self.with_state(|s| s.downloads.file(&id).map(Path::to_path_buf));
+                let trashed = file.is_some_and(|f| magnetite_engine::move_to_trash(&f).is_ok());
+                if !trashed {
+                    let text = t!("app.notices.trash_failed");
+                    Self::ui_call(engine, "notice", &json!({ "text": text }));
+                }
+                // The entry stays and shows the file as deleted.
+                self.show_downloads(engine);
+            }
+            // A drag takes a file that is there; the page hears whether it
+            // started.
+            UiCommand::DragDownload { id } => {
+                let file = self.with_state(|s| s.downloads.file(&id).map(Path::to_path_buf));
+                if !file.is_some_and(|f| f.exists() && engine.drag_file(&f)) {
+                    return Err("nothing to drag".into());
+                }
+            }
+            UiCommand::OfferDownload { id } => {
+                let file = self.with_state(|s| s.downloads.file(&id).map(Path::to_path_buf));
+                if !file.is_some_and(|f| f.exists() && engine.offer_file(&f)) {
+                    return Err("nothing to offer".into());
+                }
             }
             UiCommand::RetryDownload { id } => {
                 let source = self.with_state(|s| {
@@ -2365,7 +2565,7 @@ impl MagnetiteApp {
                         s.persist();
                     });
                 } else {
-                    let text = "Could not start that download again.";
+                    let text = t!("app.notices.retry_failed");
                     Self::ui_call(engine, "notice", &json!({ "text": text }));
                 }
                 self.show_downloads(engine);
@@ -2390,9 +2590,8 @@ impl MagnetiteApp {
                     s.bookmark(&bookmark).map(|(space, _)| space.title.clone())
                 });
                 let text = match &saved {
-                    Some(space) => format!("Saved to the bookmarks of {space}"),
-                    None => "Not saved: it is a bookmark already, or there is no page to keep"
-                        .to_string(),
+                    Some(space) => t!("app.notices.bookmark_saved", space = space),
+                    None => t!("app.notices.bookmark_not_saved").to_string(),
                 };
                 if saved.is_some() {
                     self.push_state(engine);
@@ -2468,6 +2667,7 @@ impl MagnetiteApp {
             }
             // Kept through `EngineEvent::WebPanelResized`.
             UiCommand::WebPanelWidth { width, done } => engine.resize_web_panel(width, done),
+            UiCommand::WebPanelGrip { x, done } => engine.drag_web_panel_grip(x, done),
             UiCommand::UpdateStatus => return Ok(self.update_json()),
             UiCommand::CheckUpdates => {
                 if let Some(ticket) = engine.defer_reply() {
@@ -2475,7 +2675,9 @@ impl MagnetiteApp {
                 }
             }
             UiCommand::InstallUpdate => self.install_update(engine),
+            UiCommand::Restart => self.restart(engine)?,
             UiCommand::OpenUpdatePage => self.open_update_page(engine),
+            UiCommand::OpenSoftwareCentre => self.open_software_centre()?,
             UiCommand::Media { id, action } => {
                 if let Some(c) = self.content_of(&id) {
                     engine.content_media(c, action);
@@ -2503,6 +2705,12 @@ impl MagnetiteApp {
                     engine.content_picture_in_picture(c, !pip);
                 }
             }
+            UiCommand::ShareTabInstead { id } => {
+                let offered = self.with_state(|s| s.share_targets().contains(&id.as_str()));
+                if let Some(c) = self.content_of(&id).filter(|_| offered) {
+                    engine.share_tab_instead(c);
+                }
+            }
             UiCommand::ImportSources => {
                 let sources: Vec<Value> = magnetite_importer::installed()
                     .iter()
@@ -2514,8 +2722,8 @@ impl MagnetiteApp {
                 let browser = magnetite_importer::installed()
                     .into_iter()
                     .find(|b| b.key == key)
-                    .ok_or("That browser is not on this computer.")?;
-                let snap = magnetite_importer::import(&browser).map_err(|e| e.to_string())?;
+                    .ok_or(t!("app.errors.browser_missing"))?;
+                let snap = magnetite_importer::import(&browser).map_err(import_error)?;
                 let (spaces, favorites) = preview(snap);
                 return Ok(json!({ "spaces": spaces, "favorites": favorites }));
             }
@@ -2523,8 +2731,8 @@ impl MagnetiteApp {
                 let browser = magnetite_importer::installed()
                     .into_iter()
                     .find(|b| b.key == key)
-                    .ok_or("That browser is not on this computer.")?;
-                let snap = magnetite_importer::import(&browser).map_err(|e| e.to_string())?;
+                    .ok_or(t!("app.errors.browser_missing"))?;
+                let snap = magnetite_importer::import(&browser).map_err(import_error)?;
                 let added = self.with_state(|s| s.add_import(snap));
                 match &added.first {
                     Some(space) => self.activate_space(engine, space),
@@ -2538,17 +2746,17 @@ impl MagnetiteApp {
             }
             UiCommand::ImportBookmarks { html, space } => {
                 if html.len() > MAX_BOOKMARKS_FILE {
-                    return Err("That file is too large to be a bookmarks file.".into());
+                    return Err(t!("app.errors.bookmarks_file_too_large").into());
                 }
                 // The HTML file browsers write, or Magnetite's own JSON or CSV.
                 let found = magnetite_importer::bookmarks_file::bookmarks_any(&html)
-                    .map_err(|e| e.to_string())?;
+                    .map_err(file_import_error)?;
                 let added = self.with_state(|s| {
                     let space = match space {
                         // A space named and gone meanwhile, or the private
                         // one: not the space in front in its place.
                         Some(id) if s.space(&id).is_none() || s.is_private_space(&id) => {
-                            return Err("That space is gone.".to_string());
+                            return Err(t!("app.errors.space_gone").to_string());
                         }
                         Some(id) => id,
                         None => s.active_space.clone(),
@@ -2558,16 +2766,20 @@ impl MagnetiteApp {
                 self.push_state(engine);
                 return Ok(json!({ "bookmarks": added }));
             }
-            UiCommand::ExportBookmarks { format, space } => {
+            UiCommand::ExportBookmarks {
+                format,
+                spaces: named,
+            } => {
                 use magnetite_importer::export;
                 return self.with_state(|s| {
                     // The private space's bookmarks stay where they are.
                     let spaces: Vec<&Space> = (s.sidebar.spaces.iter())
                         .filter(|sp| !s.is_private_space(&sp.id))
-                        .filter(|sp| space.as_ref().is_none_or(|id| &sp.id == id))
+                        .filter(|sp| named.is_empty() || named.contains(&sp.id))
                         .collect();
+                    // Of several named, those that are still there count.
                     if spaces.is_empty() {
-                        return Err("That space is gone.".to_string());
+                        return Err(if named.len() > 1 { t!("app.errors.spaces_gone") } else { t!("app.errors.space_gone") }.to_string());
                     }
                     let (text, ending) = match format {
                         BookmarkFormat::Html => (export::space_bookmarks_html(&spaces), "html"),
@@ -2623,9 +2835,9 @@ impl MagnetiteApp {
                     .is_some_and(|r| engine.copy_png(&r.png));
                 if notify {
                     let text = if copied {
-                        "Capture copied"
+                        t!("app.notices.capture_copied")
                     } else {
-                        "No capture to copy"
+                        t!("app.notices.no_capture")
                     };
                     Self::ui_call(engine, "notice", &json!({ "text": text }));
                 }
@@ -2681,7 +2893,7 @@ impl MagnetiteApp {
             } => {
                 let context = self.permission_logins(profile.as_deref())?;
                 if !engine.set_permission(context.as_ref(), &origin, kind, value) {
-                    return Err("That is no website's address.".into());
+                    return Err(t!("app.errors.no_website").into());
                 }
             }
             UiCommand::SitePermissions => {

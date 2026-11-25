@@ -1,5 +1,5 @@
 // What the Settings page works with.
-import type { Color, DefaultBrowser, ExtensionInfo, Settings } from "../bridge";
+import type { Color, DefaultBrowser, ExtensionInfo, MediaDevice, Settings } from "../bridge";
 import type { ShortcutAction, ShortcutFirst } from "./shortcutKeys";
 
 /** Everything the Settings page shows (`get_settings`). */
@@ -12,7 +12,8 @@ export interface Info {
   /** `keys`: the keys that go to the space (Settings → Shortcuts), null without. `shortcut`: the keys saved for it, which may not count here (fixed on this system, or something else has them). */
   spaces: { id: string; title: string; icon?: string; icon_image?: string | null; accent?: Color | null; profile_id: string; bookmarks: number; bookmark_tree: boolean; pinned: number; synced: boolean; keys: string | null; shortcut: string | null }[];
   active_space: string;
-  favorites: { id: string; title: string; url: string; profile_id?: string | null; only_in: string[] }[];
+  /** `url`: the page a favorite shows now; `home`: the address it is a favorite of. */
+  favorites: { id: string; title: string; url: string; home?: string | null; profile_id?: string | null; only_in: string[] }[];
   archive_count: number;
   history_count: number;
   /** Whether Magnetite opens links from other apps ("unknown": not on this system). */
@@ -24,6 +25,8 @@ export interface Info {
   repository: string;
   engine: { chromium: string; cef: string };
   data_dir: string;
+  /** The language "Same as the system" is: the first of the system's languages Magnetite has. */
+  system_language: string;
   /** The chosen download folder is not there (any more). */
   download_folder_missing: boolean;
   /** Installed extensions of the page in front's profile. */
@@ -44,6 +47,8 @@ export interface Info {
   /** Every shortcut whose keys can be changed, with the keys it has and those it began with (null: none). */
   /** `first`: who gets the keys first when a page is in focus, and `default_first` who does until the user says otherwise. */
   shortcuts: { action: ShortcutAction; keys: string | null; default: string | null; first: ShortcutFirst; default_first: ShortcutFirst }[];
+  /** The cameras and microphones connected now, as the main page last read them. */
+  media_devices: { cameras: MediaDevice[]; microphones: MediaDevice[] };
   /** Where Chromium keeps its encryption key: macOS Keychain, or its fixed test key (`--mock-keychain`). */
   keychain: "keychain" | "test";
 }

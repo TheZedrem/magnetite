@@ -98,16 +98,19 @@ impl Engine {
         return (self.frame_window()).is_some_and(|frame| {
             crate::win::copy_png(cef::ImplWindow::window_handle(&frame), png)
         });
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-        false
+        #[cfg(target_os = "linux")]
+        return crate::clipboard::copy_png(png);
     }
 
-    /// System share menu for a PNG at a point of the frame window.
+    /// System share menu for a PNG at (`x`, `y`) on the screen (DIP), over
+    /// the frame window (as `share_url`).
     pub fn share_png(&self, png: &[u8], x: f64, y: f64) {
         let window = self.frame_window();
         #[cfg(target_os = "macos")]
         if let Some(w) = window {
-            use cef::ImplWindow;
+            use cef::{ImplView, ImplWindow};
+            let b = w.bounds();
+            let (x, y) = (x - f64::from(b.x), y - f64::from(b.y));
             crate::mac::share_png(w.window_handle(), png, x, y);
         }
         #[cfg(not(target_os = "macos"))]
@@ -324,7 +327,7 @@ fn next_tile(
                     // The page ends here for the picture; a first tile that
                     // is too large alone leaves nothing to show.
                     return done(if tiles.is_empty() {
-                        Err("the page is too large to capture".into())
+                        Err(magnetite_ui::t!("app.capture.too_large").into())
                     } else {
                         Ok(PageTiles {
                             tiles,

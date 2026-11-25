@@ -1,14 +1,101 @@
 //! Profiles: which one a tab runs in, private profiles, and the favorites,
 //! which are kept as one list per profile.
 
-use magnetite_core::Id;
+use magnetite_core::{Id, TabItem};
 
-use super::AppState;
+use super::{AppState, new_id, now};
 
 /// How many deleted profiles a device remembers.
 const MAX_DELETED_PROFILES: usize = 256;
 
+/// The profile a new space or favorite runs in (`AppState::new_space`,
+/// `AppState::add_favorite`; without one, the default profile):
+/// `{"id": …}`, `{"new": name}` or `"private"`.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChosenProfile {
+    /// A profile there is already.
+    Id(Id),
+    /// A new lasting profile by this name.
+    New(String),
+    /// A private profile of its own: in memory, gone when Magnetite quits.
+    Private,
+}
+
 impl AppState {
+    /// The id of the profile `chosen` for something new named `name`; a
+    /// profile it asks for is made now (a private one is named
+    /// "`name` (private)", in the user's language). Errs, making nothing,
+    /// when the profile chosen is gone or is one of the private space's.
+    pub(super) fn chosen_profile(
+        &mut self,
+        chosen: Option<ChosenProfile>,
+        name: &str,
+    ) -> Result<Id, &'static str> {
+        Ok(match chosen {
+            None => self.default_profile_id(),
+            Some(ChosenProfile::Id(id)) => {
+                let known = self.sidebar.profiles.iter().any(|p| p.id == id);
+                // The private space's profiles are for nothing else.
+                if !known || self.private_profiles.contains(&id) {
+                    return Err(magnetite_ui::t!("app.errors.profile_gone"));
+                }
+                id
+            }
+            Some(ChosenProfile::New(name)) => self.add_profile(&name, false),
+            Some(ChosenProfile::Private) => self.add_profile(
+                &magnetite_ui::t!("app.names.private_profile", name = name),
+                true,
+            ),
+        })
+    }
+
+    /// Add a favorite for `url` (an address already checked), named `host`
+    /// until its page says what it is called, last in the list of the
+    /// profile `chosen` (a private one is named after the site). The
+    /// favorite and its profile come in one step: no save or sync sees the
+    /// one without the other. Returns the favorite's id and its profile's.
+    pub fn add_favorite(
+        &mut self,
+        url: &str,
+        host: &str,
+        chosen: Option<ChosenProfile>,
+    ) -> Result<(Id, Id), &'static str> {
+        let site = host.strip_prefix("www.").unwrap_or(host);
+        let profile_id = self.chosen_profile(chosen, site)?;
+        let id = new_id();
+        let favorite = TabItem {
+            home_url: Some(url.into()),
+            created_at: Some(now()),
+            ..TabItem::new(id.clone(), url, host)
+        };
+        let lists = &mut self.sidebar.favorites;
+        match lists.iter_mut().find(|f| f.profile_id == profile_id) {
+            Some(list) => list.items.push(favorite),
+            None => lists.push(magnetite_core::FavoriteSet {
+                profile_id: profile_id.clone(),
+                items: vec![favorite],
+            }),
+        }
+        self.normalise_favorites();
+        Ok((id, profile_id))
+    }
+
+    /// Give favorite `id` the address `url` (already checked) to go to and
+    /// to return to. One without a name of its own is named `host` until
+    /// its page says what it is called. False if `id` is no favorite.
+    pub fn set_favorite_address(&mut self, id: &str, url: &str, host: &str) -> bool {
+        let favorites = self.sidebar.favorites.iter_mut();
+        let Some(tab) = (favorites.flat_map(|f| f.items.iter_mut())).find(|t| t.id == id) else {
+            return false;
+        };
+        tab.home_url = Some(url.into());
+        if !tab.custom_title {
+            tab.title = host.strip_prefix("www.").unwrap_or(host).into();
+        }
+        true
+    }
+
     /// Engine context of the page in front: the one the active tab runs in
     /// (a favorite without a profile of its own runs in the default one, as
     /// `present` opens it), else the active space's. Extensions are per
@@ -129,6 +216,43 @@ impl AppState {
             .map(|p| p.id.clone())
     }
 
+    /// Add a profile by `name` ("New profile" when blank); `ephemeral`: in
+    /// memory only. Returns its id.
+    pub fn add_profile(&mut self, name: &str, ephemeral: bool) -> Id {
+        let id = new_id();
+        let name = match name.trim() {
+            "" => magnetite_ui::t!("app.names.new_profile"),
+            name => name,
+        };
+        self.sidebar.profiles.push(magnetite_core::Profile {
+            id: id.clone(),
+            name: name.into(),
+            is_default: false,
+            ephemeral,
+        });
+        id
+    }
+
+    /// Put profile `id` at place `index` of the lasting profiles, counted
+    /// without it (past the end: last of them). Private profiles are not
+    /// sorted: they are on no list. The lists of favorites follow, which
+    /// stand in the order of the profiles.
+    pub fn move_profile(&mut self, id: &str, index: usize) {
+        let profiles = &mut self.sidebar.profiles;
+        let Some(from) = profiles.iter().position(|p| p.id == id && !p.ephemeral) else {
+            return;
+        };
+        let profile = profiles.remove(from);
+        let lasting = |p: &magnetite_core::Profile| !p.ephemeral;
+        let at = (profiles.iter().enumerate())
+            .filter(|(_, p)| lasting(p))
+            .map(|(at, _)| at)
+            .nth(index)
+            .unwrap_or_else(|| profiles.iter().rposition(lasting).map_or(0, |at| at + 1));
+        profiles.insert(at, profile);
+        self.normalise_favorites();
+    }
+
     /// Id of the default profile.
     pub fn default_profile_id(&self) -> Id {
         let profiles = &self.sidebar.profiles;
@@ -223,7 +347,7 @@ impl AppState {
 mod tests {
     use magnetite_core::{Profile, Space, TabItem};
 
-    use super::MAX_DELETED_PROFILES;
+    use super::{ChosenProfile, MAX_DELETED_PROFILES};
     use crate::state::TabRuntime;
     use crate::state::testing::{state, tab};
 
@@ -249,6 +373,49 @@ mod tests {
         // A favorite naming a profile that is gone runs in the profile of its list.
         assert_eq!(s.profile_for_tab("stale"), Some(s.default_profile_id()));
         assert_eq!(s.profile_for_tab("a"), Some(space_profile));
+    }
+
+    #[test]
+    fn a_new_favorite_comes_in_its_private_profile_and_a_gone_profile_makes_nothing() {
+        let mut s = state();
+        let url = "https://www.example.org/";
+        let (id, profile) = s
+            .add_favorite(url, "www.example.org", Some(ChosenProfile::Private))
+            .unwrap();
+        let made = s.sidebar.profiles.iter().find(|p| p.id == profile).unwrap();
+        assert_eq!(
+            (made.name.as_str(), made.ephemeral),
+            ("example.org (private)", true)
+        );
+        assert_eq!(s.profile_for_tab(&id), Some(profile));
+        assert!(s.is_private_tab(&id), "never in the main profile");
+
+        let profiles = s.sidebar.profiles.len();
+        let favorites = s.sidebar.favorites.clone();
+        let gone = Some(ChosenProfile::Id("gone".into()));
+        assert!(s.add_favorite(url, "www.example.org", gone).is_err());
+        assert_eq!(s.sidebar.profiles.len(), profiles);
+        assert_eq!(s.sidebar.favorites, favorites);
+    }
+
+    #[test]
+    fn a_favorite_takes_a_new_address_and_keeps_a_name_of_its_own() {
+        let mut s = state();
+        let (id, _) = s
+            .add_favorite("https://example.org/", "example.org", None)
+            .unwrap();
+        assert!(s.set_favorite_address(&id, "https://www.example.com/a", "www.example.com"));
+        let tab = s.find_tab(&id).unwrap().1;
+        assert_eq!(tab.home_url.as_deref(), Some("https://www.example.com/a"));
+        assert_eq!(tab.title, "example.com", "named after its new site");
+        let tab = s.find_tab_mut(&id).unwrap();
+        tab.custom_title = true;
+        tab.title = "Mail".into();
+        assert!(s.set_favorite_address(&id, "https://example.net/", "example.net"));
+        assert_eq!(s.find_tab(&id).unwrap().1.title, "Mail");
+        // A tab that is no favorite has no address to set here.
+        assert!(!s.set_favorite_address("a", "https://example.net/", "example.net"));
+        assert_eq!(s.find_tab("a").unwrap().1.home_url, None);
     }
 
     #[test]
@@ -436,6 +603,48 @@ mod tests {
         assert_eq!(s.profile_for_tab("chat").as_deref(), Some("work"));
         assert_eq!(s.find_tab("chat").unwrap().1.profile_id, None);
         assert!(s.profile_in_use("work"));
+    }
+
+    #[test]
+    fn profiles_are_sorted_among_the_lasting_ones_and_the_favorites_follow() {
+        let mut s = state();
+        let default = s.default_profile_id();
+        let profile = |id: &str, ephemeral| Profile {
+            id: id.into(),
+            name: id.into(),
+            is_default: false,
+            ephemeral,
+        };
+        s.sidebar.profiles.push(profile("secret", true));
+        s.sidebar.profiles.push(profile("work", false));
+        s.sidebar.profiles.push(profile("club", false));
+        s.sidebar.favorites[0].items.push(tab("mail"));
+        s.sidebar.favorites[0].items.push(TabItem {
+            profile_id: Some("club".into()),
+            ..tab("chat")
+        });
+        s.normalise_favorites();
+        let lasting = |s: &crate::state::AppState| -> Vec<String> {
+            let profiles = s.sidebar.profiles.iter().filter(|p| !p.ephemeral);
+            profiles.map(|p| p.id.clone()).collect()
+        };
+        // Places count the lasting profiles only, without the one that moves.
+        s.move_profile("club", 0);
+        assert_eq!(lasting(&s), ["club", default.as_str(), "work"]);
+        let lists: Vec<&str> = (s.sidebar.favorites.iter())
+            .map(|f| f.profile_id.as_str())
+            .collect();
+        assert_eq!(lists, ["club", default.as_str()], "the lists follow");
+        s.move_profile(&default, 9);
+        assert_eq!(lasting(&s), ["club", "work", default.as_str()]);
+        assert_eq!(s.default_profile_id(), default, "still the default one");
+        s.move_profile("club", 1);
+        assert_eq!(lasting(&s), ["work", "club", default.as_str()]);
+        // A private profile is on no list, and an unknown one is nothing.
+        let before = s.sidebar.profiles.clone();
+        s.move_profile("secret", 0);
+        s.move_profile("gone", 0);
+        assert_eq!(s.sidebar.profiles, before);
     }
 
     #[test]

@@ -35,9 +35,10 @@ use objc2_app_kit::{
 use objc2_foundation::{
     NSArray, NSBundle, NSData, NSDate, NSDictionary, NSError, NSHTTPCookie, NSHTTPURLResponse,
     NSKeyValueObservingOptions, NSNotification, NSNotificationCenter,
-    NSObjectNSKeyValueObserverRegistration, NSRect, NSString, NSURL, NSURLRequest, NSURLSession,
-    NSURLSessionConfiguration, NSURLSessionDataDelegate, NSURLSessionDataTask,
-    NSURLSessionDelegate, NSURLSessionTask, NSURLSessionTaskDelegate, NSUUID, ns_string,
+    NSObjectNSKeyValueObserverRegistration, NSRect, NSString, NSURL, NSURLRequest,
+    NSURLRequestCachePolicy, NSURLSession, NSURLSessionConfiguration, NSURLSessionDataDelegate,
+    NSURLSessionDataTask, NSURLSessionDelegate, NSURLSessionTask, NSURLSessionTaskDelegate, NSUUID,
+    ns_string,
 };
 use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
@@ -654,7 +655,9 @@ fn read_store_ids(data_dir: &Path) -> std::io::Result<BTreeMap<String, String>> 
 }
 
 /// What a caller hears when the file of identifiers cannot be read.
-const STORES_UNREADABLE: &str = "The list of WebKit's data stores could not be read.";
+fn stores_unreadable() -> String {
+    magnetite_ui::t!("app.system_engine.stores_unreadable", engine = "WebKit")
+}
 
 /// Keep `ids` in the file. False if they could not be written.
 fn write_store_ids(data_dir: &Path, ids: &BTreeMap<String, String>) -> bool {
@@ -795,7 +798,7 @@ pub(crate) fn clear_data(
     let mut stores: Vec<Retained<WKWebsiteDataStore>> = in_use.iter().cloned().collect();
     if !ephemeral {
         let Ok(ids) = read_store_ids(data_dir) else {
-            return done(Err(STORES_UNREADABLE.to_string()));
+            return done(Err(stores_unreadable()));
         };
         // SAFETY: on the main thread, where the stores live.
         let on_disk = in_use.is_some_and(|store| unsafe { store.isPersistent() });
@@ -1213,6 +1216,30 @@ pub(crate) fn address_of(id: ContentId) -> Option<String> {
         .filter(|url| !url.is_empty())
 }
 
+/// The address `step` entries away from the current one in page `id`'s
+/// history (`-1` back, `0` the page itself, `1` forward); `None` past
+/// either end. The page itself is the address that failed while it shows
+/// the note about that, as reload loads it.
+pub(crate) fn history_url(id: ContentId, step: i32) -> Option<String> {
+    if step == 0 {
+        let failed = PAGES.with_borrow(|p| {
+            (p.get(&id)).and_then(|page| page.delegate.ivars().failed.borrow().clone())
+        });
+        return failed.or_else(|| address_of(id));
+    }
+    let view = view_of(id)?;
+    let index = isize::try_from(step).ok()?;
+    // SAFETY: a live view, on the main thread.
+    let item = unsafe { view.backForwardList().itemAtIndex(index) }?;
+    // SAFETY: as above.
+    (unsafe { item.URL() }.absoluteString())
+        .map(|s| s.to_string())
+        .filter(|url| is_web_address(url))
+}
+
+/// Seconds a load past the cache may wait: `NSURLRequest`'s default.
+const LOAD_TIMEOUT: f64 = 60.0;
+
 /// Load `url` in page `id`.
 pub(crate) fn load(id: ContentId, url: &str) {
     let Some(view) = view_of(id) else { return };
@@ -1222,6 +1249,22 @@ pub(crate) fn load(id: ContentId, url: &str) {
     };
     // SAFETY: a live view, on the main thread.
     unsafe { view.loadRequest(&NSURLRequest::requestWithURL(&url)) };
+}
+
+/// `load`, with nothing taken from the cache.
+fn load_past_cache(id: ContentId, url: &str) {
+    let Some(view) = view_of(id) else { return };
+    let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) else {
+        crate::trace(&format!("system page #{id}: not an address, not loaded"));
+        return;
+    };
+    let request = NSURLRequest::requestWithURL_cachePolicy_timeoutInterval(
+        &url,
+        NSURLRequestCachePolicy::ReloadIgnoringLocalCacheData,
+        LOAD_TIMEOUT,
+    );
+    // SAFETY: a live view, on the main thread.
+    unsafe { view.loadRequest(&request) };
 }
 
 pub(crate) fn go_back(id: ContentId) {
@@ -1241,11 +1284,25 @@ pub(crate) fn go_forward(id: ContentId) {
 /// Load page `id` again: the address that failed, where it shows the note
 /// about a failed load.
 pub(crate) fn reload(id: ContentId) {
+    reload_page(id, false);
+}
+
+/// `reload`, past the cache.
+pub(crate) fn hard_reload(id: ContentId) {
+    reload_page(id, true);
+}
+
+fn reload_page(id: ContentId, past_cache: bool) {
     let failed = PAGES.with_borrow(|p| {
         (p.get(&id)).and_then(|page| page.delegate.ivars().failed.borrow().clone())
     });
     match (failed, view_of(id)) {
+        (Some(url), _) if past_cache => load_past_cache(id, &url),
         (Some(url), _) => load(id, &url),
+        (None, Some(view)) if past_cache => {
+            // SAFETY: as above.
+            unsafe { view.reloadFromOrigin() };
+        }
         (None, Some(view)) => {
             // SAFETY: as above.
             unsafe { view.reload() };

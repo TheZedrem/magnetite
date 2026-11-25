@@ -12,78 +12,128 @@ points, the page scrolls sideways.
 
 ## Sections
 
-The list has five groups:
+The list starts with the overall settings, which stand under no name,
+and has four named groups after them:
 
 | Group | Sections |
 |---|---|
-| Basics | General, Appearance, Shortcuts |
-| Browsing | Tabs & archive, Links, Search, Ad blocking, Protected video, Permissions, Passwords & autofill |
-| Spaces | Spaces, Smart folders |
+| (none) | General, Appearance, Shortcuts |
+| Browsing | Tabs and archive, Links, Search, Content blocking, Protected video, Permissions, Passwords and autofill, User scripts and styles |
+| Organization | Spaces, Profiles, Favorites, Bookmarks, Smart folders |
 | Services | Sync, Extensions |
-| Advanced | Custom CSS & JS, Developer, Data & privacy, About |
+| Advanced | Developer tools, Data and privacy, About |
+
+A section's name has no "&": "Tabs and archive".
 
 - **General** has what belongs to no feature of its own: windows (several
-  windows, web panels, playing videos), where downloads are saved, spell
+  windows, the private space's own window, web panels, playing videos),
+  where downloads are saved (`downloads.md`), Magnetite's language, spell
   check and the languages websites are asked for, the quick search from
   anywhere and the welcome page.
 - **Links** has what happens to a link from another app (the default
   browser, where such a link opens, the sites whose links open in a space
-  of their own) and to a link that is copied (trackers removed).
-- **Tabs & archive** has when tabs are archived and suspended, how long the
+  of their own), to a link a page opens in a new tab (wait, load in the
+  background, or switch to it) and to a link that is copied (trackers
+  removed).
+- **Tabs and archive** has when tabs are archived and suspended, how long the
   archive keeps them, the order of Ctrl+Tab and what the archive button
   opens.
-- **Spaces** lists the spaces, the profiles and the favorites, and has a
-  page for each space (below).
-- **Permissions** lists every site with a choice of its own for the
-  camera, microphone, location, notifications, pop-ups or the clipboard
-  (`site-controls.md`).
-- **Data & privacy** has the history (how long it is kept, clearing it),
+- **Spaces** lists the spaces and has a page for each space (below).
+- **Profiles**, **Favorites** and **Bookmarks** are below too.
+- **Permissions** has the order of cameras and of microphones, and lists
+  every site with a choice of its own for the camera, microphone,
+  location, notifications, pop-ups or the clipboard (`site-controls.md`).
+- **Data and privacy** has the history (how long it is kept, clearing it),
   deleting the cookies, site data and cache of all websites
   (`site-controls.md`),
-  the import from another browser or a bookmarks file, the export of the
-  bookmarks (`bookmarks.md`), the servers
+  the import from another browser (`import.md`; a bookmarks file is
+  imported and exported in Bookmarks), the servers
   Magnetite talks to, each with what for, what websites are told
-  (`global-privacy-control.md`), and where the data lives.
+  (`global-privacy-control.md`), and where the data lives: the path of
+  the data folder, as text to select, with "Copy" beside it and "Open",
+  which shows the folder in the system's file manager.
 
 The address names the section: `magnetite://ui/settings#links`.
 
-## Spaces
+## Spaces, Profiles, Favorites and Bookmarks
 
-The section starts with three groups:
+Four sections of the group Organization:
 
 - **Spaces**: every space in the order of the sidebar, each with its icon,
-  its profile, "only on this device" and its keys where it has them. A
-  click on a space opens its page. A space is moved by dragging it (its
-  handle on the left, or the row): a line shows where it lands. With the
+  its name, its profile, "only on this device" and its keys where it has
+  them. The name is a field: the space is renamed in the list. "Private"
+  is a switch on the row: on, the space gets a private profile of its own,
+  forgotten when Magnetite quits (`spaces.md`); off, it gets back the
+  profile it had before, or the main one where that is not known any more
+  (the page was left since). Either way its pages load again. The arrow at
+  the end of the row, or a click on the row beside the name, opens the
+  space's page. A space is moved by dragging it (its
+  handle on the left, or the row): it follows the pointer, with the
+  hand closed, and the other spaces make room where it lands; Esc gives
+  up. With the
   handle focused, the up and down arrow keys move it. "A new space" adds
-  one by name, after the others, without leaving Settings.
-- **Profiles**: every lasting profile with what uses it (spaces and
-  favorites), to rename, and to delete once nothing uses it
-  (`spaces.md`). "A new profile" adds an empty one by name, to give to
-  a space or a favorite afterwards.
+  one by name, after the others, without leaving Settings, in the profile
+  chosen beside the name (the choices of "Choosing a profile" in
+  `spaces.md`); the choice stays for the next space.
+- **Profiles**: every lasting profile with what uses it, in two columns:
+  "Used by spaces" and "Used by favorites" (a space and a favorite may
+  have the same name). A space named there opens its page. A profile is
+  renamed there, and deleted once nothing uses it (`spaces.md`); the
+  columns stand in line whether a profile has that button or not. "A new
+  profile" adds an empty one by name, to give to a space or a favorite
+  afterwards. The section says that a profile may be for favorites only,
+  and what that means for logins and for the history. In a narrow page
+  the two columns are two lines, each with its name in front.
 - **Favorites**: every favorite, to name, to sort inside the list of its
   profile (drag its handle, or the arrow keys on it), to show in every
-  space, in one or in several, to give a profile, and to remove (its page
-  is in the archive afterwards). "A new favorite" adds one by its
-  address (`sidebar.md`).
+  space or in the spaces ticked (below), to give a profile, and to remove (its page
+  is in the archive afterwards). The columns are headed "Name", "Shows
+  in" and "Profile"; a narrow page has no room for columns, and none of
+  the heads. "A new favorite" adds one by its address (`sidebar.md`), in
+  the profile chosen beside the address (the choices of "Choosing a
+  profile" in `spaces.md`; a new profile is named after the site); the
+  choice stays for the next favorite.
+  With favorites in more than one profile, each profile's list is
+  headed by the profile's name, in the order of the profiles. The handle
+  of a profile's only favorite is greyed out and says why.
+  Where a favorite shows is a button with its spaces as tags, each with
+  the space's icon in the space's colour: "Every space", or as many tags
+  as have room and then how many more ("+3"; all their names when the
+  pointer rests on it). A click opens a list of the spaces to tick, as
+  many as wanted, which stays open meanwhile; "Every space" on top
+  unticks them all, and so does unticking the last one.
+- **Bookmarks**: the bookmarks of one space, chosen from a list that
+  starts with the space in front (`magnetite://ui/settings#bookmarks=<id>`
+  starts with that space): how many, "Add pinned tabs to bookmarks" (copy
+  or move) and "Delete bookmarks…"; and the bookmarks as a file, to import
+  into that space and to export (`bookmarks.md`).
 
-The page of a space (`magnetite://ui/settings#spaces=<id>`, headed by the
-space's name, "All spaces" and the browser's Back lead to the list) has
-all that is the space's own: its name and icon (a glyph, or a picture of
-your own), its look (`spaces.md`),
-its profile, its bookmarks (how many, deleting them all, and its pinned
-tabs copied or moved to them, `bookmarks.md`), whether it stays on this
-device (`sync.md`), where its keys and its links from other apps are set,
-and "Delete space…".
+The page of a space (`magnetite://ui/settings#spaces=<id>`) is headed by
+the space's own icon and name, with a line that says the page is about
+this space alone. "All spaces", above the name, and the browser's Back
+lead to the list. The page has all that is the space's own: its name and
+icon (a glyph, or a picture of your own), its look (`spaces.md`), its
+profile, how many bookmarks it has (with a button to Bookmarks, opened
+at this space), whether it stays on this device (`sync.md`), where its
+keys and its links from other apps are set, and "Delete space…".
 
 What changes the spaces elsewhere (the sidebar, another window) shows on
 an open Settings page at once.
 
-Where a section is about one profile (Permissions, Passwords & autofill,
+Where a section is about one profile (Permissions, Passwords and autofill,
 Extensions, deleting browsing data) and there is more than one lasting
 profile, a list chooses which, starting with the profile of the space in
-front. Each choice names the profile and the spaces that use it: "Main
-profile (Personal, Reading)".
+front. Each choice names the profile and, beside it, the spaces that use
+it: "Main profile", "Personal, Reading". A profile named after its only
+space does not name it again.
+
+A profile is chosen from a list of the same kind (a favorite's, a
+space's on its page, a new space's): the lasting profiles, each with the
+spaces that use it, then "A new profile" and "Private". The space whose
+bookmarks show is chosen so too, as a tag, and so is every other space
+in Settings: the one a site's links open in (Links), the one a bookmarks
+file goes into and the ones to export. The arrow keys go through such a
+list, Esc closes it.
 
 ## How a section looks
 
@@ -138,7 +188,10 @@ leaves the page.
 `crates/ui/web/src/settings/SearchResults.tsx` (matching),
 `crates/ui/web/src/settings/fields.tsx` (groups, rows and their controls),
 `crates/ui/web/src/settings/SpacesSection.tsx` (the spaces, their pages,
-profiles and favorites).
+profiles and favorites),
+`crates/ui/web/src/settings/BookmarksSection.tsx` (bookmarks),
+`crates/ui/web/src/settings/sorting.ts` (sorting rows by dragging),
+`crates/ui/web/src/settings/PickList.tsx` (the lists of spaces and profiles).
 
 ## Not built yet
 

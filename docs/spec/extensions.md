@@ -14,7 +14,7 @@ Settings.
 | Sidebar, extension bar | With Settings → Appearance → "Extension bar" on: the same icons in a row of their own below the address, not in the top row. A button at its right edge lists the extensions without an icon |
 | Top bar | The same icons, after the address. A button after them lists the extensions without an icon |
 | Menu bar → Extensions (macOS) | Every extension (click opens it), "Show in Sidebar" to pin or unpin each, "Manage Extensions…", "Chrome Web Store…" |
-| Settings → Extensions | With more than one lasting profile, the profile the page is about; its extensions with a switch for the sidebar; what only other profiles have, with "Add to <profile>"; "Chrome Web Store", "Manage extensions", "Show the Chrome toolbar inside pages" |
+| Settings → Extensions | With more than one lasting profile, the profile the page is about; its extensions with a switch for the sidebar; what only other profiles have, with "Add to <profile>"; "Chrome Web Store", "Manage extensions", "Show the Chrome toolbar inside pages", "Keep unpacked extensions on when Developer mode is off" |
 
 - The lists hold enabled extensions that have a toolbar action, sorted by
   name. Chromium's built-in extensions are left out. An extension that was
@@ -66,6 +66,23 @@ Settings.
 - Installing happens on the Chrome Web Store page; removing, turning off
   and site access on Chromium's own page, `chrome://extensions`. Both open
   as tabs. `--load-extension <dir>` (repeatable) loads an unpacked one.
+- Manifest V2 extensions install and run as Manifest V3 ones do. Chromium
+  switches them off; Magnetite's CEF leaves them on
+  (`extension-manifest-v2.patch` in magnetite-cef). The Chrome Web Store
+  no longer offers them, so one is loaded unpacked: "Developer mode" and
+  "Load unpacked" on Manage extensions, or `--load-extension`. Both of
+  Manifest V2's toolbar actions, `browser_action` and `page_action`, put
+  it in the lists; a manifest of version 3 has only `action`. Chromium
+  still lists a note that Manifest V2 is deprecated under the extension's
+  errors.
+- Chromium switches every unpacked extension off while "Developer mode"
+  is off, so a Manifest V2 one needs it left on. "Keep unpacked extensions
+  on when Developer mode is off" (Settings → Extensions, off by default,
+  this device's own) lifts that from the next start: Magnetite starts
+  Chromium with `--magnetite-keep-unpacked-extensions`, which only
+  Magnetite's CEF knows. The risk the switch accepts: an unpacked
+  extension another program put into the profile stays on too; Manage
+  extensions lists it for review.
 - "Show the Chrome toolbar inside pages" (off by default) adds Chromium's
   own toolbar row, with its extension buttons, above every page. It applies
   to tabs loaded from then on. `--chrome-toolbar` turns it on for one run.
@@ -84,7 +101,9 @@ Settings.
   the tab in front (the active tab of the window focused last): to
   Chromium every page is a window of its own, and the page is made the one
   focused last as its action runs. Between two actions an extension that
-  asks in the background is told the page clicked into last.
+  asks in the background is told the page of the last action; on macOS a
+  click into a page or choosing a tab makes it the one focused last too, on
+  Linux it does not.
 - With no page open, a notice asks to open one first.
 - "Options" opens the extension's options page as a tab, in the profile of
   the page in front, where the extension is installed.
@@ -97,6 +116,16 @@ Settings.
   `active: false` opens it in the background, marked unread. A
   pop-up window (Bitwarden's passkey window) opens as a small window of its
   own, as in other browsers.
+
+## Checked extensions
+
+Tried by hand:
+
+| Extension | Its job | macOS (Apple silicon) | Linux (x86_64) | Windows (x86_64) |
+|---|---|---|---|---|
+| Bitwarden | Password manager: its popup fills a saved login | yes | not checked | yes |
+| uBlock Origin Lite | Blocker on `declarativeNetRequest` | blocks (adblock-tester.com: 100 of 100, 46 without it) | not checked | not checked |
+| Dark Reader | Changes pages: its popup acts on the page in front, also after a tab switch | yes | yes | not checked |
 
 ## Pinning
 
@@ -120,14 +149,23 @@ Settings.
   `Preferences` and `Secure Preferences` for each extension's location and
   state, then its `manifest.json` for the name (localised through
   `_locales`), icon and options page. It reads again when Chromium rewrites
-  either file. The sidebar gets the list with every state update and checks
-  once a minute; the menu reads it each time it opens. Icons are served as
-  `magnetite://ui/ext-icons/<id>`.
+  either file. An extension loaded with `--load-extension` is listed only
+  in a run whose command line names its folder: Chromium keeps its entry
+  afterwards but does not load it. An extension opens only if it is listed
+  for the profile of the page it acts on: with the official CEF, opening
+  one Chromium has not loaded there ends the whole program; Magnetite's CEF
+  answers an error instead (`extension-trigger-action.patch`). The sidebar gets the list with
+  every state update and checks once a minute; the menu reads it each time
+  it opens. Icons are served as `magnetite://ui/ext-icons/<id>`.
 - **Opening:** `Extensions.triggerAction` on the private DevTools pipe
   ([ADR-0007](../adr/0007-private-devtools-pipe.md)), for the tab target of
   the page. Every page window is a browser window of its own, so the tab is
   the one in the page's window (`Browser.getWindowForTarget`). It is looked
-  up once per page.
+  up once per page. `Target.activateTarget` on that tab goes first: it
+  activates the page through Chromium's own window code
+  (`BrowserView::Activate`), which moves it to the front of Chromium's
+  order of activation at once. Chromium learns that from the system's
+  window activation otherwise, which never reaches a page window on Linux.
 - **Anchor:** every page window carries Chromium's toolbar in its own
   views, out of sight: a row one point tall above the page holds a 400 pt
   box that shifts the toolbar up past its top edge. Chromium anchors popups
@@ -135,7 +173,12 @@ Settings.
 - **Stray windows:** windows Chromium opens by itself get Magnetite's
   default client (`stray.rs`). The window is hidden at once, its first
   address opens as a tab, and the window closes. A new-tab page opens
-  nothing. DevTools that Chromium opens itself (Inspect on a popup) keep
+  nothing, and neither does the page an extension shows in its place
+  (Chromium's `extensions.chrome_url_overrides` preference names it):
+  after an install from the Chrome Web Store Chromium opens a window with
+  a new tab by itself, to show its "added to Chromium" notice at, and that
+  window closes unseen. DevTools that Chromium opens itself (Inspect on a
+  popup) keep
   their window, and so does an extension's pop-up window
   (`chrome.windows.create({type: "popup"})`, such as Bitwarden's passkey
   window): it is shown with the keyboard, as in other browsers, because
@@ -145,6 +188,16 @@ Settings.
   window Chromium made, every such window showing an extension's own page
   (`chrome-extension://`) stays a window; a pop-up window showing a web
   page still becomes a tab.
+- **Engine patches:** every release builds with Magnetite's CEF
+  ([magnetite-cef](https://github.com/magnetite-browser/magnetite-cef)),
+  whose `extension-*.patch` files this relies on. With them Chromium
+  counts only the page activated last as active, not every page whenever
+  the main window is (`extension-last-active.patch`), and calls a page's
+  window a normal one, not a pop-up window (`extension-window-type.patch`),
+  so an extension that asks for the tab in front gets it. A tab from
+  `chrome.tabs.create` keeps its id (`extension-tab.patch`), and Manifest
+  V2 stays on (`extension-manifest-v2.patch`). A build from source with the
+  official CEF has none of this.
 
 ## Data
 
@@ -175,8 +228,7 @@ Settings.
 - With no page open, `chrome.tabs.create` fails ("No current window") and
   opens nothing.
 - `chrome.tabs.create` ignores `index` and `pinned`: the tab goes where
-  Magnetite puts new tabs. With the official CEF (systems Magnetite's own
-  CEF build is not made for) such a tab still loads again under another id.
+  Magnetite puts new tabs.
 - A tab an extension closes with `chrome.tabs.remove` stays in the sidebar
   without its page, as a tab does whose page closed itself; it loads again
   when chosen.
@@ -184,8 +236,16 @@ Settings.
   Magnetite's layout. On Linux an extension's own page in a normal window
   stays a window too: an options page meant to open in a tab,
   `chrome.windows.create({type: "normal"})`.
-- Without the DevTools pipe (file descriptors 3 and 4 taken at start, or on
-  Windows) the buttons and menu entries open nothing.
+- Manifest V2 extensions were tried on macOS on Apple silicon only.
+- A `page_action` is off on a page until its extension shows it there.
+  Opening such an extension then shows Chromium's menu for it instead of
+  a popup, as Chrome does.
+- Without the DevTools pipe the buttons and menu entries open nothing. On
+  Linux and macOS that happens only when Magnetite opened file descriptor 3
+  or 4 itself before making the pipe; one it inherits there, as from
+  AppImage's runtime, is moved aside.
+- On a page WebView2 shows on Windows the buttons open nothing: it has no
+  Chromium tab for the extension to act on (`protected-video.md`).
 
 ## Not built yet
 

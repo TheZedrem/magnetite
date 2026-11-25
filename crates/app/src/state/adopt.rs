@@ -208,6 +208,10 @@ impl AppState {
         }
         if let Some(st) = settings {
             st.apply(&mut self.settings);
+            // A shorter history period counts at once, as on the Settings page.
+            if self.history.prune(self.settings.history_days, now()) {
+                self.history.save();
+            }
         }
         for (name, v) in versions {
             if refused && name == crate::sync::SIDEBAR {
@@ -218,8 +222,8 @@ impl AppState {
             *known = (*known).max(v);
         }
         self.settings.sync.last_sync_at = Some(now());
-        self.settings.sync.last_error = refused
-            .then(|| "Ignored a synced sidebar without spaces; waiting for a usable one.".into());
+        self.settings.sync.last_error =
+            refused.then(|| magnetite_ui::t!("app.sync.ignored_empty").into());
         contents
     }
 
@@ -931,7 +935,7 @@ mod tests {
             ..s.sidebar.spaces[0].clone()
         });
         s.set_space_synced(&local, false);
-        let private = s.open_private_space();
+        let private = s.open_private_space(false);
         let gone: Id = "gone".into();
 
         // Named or in front, a space kept here or the private one is passed over.

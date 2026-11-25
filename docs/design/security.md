@@ -101,8 +101,10 @@ from a context Magnetite did not make is not opened.
   (`adopt_sidebar`).
 - They leave no history: their pages are not recorded (`history.rs`,
   `record_visit`), in a tab or a peek.
-- Their favicons are not cached on disk, and the icon address of a tab
-  that is not saved is not saved either (`saved_form`).
+- Their favicons are not cached on disk. The page fetches its icon in its
+  own context and the sidebar gets it as a `data:` URL, in memory
+  (`cache_favicon`); such an icon is never saved, and neither is the icon
+  address of a tab that is not saved (`saved_form`).
 - The private space (`state/private.rs`) goes further: the space and its
   profiles are never saved or synced, and each tab the user opens there has
   an in-memory profile of its own; a page opened from such a tab runs in
@@ -296,6 +298,27 @@ Chromium's own bubble, which lives in the hidden toolbar, is turned off
   `downloads.rs`: `.command`, `.pkg`, `.webloc`, scripts, installers) are
   only ever shown in the file manager; Magnetite does not open them.
 - Open on a card counts only for a deliberate click, as Allow does below.
+- The list (`crates/app/src/downloads.rs`) keeps at most 100 entries in
+  `state.json`: file name, place, size, status, start time and whether it
+  was cancelled, no addresses.
+  A download's address stays in memory, so a failed one can be tried again
+  and its link copied until Magnetite quits; the UI does not get it.
+  Private profiles' downloads are listed while Magnetite runs, never saved.
+- The UI names a list entry, never a path: Magnetite opens or reveals only
+  files Chromium reported as downloaded, through the system's own opener.
+  Copying a file, its path or its link and moving it to the trash go the
+  same way: the app does it, the page does not get the path.
+- A finished download drags out as its file, and only from the pages that
+  show the list (the sidebar, "All downloads"; the app checks the origin of
+  `drag_download` and `offer_download`). On macOS the app starts the drag
+  itself from the page's window, and only while the pointer's button is
+  down. On Windows and Linux the page gets the file, not its path: the app
+  offers the entry's file to the page that asks, and that page's next file
+  chooser for the made-up type `.magnetite-drag` takes it within five
+  seconds, without a dialog (`MagnetiteDialogHandler` in the engine).
+  Chromium then lets that page read the file and drag it. A chooser for
+  that type in a web page opens the dialog as any other; one in our pages
+  with no file offered takes nothing.
 
 ## Permission prompts
 
@@ -317,16 +340,6 @@ panel instead of Chromium's bubble at the page's top left (`prompts.rs`).
   before a click it expects, or keeps the user clicking where the card
   appears, cannot have that click grant it a permission.
 - Windows that are not pages (an extension's own) keep Chromium's bubble.
-
-- The list (`crates/app/src/downloads.rs`) keeps at most 100 entries in
-  `state.json`: file name, place, size, status and start time, no addresses.
-  A failed download's address stays in memory, so it can be tried again
-  until Magnetite quits; the UI does not get it.
-  Private profiles' downloads are listed while Magnetite runs, never saved.
-- The UI names a list entry, never a path: Magnetite opens or reveals only
-  files Chromium reported as downloaded, through the system's own opener.
-  Copying a file or its path goes the same way: the app puts it on the
-  clipboard, the page does not get it.
 
 ## Updates
 
@@ -358,8 +371,13 @@ panel instead of Chromium's bubble at the page's top left (`prompts.rs`).
   this computer (`MAGNETITE_UPDATE_FEED`, `MAGNETITE_UPDATE_KEY`); release
   builds ignore both.
 - A Magnetite installed from the rpm or deb (the `system-package` file next
-  to its binary) never asks for updates itself: the system's package manager
+  to its binary) never installs updates itself: the system's package manager
   fetches them from Magnetite's package repository and checks them against
   the GPG key the package installed (ADR-0011). Magnetite only watches its
   own binary, which only root can replace; once the file changed, it runs
-  it with `--version` and offers a restart if that version is newer.
+  it with `--version` and offers a restart if that version is newer. Only
+  "Check now" makes it ask, and it asks the package repository's host, not
+  the release host: the same signed manifest, published there with the
+  packages. Then it only says that a newer version is out and how the system
+  installs it; opening the software centre starts one of a fixed list of
+  programs, found on `PATH`.

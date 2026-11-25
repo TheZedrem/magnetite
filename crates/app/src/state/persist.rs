@@ -72,7 +72,7 @@ pub(super) fn default_sidebar() -> SidebarSnapshot {
     let mut snap = SidebarSnapshot::new();
     snap.profiles.push(Profile {
         id: "default".into(),
-        name: "Default".into(),
+        name: magnetite_ui::t!("app.names.default_profile").into(),
         is_default: true,
         ephemeral: false,
     });
@@ -82,7 +82,7 @@ pub(super) fn default_sidebar() -> SidebarSnapshot {
     });
     snap.spaces.push(Space {
         id: new_id(),
-        title: "Personal".into(),
+        title: magnetite_ui::t!("app.names.first_space").into(),
         icon: Some("🏠".into()),
         icon_image: None,
         accent: Some(magnetite_core::Color {
@@ -219,6 +219,8 @@ impl AppState {
             deleted_profiles,
             private_space: None,
             private_hidden: false,
+            private_home: 1,
+            private_alone: false,
             private_profiles: BTreeSet::new(),
             unsynced_spaces,
             first_start,
@@ -274,6 +276,24 @@ impl AppState {
     /// cannot be used (unreadable, not text, damaged, or without spaces, which
     /// cannot be shown) is moved aside: starting fresh would overwrite it on
     /// the next save.
+    /// The language chosen in Settings (`Settings::language`), read from
+    /// `state.json` before the rest: names made at start are in it.
+    pub fn saved_language(data_dir: &Path) -> Option<String> {
+        #[derive(serde::Deserialize)]
+        struct Saved {
+            settings: SavedSettings,
+        }
+        #[derive(serde::Deserialize)]
+        struct SavedSettings {
+            language: Option<String>,
+        }
+        let text = std::fs::read(data_dir.join("state.json")).ok()?;
+        serde_json::from_slice::<Saved>(&text)
+            .ok()?
+            .settings
+            .language
+    }
+
     pub(super) fn read(path: &Path) -> Option<Persisted> {
         let bytes = match std::fs::read(path) {
             Ok(bytes) => bytes,
@@ -319,18 +339,22 @@ impl AppState {
     pub(super) fn saved_form(&self) -> Persisted {
         let sidebar = self.lasting_sidebar();
         // Only of the tabs that are saved: a private tab's icon would tell
-        // which site it had open.
+        // which site it had open. A `data:` icon is a private page's own
+        // (`cache_favicon`): a saved pinned tab of a private profile keeps
+        // its home page only.
         let saved: HashSet<&Id> = sidebar.all_tabs().map(|t| &t.id).collect();
         let favicons = self
             .runtime
             .iter()
             .filter(|(id, _)| saved.contains(id))
             .filter_map(|(id, r)| r.favicon.clone().map(|f| (id.clone(), f)))
+            .filter(|(_, f)| !f.starts_with("data:"))
             .collect();
+        let (first, windows) = self.lasting_windows();
         Persisted {
             sidebar,
-            active_space: self.lasting_space(&self.active_space),
-            active_tab: self.active_tab.clone(),
+            active_space: first.active_space,
+            active_tab: first.active_tab,
             archive: self.archive.clone(),
             favicons,
             splits: self.splits.clone(),
@@ -338,7 +362,7 @@ impl AppState {
             downloads: self.downloads.lasting(),
             deleted_profiles: self.deleted_profiles.clone(),
             unsynced_spaces: self.unsynced_spaces.clone(),
-            windows: self.saved_windows(),
+            windows,
         }
     }
 }
@@ -685,6 +709,25 @@ mod tests {
         assert_eq!(loaded.active_tab_id(), Some("b"));
         assert_eq!(loaded.reopen, vec![]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_saved_tab_keeps_its_site_icon_but_never_a_data_url_one() {
+        let mut s = state();
+        let icon = |url: &str| TabRuntime {
+            favicon: Some(url.into()),
+            ..Default::default()
+        };
+        s.runtime
+            .insert("p".into(), icon("https://example.org/favicon.ico"));
+        // What a private page's icon is: the picture itself, in memory only.
+        s.runtime
+            .insert("a".into(), icon("data:image/png;base64,iVBORw0KGgo="));
+        let saved = s.saved_form();
+        assert_eq!(
+            saved.favicons,
+            HashMap::from([("p".into(), "https://example.org/favicon.ico".into())])
+        );
     }
 
     #[test]

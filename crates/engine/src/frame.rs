@@ -1,5 +1,5 @@
 //! The frame window: the top bar view (when on) above the body, which holds
-//! the sidebar view and, right of it, the developer bar (while the page in
+//! the sidebar view and, beside it, the developer bar (while the page in
 //! front has developer tools) above the content panel.
 
 use cef::*;
@@ -33,15 +33,28 @@ impl PageFrame {
     }
 }
 
+/// The side of the window the docked sidebar is on; the pages, the hover
+/// edge of the hidden sidebar and the web panels follow it. The app puts it
+/// on the right only with the top bar, which then holds the window's
+/// buttons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SidebarSide {
+    #[default]
+    Left,
+    Right,
+}
+
 pub(crate) struct FrameState {
     pub window: Window,
-    /// The row below the top bar: sidebar view and content panel.
+    /// The row below the top bar: sidebar view and pages column, in the
+    /// order of the sidebar's side.
     pub body: Panel,
     pub sidebar_view: BrowserView,
     /// The top bar's view, made the first time it is turned on.
     pub top_bar_view: Option<BrowserView>,
     pub top_bar_browser: Option<Browser>,
-    /// Right of the sidebar: the developer bar above the content panel.
+    /// Beside the sidebar: the developer bar above the content panel.
     pub pages_column: Panel,
     /// The developer bar's view, made the first time it shows.
     pub dev_bar_view: Option<BrowserView>,
@@ -53,6 +66,9 @@ pub(crate) struct FrameState {
     /// The window's own buttons in a row at the top of the pages' column,
     /// where the system draws none (`caption.rs`).
     pub caption: Option<crate::caption::Caption>,
+    /// The colour `Engine::set_chrome_color` last gave the panels and the
+    /// caption; none before its first call on this frame.
+    pub chrome_painted: Option<u32>,
 }
 
 impl Engine {
@@ -121,27 +137,42 @@ impl Engine {
         Some(result)
     }
 
-    /// The window whose sidebar, top bar, floating sidebar or empty page is browser
-    /// `id`, or whose page it is.
+    /// The window whose sidebar, top bar, floating sidebar, empty page or
+    /// web panel strip is browser `id`, or whose page it is.
     pub(crate) fn window_of_browser(&self, id: i32) -> Option<WindowId> {
-        let is = |b: Option<&Browser>| b.is_some_and(|b| b.identifier() == id);
+        self.find_browser(id).map(|(win, _)| win)
+    }
+
+    /// Browser `id`, if it is one of those `window_of_browser` knows (the
+    /// page a file is dragged from, `Engine::drag_file`).
+    #[cfg(target_os = "macos")]
+    pub(crate) fn browser_by_id(&self, id: i32) -> Option<Browser> {
+        self.find_browser(id).map(|(_, browser)| browser)
+    }
+
+    fn find_browser(&self, id: i32) -> Option<(WindowId, Browser)> {
+        let is = |b: Option<&Browser>| b.filter(|b| b.identifier() == id).cloned();
         let mut inner = self.lock();
-        if let Some(home) = (inner.contents.values())
-            .find(|c| is(c.browser.as_ref()))
-            .map(|c| c.home)
+        if let Some(found) =
+            (inner.contents.values()).find_map(|c| Some((c.home, is(c.browser.as_ref())?)))
         {
-            return Some(home);
+            return Some(found);
         }
         inner.windows_mut().find_map(|(win, w)| {
             let frame = w.frame.as_ref();
             let float = w.float_bar.as_ref().and_then(|f| f.view.browser());
             let empty = frame.and_then(|f| f.empty.as_ref()?.browser());
-            (is(frame.and_then(|f| f.sidebar_browser.as_ref()))
-                || is(empty.as_ref())
-                || is(frame.and_then(|f| f.top_bar_browser.as_ref()))
-                || is(frame.and_then(|f| f.dev_bar_browser.as_ref()))
-                || is(float.as_ref()))
-            .then_some(win)
+            #[cfg(target_os = "linux")]
+            let strip = w.panel_strip.as_ref().and_then(|(view, _)| view.browser());
+            #[cfg(not(target_os = "linux"))]
+            let strip = None;
+            let browser = is(frame.and_then(|f| f.sidebar_browser.as_ref()))
+                .or_else(|| is(empty.as_ref()))
+                .or_else(|| is(frame.and_then(|f| f.top_bar_browser.as_ref())))
+                .or_else(|| is(frame.and_then(|f| f.dev_bar_browser.as_ref())))
+                .or_else(|| is(float.as_ref()))
+                .or_else(|| is(strip.as_ref()))?;
+            Some((win, browser))
         })
     }
 
@@ -222,12 +253,13 @@ impl Engine {
     pub fn content_rect(&self) -> Rect {
         let area = self.page_area();
         // Its own statement: `page_area` locks too.
-        let docked = {
+        let (docked, side) = {
             let inner = self.lock();
-            (inner.win.web_panel).map(|_| inner.win.web_panel_width)
+            let docked = (inner.win.web_panel).map(|_| inner.win.web_panel_width);
+            (docked, inner.sidebar_side)
         };
         match docked.filter(|_| crate::content::WEB_PANEL_DOCKED) {
-            Some(width) => crate::content::beside_web_panel(&area, width),
+            Some(width) => crate::content::beside_web_panel(&area, width, side),
             None => area,
         }
     }
@@ -245,7 +277,7 @@ impl Engine {
     }
 
     /// The gap around the current window's pages: none without the frame.
-    fn content_inset(&self) -> i32 {
+    pub(crate) fn content_inset(&self) -> i32 {
         if Self::page_frame_shows(&self.lock()) {
             Self::CONTENT_INSET
         } else {
@@ -317,31 +349,42 @@ impl Engine {
         }
     }
 
-    /// What the page behind the tabs shows beside a docked web panel, in
-    /// the window (`Empty.tsx`): the gap beyond it, the grip to resize it,
+    /// What the page behind the tabs shows by a web panel outside macOS, in
+    /// the window (`Empty.tsx`): the gap beyond a docked one, which is the
+    /// grip to resize it (a floating one on Linux has its own strip there),
     /// and the button to close it, in reach while no page lies over it.
     fn docked_controls_in_window(&self) -> Option<[Rect; 2]> {
-        let width = {
+        let (width, side) = {
             let inner = self.lock();
-            inner
-                .win
-                .web_panel
-                .filter(|_| crate::content::WEB_PANEL_DOCKED)?;
-            inner.win.web_panel_width
+            inner.win.web_panel.filter(|_| !cfg!(target_os = "macos"))?;
+            (inner.win.web_panel_width, inner.sidebar_side)
         };
         let area = self.inset(&self.content_panel_in_window());
-        let panel = crate::content::web_panel_rect(&area, width);
+        let panel = crate::content::web_panel_rect(&area, width, side);
+        let gap = crate::content::SPLIT_GAP;
+        let disc = i32::from(crate::panel_close::SIZE);
+        let margin = crate::panel_close::MARGIN;
+        // Beyond the panel's far edge: the gap, then the button.
+        let (grip_x, button_x) = match side {
+            SidebarSide::Left => {
+                let grip_x = panel.x + panel.width;
+                (grip_x, grip_x + gap + margin)
+            }
+            SidebarSide::Right => {
+                let grip_x = panel.x - gap;
+                (grip_x, grip_x - margin - disc)
+            }
+        };
         let grip = Rect {
-            x: panel.x + panel.width,
-            width: crate::content::SPLIT_GAP,
+            x: grip_x,
+            width: gap,
             ..panel.clone()
         };
-        let side = i32::from(crate::panel_close::SIZE);
         let button = Rect {
-            x: grip.x + grip.width + crate::panel_close::MARGIN,
-            y: panel.y + crate::panel_close::MARGIN,
-            width: side,
-            height: side,
+            x: button_x,
+            y: panel.y + margin,
+            width: disc,
+            height: disc,
         };
         Some([grip, button])
     }
@@ -360,7 +403,7 @@ impl Engine {
     /// and the button beside a docked web panel: a drag in the gap resizes
     /// the panel, a click on the button closes it.
     pub(crate) fn apply_drag_regions(&self) {
-        let (window, sidebar, top_bar) = {
+        let (window, sidebar, top_bar, sidebar_x) = {
             let inner = self.lock();
             let Some(f) = inner.win.frame.as_ref() else {
                 return;
@@ -375,11 +418,17 @@ impl Engine {
             } else {
                 Vec::new()
             };
-            (f.window.clone(), sidebar, top_bar)
+            let sidebar_x = match inner.sidebar_side {
+                SidebarSide::Left => 0,
+                SidebarSide::Right => f.window.bounds().width - inner.sidebar_width,
+            };
+            (f.window.clone(), sidebar, top_bar, sidebar_x)
         };
         let caption = Self::caption_height(&self.lock());
-        // The sidebar page reports bounds within itself, below the top bar.
+        // The sidebar page reports bounds within itself, below the top bar
+        // and, on the right, beyond the pages.
         let below = |mut r: DraggableRegion| {
+            r.bounds.x += sidebar_x;
             r.bounds.y += self.top_bar_offset();
             r
         };
@@ -431,7 +480,7 @@ impl Engine {
         }
     }
 
-    /// The content panel's place in the window: right of the sidebar, below
+    /// The content panel's place in the window: beside the sidebar, below
     /// the top bar and the developer bar. Worked out from the window's size, not asked of the
     /// panel: Chromium lays out the nested body lazily, so the panel can
     /// still report where it was before a change.
@@ -441,10 +490,14 @@ impl Engine {
             return Rect::default();
         };
         let client = f.window.bounds();
-        let x = if inner.win.sidebar_visible {
+        let sidebar = if inner.win.sidebar_visible {
             inner.sidebar_width
         } else {
             0
+        };
+        let x = match inner.sidebar_side {
+            SidebarSide::Left => sidebar,
+            SidebarSide::Right => 0,
         };
         let top_bar = if inner.top_bar_visible {
             Self::TOP_BAR_HEIGHT
@@ -460,7 +513,7 @@ impl Engine {
         Rect {
             x,
             y,
-            width: (client.width - x).max(1),
+            width: (client.width - sidebar).max(1),
             height: (client.height - y).max(1),
         }
     }
@@ -519,6 +572,8 @@ impl Engine {
         for win in self.windows() {
             self.in_window(win, || self.show_top_bar(visible));
         }
+        // There is one hover zone, and the last window gone through took it.
+        self.update_edge_zone();
     }
 
     /// The current window's top bar follows the setting.
@@ -656,6 +711,15 @@ impl Engine {
         self.lock().frame_hidden
     }
 
+    /// Take the current window out of sight without closing it, with its
+    /// pages, until `show_frame`: the private space's window of its own,
+    /// hidden with the space.
+    pub fn hide_window(&self) {
+        if let Some(w) = self.frame_window() {
+            w.hide();
+        }
+    }
+
     /// Show the frame window, also after its close hid it (`hide_frame`).
     pub fn show_frame(&self) {
         self.lock().frame_hidden = false;
@@ -696,12 +760,15 @@ impl Engine {
         self.open_overlay_with(bounds, url, 12.0, true, true)
     }
 
-    /// Open the system share menu for `url` at a point of the frame window
-    /// (DIP from its top-left; the sidebar page's client coordinates).
+    /// Open the system share menu for `url` at (`x`, `y`) on the screen
+    /// (DIP), over the frame window: where the pointer was, whichever of our
+    /// pages it was over (the sidebar, the floating one, a bar's pop-up).
     pub fn share_url(&self, url: &str, x: f64, y: f64) {
         let window = self.frame_window();
         #[cfg(target_os = "macos")]
         if let Some(w) = window {
+            let b = w.bounds();
+            let (x, y) = (x - f64::from(b.x), y - f64::from(b.y));
             crate::mac::show_share_picker(w.window_handle(), url, x, y);
         }
         #[cfg(not(target_os = "macos"))]
@@ -761,22 +828,75 @@ impl Engine {
         }
     }
 
+    pub fn sidebar_side(&self) -> SidebarSide {
+        self.lock().sidebar_side
+    }
+
+    /// Dock the sidebar at `side` of every window; the pages, the hidden
+    /// sidebar's hover edge and a web panel move with it.
+    pub fn set_sidebar_side(&self, side: SidebarSide) {
+        if std::mem::replace(&mut self.lock().sidebar_side, side) == side {
+            return;
+        }
+        for win in self.windows() {
+            self.in_window(win, || self.place_sidebar());
+        }
+        // There is one hover zone, and the last window gone through took it.
+        self.update_edge_zone();
+    }
+
+    /// Put the current window's sidebar view at the side set; the pages
+    /// column takes the other and everything placed on it follows.
+    fn place_sidebar(&self) {
+        let frame = (self.lock().win.frame.as_ref())
+            .map(|f| (f.window.clone(), f.body.clone(), f.sidebar_view.clone()));
+        let Some((window, body, sidebar)) = frame else {
+            return;
+        };
+        // A negative index is the end of the row.
+        let index = match self.sidebar_side() {
+            SidebarSide::Left => 0,
+            SidebarSide::Right => -1,
+        };
+        body.reorder_child_view(Some(&mut View::from(&sidebar)), index);
+        window.layout();
+        self.reposition_contents();
+        self.apply_drag_regions();
+        self.update_edge_zone();
+        if self.float_sidebar_shown() {
+            self.show_float_sidebar(true);
+        }
+    }
+
     /// Colour of the chrome behind the page cards (ARGB). The sidebar page
     /// paints the same colour so there is no seam.
+    ///
+    /// The app calls this with every state it sends the sidebar, up to ten
+    /// times a second while a page starts and stops its videos. Chromium
+    /// repaints a view whenever its background is set, even to the same
+    /// colour, so a colour the frame shows already is left alone.
     pub fn set_chrome_color(&self, argb: u32) {
-        self.lock().win.chrome_color = argb;
-        let panels = (self.lock().win.frame.as_ref()).map(|f| {
-            [
-                f.content_panel.clone(),
-                f.body.clone(),
-                f.pages_column.clone(),
-            ]
-        });
+        let (panels, caption) = {
+            let mut inner = self.lock();
+            inner.win.chrome_color = argb;
+            match inner.win.frame.as_mut() {
+                Some(f) if f.chrome_painted == Some(argb) => return,
+                Some(f) => {
+                    f.chrome_painted = Some(argb);
+                    let panels = [
+                        f.content_panel.clone(),
+                        f.body.clone(),
+                        f.pages_column.clone(),
+                    ];
+                    (Some(panels), f.caption.clone())
+                }
+                None => (None, None),
+            }
+        };
         for panel in panels.into_iter().flatten() {
             panel.set_background_color(argb);
         }
         // Not under the lock: the buttons' callbacks read the colour.
-        let caption = (self.lock().win.frame.as_ref()).and_then(|f| f.caption.clone());
         if let Some(caption) = caption {
             caption.set_background(argb);
         }
@@ -838,8 +958,7 @@ impl Engine {
             )
         };
         if let Some(p) = panel {
-            let rect = crate::content::web_panel_rect(&self.page_area(), panel_width);
-            self.place(p, &rect);
+            self.place(p, &self.web_panel_window_place(panel_width));
         }
         if let Some(p) = peek {
             self.place(p, &crate::content::peek_rect(&self.content_rect()));
@@ -1039,7 +1158,7 @@ wrap_window_delegate! {
             )
             .expect("sidebar view");
 
-            // Right of the sidebar, top to bottom: the row of our own window
+            // Beside the sidebar, top to bottom: the row of our own window
             // buttons where the system draws none, the developer bar (added
             // when it first shows), the content panel.
             let mut pd = BodyPanelDelegate::new();
@@ -1066,8 +1185,16 @@ wrap_window_delegate! {
 
             let mut sv = View::from(&sidebar);
             let mut pv = View::from(&pages);
-            body.add_child_view(Some(&mut sv));
-            body.add_child_view(Some(&mut pv));
+            match engine.sidebar_side() {
+                SidebarSide::Left => {
+                    body.add_child_view(Some(&mut sv));
+                    body.add_child_view(Some(&mut pv));
+                }
+                SidebarSide::Right => {
+                    body.add_child_view(Some(&mut pv));
+                    body.add_child_view(Some(&mut sv));
+                }
+            }
             layout.set_flex_for_view(Some(&mut pv), 1);
             let mut bv = View::from(&body);
             window.add_child_view(Some(&mut bv));
@@ -1102,6 +1229,7 @@ wrap_window_delegate! {
                 caption,
                 content_panel: content,
                 sidebar_browser,
+                chrome_painted: None,
             });
             drop(inner);
             // Windows ignores `show` while the window is still being created

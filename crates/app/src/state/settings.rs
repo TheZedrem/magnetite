@@ -48,6 +48,12 @@ pub struct Settings {
     pub search_template: String,
     /// Keywords that search one site from the command bar (`gh rust`).
     pub site_searches: Vec<SiteSearch>,
+    /// What a link a page opens in a new tab (Open Link in New Tab,
+    /// ⌘-click, middle click) does. This device's own choice, never synced.
+    pub new_tab_links: NewTabLinks,
+    /// Where the tab of such a link goes in Today: at the top, or below the
+    /// tab whose page opened it. This device's own choice, never synced.
+    pub new_tab_place: NewTabPlace,
     /// Links from other apps: "mini" (a mini window, the default), "tab" or
     /// "peek". Synced: a version that does not know a value takes the
     /// default (`sanitised`).
@@ -55,8 +61,8 @@ pub struct Settings {
     /// Which space a link from another app opens in, by its site
     /// (`LinkRule`). This device's own, never synced.
     pub link_rules: Vec<LinkRule>,
-    /// The user's own CSS and JavaScript per site (Settings → Custom CSS &
-    /// JS). This device's own, never synced.
+    /// The user's own CSS and JavaScript per site (Settings → User scripts
+    /// and styles). This device's own, never synced.
     pub site_code: Vec<magnetite_engine::SiteCode>,
     /// The shortcuts the user gave other keys, or none (Settings →
     /// Shortcuts); the rest have their default keys. Synced.
@@ -73,6 +79,13 @@ pub struct Settings {
     pub quick_search: bool,
     /// Show Chrome's toolbar row in pages (extension buttons).
     pub chrome_toolbar: bool,
+    /// Unpacked extensions stay on while Chromium's Developer mode is off
+    /// (Manifest V2 ones can only be loaded unpacked). A risk the user
+    /// accepts: it keeps on an unpacked extension another program put into
+    /// the profile too. Takes effect at the next start
+    /// (`EngineConfig::keep_unpacked_extensions`). This device's own choice,
+    /// never synced.
+    pub keep_unpacked_extensions: bool,
     /// How the sidebar and Magnetite's own pages look.
     pub appearance: Appearance,
     /// Pop a playing video out (picture-in-picture) when leaving its tab.
@@ -80,6 +93,10 @@ pub struct Settings {
     /// Several windows on one sidebar (New Window, ⌘N; `state/windows.rs`).
     /// Off unless turned on: it is new, and untested on macOS and Windows.
     pub several_windows: bool,
+    /// With several windows, the private space opens in a window of its
+    /// own rather than in the sidebar of the window it is opened from
+    /// (`state/private.rs`). This device's own choice, never synced.
+    pub private_window: bool,
     /// Remove tracking parameters (utm_*, fbclid, …) when copying links.
     pub strip_trackers: bool,
     /// A web panel closes by itself when a page behind it is used
@@ -129,6 +146,13 @@ pub struct Settings {
     /// Spell check, and the languages websites are asked for. Not synced:
     /// a device has its own keyboard and reader.
     pub languages: magnetite_engine::LanguagePrefs,
+    /// The language of Magnetite's own texts, one of
+    /// `magnetite_ui::languages`; `None`: the system's (`magnetite_ui::resolve`).
+    /// Counts from the next start. This device's own choice, never synced.
+    pub language: Option<String>,
+    /// The cameras and microphones sites get first (Settings →
+    /// Permissions). Not synced: the devices are this computer's.
+    pub device_order: magnetite_engine::DeviceOrder,
     /// Smart folders allowed to fetch on this device (`smart_key`): those made
     /// or edited here, or turned on here. A folder another device synced
     /// waits, so the words alone cannot make this device's accounts run a
@@ -268,8 +292,9 @@ impl SystemEngine {
         // the list as it was.
         let others = self.sites.iter().filter(|own| !covers(own)).count();
         if system && others >= MAX_SYSTEM_ENGINE_SITES {
-            return Err(format!(
-                "The list holds {MAX_SYSTEM_ENGINE_SITES} sites already. Remove one in Settings → Protected video first."
+            return Err(magnetite_ui::t!(
+                "app.system_engine.list_full",
+                max = MAX_SYSTEM_ENGINE_SITES
             ));
         }
         self.sites.retain(|own| !covers(own));
@@ -300,7 +325,7 @@ impl SystemEngine {
     }
 }
 
-/// The ad blocker (Settings → Ad blocking, `adblock.rs`). A new installation
+/// The ad blocker (Settings → Content blocking, `adblock.rs`). A new installation
 /// starts with `recommended`; settings saved without any stay off, with no
 /// list.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -391,6 +416,10 @@ pub struct Appearance {
     /// Navigation, the address and the window buttons in a bar across the
     /// top of the window, not at the top of the sidebar.
     pub top_bar: bool,
+    /// The side of the window the sidebar is docked on. The right counts
+    /// only with the top bar (`docked_side`): without it the window's
+    /// buttons would lie over the pages.
+    pub sidebar_side: magnetite_engine::SidebarSide,
     /// A row of extension icons below the sidebar's address, in place of
     /// the icons in its title band.
     pub extension_bar: bool,
@@ -436,6 +465,7 @@ impl Default for Appearance {
             density: Density::Comfortable,
             sidebar_width: 264,
             top_bar: false,
+            sidebar_side: magnetite_engine::SidebarSide::Left,
             extension_bar: false,
             page_frame: magnetite_engine::PageFrame::Always,
             looks: BTreeMap::new(),
@@ -444,6 +474,17 @@ impl Default for Appearance {
 }
 
 impl Appearance {
+    /// The side the sidebar is docked on now: the one chosen with the top
+    /// bar on, the left without it. Turning the top bar off and on again
+    /// keeps the choice.
+    pub fn docked_side(&self) -> magnetite_engine::SidebarSide {
+        if self.top_bar {
+            self.sidebar_side
+        } else {
+            magnetite_engine::SidebarSide::Left
+        }
+    }
+
     /// Keep values inside what the layout handles.
     pub fn clamped(mut self) -> Self {
         self.text_scale = self.text_scale.clamp(85, 130);
@@ -498,6 +539,37 @@ pub enum TabOrder {
     Recent,
     /// As the sidebar lists them.
     Sidebar,
+}
+
+/// What a link a page opens in a new tab does (Settings → Links). A value
+/// this version does not know (a newer one's, after going back) reads as
+/// the default rather than making `state.json` unreadable.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum NewTabLinks {
+    /// A tab behind the current one whose page loads at once, out of sight.
+    Load,
+    /// The new tab comes to the front.
+    Switch,
+    /// A tab behind the current one, without a page until it is opened.
+    /// Last: `serde(other)` has to be.
+    #[default]
+    #[serde(other)]
+    Inactive,
+}
+
+/// Where a tab that a page opens goes in Today (Settings → Links). A value
+/// this version does not know reads as the default, as for `NewTabLinks`.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum NewTabPlace {
+    /// Below the tab whose page opened it, after the tabs that page opened
+    /// before and the tabs those opened (`AppState::place_below_opener`).
+    Below,
+    /// At the top of Today, as every new tab. Last: `serde(other)` has to be.
+    #[default]
+    #[serde(other)]
+    Top,
 }
 
 /// A view behind the sidebar's archive and downloads button. While something
@@ -724,6 +796,9 @@ pub struct SyncSettings {
     /// Tabs of other devices taken over here that their devices may still
     /// list (`devices` module).
     pub taken: Vec<String>,
+    /// Phones' changes to the sidebar made here that their phones may still
+    /// list (`devices` module).
+    pub applied: Vec<String>,
 }
 
 impl Settings {
@@ -793,6 +868,10 @@ impl Settings {
             self.page_zoom = defaults.page_zoom;
         }
         self.languages = self.languages.sanitised();
+        self.device_order = self.device_order.sanitised();
+        self.language = self
+            .language
+            .filter(|tag| magnetite_ui::languages().any(|known| known == tag));
         self
     }
 }
@@ -882,6 +961,8 @@ impl Default for Settings {
             defaults: DEFAULTS,
             search_template: "https://duckduckgo.com/?q=%s".into(),
             site_searches: builtin_site_searches(),
+            new_tab_links: NewTabLinks::Inactive,
+            new_tab_place: NewTabPlace::Top,
             external_links: "mini".into(),
             link_rules: Vec::new(),
             site_code: Vec::new(),
@@ -890,9 +971,11 @@ impl Default for Settings {
             shortcut_sites: Vec::new(),
             quick_search: true,
             chrome_toolbar: false,
+            keep_unpacked_extensions: false,
             appearance: Appearance::default(),
             auto_pip: true,
             several_windows: false,
+            private_window: false,
             strip_trackers: true,
             panel_autoclose: false,
             load_pinned_at_start: false,
@@ -910,6 +993,8 @@ impl Default for Settings {
             downloads: magnetite_engine::DownloadPrefs::default(),
             page_zoom: 100,
             languages: magnetite_engine::LanguagePrefs::default(),
+            language: None,
+            device_order: magnetite_engine::DeviceOrder::default(),
             smart_allowed: None,
             adblock: AdblockSettings::default(),
             developer: crate::dev::DeveloperSettings::default(),
@@ -1215,6 +1300,20 @@ mod tests {
         assert_eq!(fine.search_template, "https://kagi.com/search?q=%s");
     }
 
+    #[test]
+    fn an_unknown_choice_for_new_tab_links_reads_as_the_default() {
+        let later: Settings = serde_json::from_str(r#"{"new_tab_links":"later"}"#).unwrap();
+        assert_eq!(later.new_tab_links, NewTabLinks::Inactive);
+        let load: Settings = serde_json::from_str(r#"{"new_tab_links":"load"}"#).unwrap();
+        assert_eq!(load.new_tab_links, NewTabLinks::Load);
+        // So is where the new tab goes: at the top unless asked otherwise.
+        assert_eq!(later.new_tab_place, NewTabPlace::Top);
+        let odd: Settings = serde_json::from_str(r#"{"new_tab_place":"left"}"#).unwrap();
+        assert_eq!(odd.new_tab_place, NewTabPlace::Top);
+        let below: Settings = serde_json::from_str(r#"{"new_tab_place":"below"}"#).unwrap();
+        assert_eq!(below.new_tab_place, NewTabPlace::Below);
+    }
+
     /// Appearance saved before the top bar existed keeps its values and
     /// leaves the top bar off; a top bar turned on stays on once saved.
     #[test]
@@ -1237,6 +1336,25 @@ mod tests {
         };
         let saved = serde_json::to_string(&on).unwrap();
         assert_eq!(serde_json::from_str::<Appearance>(&saved).unwrap(), on);
+    }
+
+    /// The sidebar is on the right only with the top bar, which has the
+    /// window's buttons; turning the bar off and on again keeps the choice.
+    #[test]
+    fn the_sidebar_is_on_the_right_only_with_the_top_bar() {
+        use magnetite_engine::SidebarSide;
+        let right: Appearance =
+            serde_json::from_str(r#"{"top_bar":true,"sidebar_side":"right"}"#).unwrap();
+        assert_eq!(right.docked_side(), SidebarSide::Right);
+        let off = Appearance {
+            top_bar: false,
+            ..right.clone()
+        };
+        assert_eq!(off.docked_side(), SidebarSide::Left);
+        assert_eq!(off.sidebar_side, SidebarSide::Right);
+        // Saved before the choice existed: on the left.
+        let older: Appearance = serde_json::from_str(r#"{"top_bar":true}"#).unwrap();
+        assert_eq!(older.docked_side(), SidebarSide::Left);
     }
 
     #[test]

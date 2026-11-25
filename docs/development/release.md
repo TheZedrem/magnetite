@@ -88,8 +88,10 @@ The rpm and deb packages update from Magnetite's dnf and apt repository at
 repository's index, signs it and adds it to the draft as
 `linux-repository.tar`. Publishing a release (not a pre-release) runs the
 "Linux repository" workflow, which checks that index against the release's
-packages and puts both on GitHub Pages. That run needs no approval: the key
-was used in the release run, which had one.
+packages and puts both on GitHub Pages, with the release's `latest.json`
+and `latest.json.sig` at the root ("Check now" of a packaged Magnetite
+reads them there; the run checks their signature and version first). That
+run needs no approval: the key was used in the release run, which had one.
 
 Once:
 
@@ -318,7 +320,8 @@ tap stays for those who installed from it.
 ## Before publishing the draft
 
 - The draft has four packages (zip and tarball), the two macOS disk images,
-  an rpm and a deb with its signature (`.deb.asc`) for each Linux CPU,
+  an rpm, a deb with its signature (`.deb.asc`) and an AppImage for each
+  Linux CPU,
   `latest.json`, `latest.json.sig`, `magnetite.rb`, `SHA256SUMS` and
   `linux-repository.tar`.
 - The signature checks out with the app's key:
@@ -341,7 +344,9 @@ tap stays for those who installed from it.
 - Linux: unpack, set up the sandbox as its `README.md` says, start it, open a
   page. Install the rpm (Fedora) and the deb (Ubuntu) and start
   `magnetite`; `rpm -K` on the rpm says "signatures OK" once the key is
-  imported.
+  imported. Make the AppImage executable, start it, open a page. After
+  publishing, the previous version's AppImage offers "Restart to update",
+  and its file is then this version.
 - After publishing: the "Linux repository" run is green, and a computer with
   the previous package gets this version from `sudo dnf upgrade` or
   `sudo apt update && sudo apt upgrade`. The running Magnetite then offers

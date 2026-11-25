@@ -26,11 +26,14 @@ mod caption;
 mod capture;
 mod cef_app;
 mod client;
+#[cfg(target_os = "linux")]
+mod clipboard;
 mod config;
 mod content;
 mod default_browser;
 mod devdock;
 mod device;
+mod device_order;
 mod devpipe;
 mod devtools;
 mod downloads;
@@ -55,6 +58,8 @@ mod notifications;
 mod overlay;
 mod panel_close;
 #[cfg(target_os = "linux")]
+mod panel_stack;
+#[cfg(target_os = "linux")]
 mod peek_buttons;
 #[cfg(target_os = "macos")]
 mod pip;
@@ -73,6 +78,7 @@ mod stray;
 mod strings;
 mod system;
 mod tabshare;
+mod trash;
 #[cfg(target_os = "windows")]
 mod win;
 
@@ -82,19 +88,21 @@ pub use blocker::{Filters, List as FilterList, set_allowed_sites, set_filters};
 pub use bootstrap::set_sandbox_info;
 pub use bootstrap::{reserve_devtools_pipe, run, run_helper, started_by_bootstrap};
 pub use capture::{FrozenFrame, PageTiles};
+pub use cef_app::can_share_tab_instead;
 pub use client::host_of;
 pub use config::EngineConfig;
 pub use content::SPLIT_GAP;
 pub use default_browser::DefaultBrowser;
 pub use devdock::{DevToolsDock, DevToolsSize};
-pub use downloads::DownloadPrefs;
+pub use device_order::DeviceOrder;
+pub use downloads::{DownloadControl, DownloadPrefs};
 pub use engine::{ContextProfile, Engine, EngineDelegate, WindowId};
 pub use events::{
     ContentId, DevPanel, DevToolsAction, DividerAction, DownloadReport, DownloadState, EngineEvent,
     ExtensionMenuAction, MemoryPressure, Shortcut, UrlSource,
 };
 pub use extensions::{ExtensionInfo, is_extension_id};
-pub use frame::PageFrame;
+pub use frame::{PageFrame, SidebarSide};
 pub use keymap::{Action, Combo, First, KeysError, Overrides, Priorities};
 pub use keys::set_page_first_sites;
 pub use languages::LanguagePrefs;
@@ -109,6 +117,7 @@ pub use sitedata::{
     ClearReport, PermissionEntry, PermissionKind, PermissionRow, PermissionValue, in_domain,
     registrable_domain,
 };
+pub use trash::move_to_trash;
 #[cfg(target_os = "windows")]
 pub use win::installer_ready;
 

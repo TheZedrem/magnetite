@@ -22,7 +22,9 @@ by all spaces unless it is for some only (`sidebar.md`). The profile decides whi
   the space. It is added after the other spaces with the star icon, a violet
   colour and the default profile, and becomes the current space. The first
   start creates one space, "Personal", unless the import fills the sidebar
-  (`import.md`).
+  (`import.md`). "A new space" in Settings → Spaces creates one too, in
+  the profile chosen beside its name (Main profile, one by its name, a new
+  one or Private, as in "Choosing a profile"), and stays in Settings.
 - **Space menu**: right-click the space title, the empty part of the tab
   list or a space icon in the footer, or use the "…" button on the title.
   It has Space settings…, New folder, the profile choice and Delete
@@ -97,7 +99,9 @@ its look and its pictures.
 - `Cmd+Option+Right` and `Cmd+Option+Left` go to the next and previous
   space; after the last comes the first.
 - A two-finger horizontal swipe on the sidebar does the same, one space per
-  gesture.
+  gesture. The list goes along a little with the fingers, and the new space
+  slides in from the side swiped toward. A gesture that starts vertically
+  scrolls the list and never switches.
 - `Ctrl+1` to `Ctrl+9` go to the first to ninth space, in the order of the
   footer icons. A number without a space does nothing. The keys are taken
   before the page sees them. On Linux they are `Alt+1` to `Alt+9`, since
@@ -151,8 +155,9 @@ share one. The default profile always exists.
 
 ### Choosing a profile
 
-Settings → Spaces names profiles as such. A space (on its page) and a
-favorite (in the list of favorites) choose one of:
+Settings names profiles as such. A space (on its page in Settings →
+Spaces, or when it is added there) and a favorite (in Settings →
+Favorites) choose one of:
 
 | Choice | Profile | Logins |
 |---|---|---|
@@ -160,15 +165,26 @@ favorite (in the list of favorites) choose one of:
 | A profile by its name | a persistent profile | Its own logins, kept between restarts, shared by all that choose it. "A new profile" makes one named after the item. |
 | Private | a profile in memory | Its own logins, gone when Magnetite quits. Created per item and removed once nothing uses it. |
 
-The group "Profiles" lists every lasting profile with the spaces and
-favorites that use it, so what shares logins shows in one place.
+Settings → Profiles lists every lasting profile with the spaces that use
+it and the favorites that do, each in a column of their own, so what
+shares logins shows in one place. A profile needs no space: one that only
+favorites use keeps their logins apart from every space's. A profile with
+more spaces or favorites than two lines hold shows two lines of them and a
+button for the rest, so every row stays about as tall as the others.
+
+The profiles are sorted there by dragging a row's handle, or with the up
+and down arrow keys on it; the main profile is sorted like any other. Their
+order is the order of every list of profiles and of the lists of favorites
+in the sidebar (`sidebar.md`), and it syncs with the sidebar. Private
+profiles are on no list and are not sorted.
 
 A private profile keeps its browsing off the disk: its Today tabs are not
 saved, synced or archived, its pinned tabs and favorites are saved with
 their home page only, its pages leave no history (`history.md`), and its
-icons are not cached (`docs/design/security.md`).
+icons are not cached or saved, only shown while its pages are open
+(`docs/design/security.md`).
 
-Persistent profiles can be renamed in Settings → Spaces, and deleted there
+Persistent profiles can be renamed in Settings → Profiles, and deleted there
 once nothing uses them: no space, no favorite, no mini window, and no tab
 or peek that was opened from a page of that profile and still runs in it. The same holds
 for the clean-up of private profiles. The data folder of a profile deleted
@@ -233,6 +249,23 @@ it is the last of the spaces while it is open.
   space before it takes over.
   Quitting Magnetite closes it too: the next start goes on in the space
   before it.
+- **Several windows** (Settings → General): one window lists the private
+  space, the one it was opened in. The other windows do not show it, its
+  tabs, or its entries in the command bar. Opening it from another window
+  moves it into that window's sidebar, and the window it was in goes on in
+  the space before it. Closing the window it is in closes it, unless that
+  is the last window on macOS, which only goes out of sight. A new window
+  opened from it starts in the space before it.
+- **Its own window**: with Settings → General → "Private space in its own
+  window" (shown while several windows are on), opening the private space
+  opens a new window that lists it alone. Opening it again brings that
+  window to the front. A space chosen in it (a new space, its keys) shows
+  in another window, a new one if there is none, and so does a link from
+  another app. Hiding the space takes the window out of sight, and brings
+  another window to the front, a new one if there is none. Closing the
+  window closes the space, also as the last window, and closing the space
+  closes the window, unless it is the last one. The window does not open
+  again after a restart.
 
 A space can be kept on one device (Settings → Sync, "Only on this
 device"). A separate profile that only such spaces use stays there with
@@ -282,7 +315,8 @@ in front, the space beside it comes to the front for the link.
 
 ## Not built yet
 
-- Choosing icon, colour and profile while creating a space.
+- Choosing icon and colour while creating a space, and a profile when
+  it is created from the sidebar.
 - A light appearance.
 - Syncing a space's look.
 

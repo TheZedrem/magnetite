@@ -26,9 +26,10 @@ use magnetite_sync_proto::{
     ChainKeys, CollectionResponse, CreateChainRequest, PutCollectionRequest, PutCollectionResponse,
     SyncCode,
 };
+use magnetite_ui::t;
 use serde::{Deserialize, Serialize};
 
-use crate::devices::{self, DEVICES, Devices, Me, RemoteTab};
+use crate::devices::{self, DEVICES, Devices, Edit, Me, RemoteTab};
 use crate::lock;
 use crate::state::{Settings, SyncSettings};
 
@@ -133,11 +134,11 @@ pub fn qr_rows(text: &str) -> Option<Vec<String>> {
 /// `127.0.0.1`, `::1`). A path prefix is fine; user info and queries are not.
 fn server_base(url: &str) -> Result<String, String> {
     let url = url.trim().trim_end_matches('/');
-    let bad = || format!("not a sync server address: {url}");
+    let bad = || t!("app.sync.bad_address", url = url);
     let uri: ureq::http::Uri = url.parse().map_err(|_| bad())?;
     let authority = uri.authority().ok_or_else(bad)?;
     if authority.as_str().contains('@') {
-        return Err("the sync server address must not contain a user name".into());
+        return Err(t!("app.sync.user_name").into());
     }
     if uri.query().is_some() {
         return Err(bad());
@@ -146,9 +147,7 @@ fn server_base(url: &str) -> Result<String, String> {
     match uri.scheme_str() {
         Some("https") => Ok(url.to_string()),
         Some("http") if loopback => Ok(url.to_string()),
-        _ => Err(format!(
-            "the sync server needs an https:// address (plain http only for this computer): {url}"
-        )),
+        _ => Err(t!("app.sync.https_only", url = url)),
     }
 }
 
@@ -158,7 +157,9 @@ fn server_base(url: &str) -> Result<String, String> {
 /// `shortcuts` is left out while no shortcut has other keys, so a version
 /// from before them writes the same bytes; such a version writes without
 /// them, which reads as "all on their default keys" here. The same goes
-/// for `shortcut_priority` and `shortcut_sites`.
+/// for `shortcut_priority` and `shortcut_sites`, and for the options below
+/// them: each is sent only while it differs from its default, so devices of
+/// different versions agree on the bytes and do not write in turn.
 #[derive(Serialize, Deserialize)]
 struct SyncedSettings {
     auto_archive_hours: u32,
@@ -173,10 +174,36 @@ struct SyncedSettings {
     shortcut_priority: magnetite_engine::Priorities,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     shortcut_sites: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    archive_days: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    history_days: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    chrome_toolbar: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    auto_pip: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    strip_trackers: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    panel_autoclose: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    load_pinned_at_start: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    devtools_dock: Option<magnetite_engine::DevToolsDock>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    check_updates: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    library_opens: Option<crate::state::LibraryView>,
+}
+
+/// `value` unless it is `default`: what `SyncedSettings` sends of an option.
+fn unless_default<T: PartialEq>(value: T, default: &T) -> Option<T> {
+    (value != *default).then_some(value)
 }
 
 impl SyncedSettings {
     fn from(s: &Settings) -> Self {
+        let d = Settings::default();
         Self {
             auto_archive_hours: s.auto_archive_hours,
             unload_minutes: s.unload_minutes,
@@ -184,6 +211,16 @@ impl SyncedSettings {
             shortcuts: s.shortcuts.clone(),
             shortcut_priority: s.shortcut_priority.clone(),
             shortcut_sites: s.shortcut_sites.clone(),
+            archive_days: unless_default(s.archive_days, &d.archive_days),
+            history_days: unless_default(s.history_days, &d.history_days),
+            chrome_toolbar: unless_default(s.chrome_toolbar, &d.chrome_toolbar),
+            auto_pip: unless_default(s.auto_pip, &d.auto_pip),
+            strip_trackers: unless_default(s.strip_trackers, &d.strip_trackers),
+            panel_autoclose: unless_default(s.panel_autoclose, &d.panel_autoclose),
+            load_pinned_at_start: unless_default(s.load_pinned_at_start, &d.load_pinned_at_start),
+            devtools_dock: unless_default(s.devtools_dock, &d.devtools_dock),
+            check_updates: unless_default(s.check_updates, &d.check_updates),
+            library_opens: unless_default(s.library_opens, &d.library_opens),
         }
     }
     fn apply(self, s: &mut Settings) {
@@ -193,6 +230,17 @@ impl SyncedSettings {
         s.shortcuts = self.shortcuts;
         s.shortcut_priority = self.shortcut_priority;
         s.shortcut_sites = self.shortcut_sites;
+        let d = Settings::default();
+        s.archive_days = self.archive_days.unwrap_or(d.archive_days);
+        s.history_days = self.history_days.unwrap_or(d.history_days);
+        s.chrome_toolbar = self.chrome_toolbar.unwrap_or(d.chrome_toolbar);
+        s.auto_pip = self.auto_pip.unwrap_or(d.auto_pip);
+        s.strip_trackers = self.strip_trackers.unwrap_or(d.strip_trackers);
+        s.panel_autoclose = self.panel_autoclose.unwrap_or(d.panel_autoclose);
+        s.load_pinned_at_start = self.load_pinned_at_start.unwrap_or(d.load_pinned_at_start);
+        s.devtools_dock = self.devtools_dock.unwrap_or(d.devtools_dock);
+        s.check_updates = self.check_updates.unwrap_or(d.check_updates);
+        s.library_opens = self.library_opens.unwrap_or(d.library_opens);
     }
 }
 
@@ -244,11 +292,16 @@ pub enum Outcome {
     /// The tabs open on the chain's other devices, those sent here that
     /// this device took with this round (`sent`: to open now), and which of
     /// the tabs it took over no device lists any more (`forgotten`): their
-    /// handover is done. `version`: the `devices` collection's, to remember.
+    /// handover is done. The same for phones' changes to the sidebar: those
+    /// no device has made yet (`edits`: to make now, and to note in
+    /// `applied`), and those made here that no device lists any more
+    /// (`unlisted`). `version`: the `devices` collection's, to remember.
     Devices {
         tabs: Vec<RemoteTab>,
         sent: Vec<RemoteTab>,
         forgotten: Vec<String>,
+        edits: Vec<Edit>,
+        unlisted: Vec<String>,
         version: u64,
     },
     Error(String),
@@ -387,7 +440,7 @@ impl SyncClient {
                 if let Some(code) = &code
                     && let Err(e) = save_pending_delete(&self.data_dir, &server, code)
                 {
-                    (self.notify)(Outcome::Error(format!("cannot remember the deletion: {e}")));
+                    (self.notify)(Outcome::Error(t!("app.sync.remember_deletion", error = e)));
                 }
                 self.leave();
                 let Some(code) = code else { return };
@@ -499,6 +552,14 @@ fn now_ms() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(0))
 }
 
+/// Why a write did not go through.
+enum Unwritten {
+    /// Another device wrote first: read again, then write.
+    Behind,
+    /// What went wrong, for Settings.
+    Failed(String),
+}
+
 /// A response: status and body bytes.
 struct Reply {
     status: u16,
@@ -509,24 +570,23 @@ impl Reply {
     /// The body as `T`. A parse error would quote the body, so it is not
     /// shown: no text of the server's reaches Settings.
     fn json<T: serde::de::DeserializeOwned>(&self) -> Result<T, String> {
-        serde_json::from_slice(&self.body)
-            .map_err(|_| "the sync server sent an answer this version cannot read".to_string())
+        serde_json::from_slice(&self.body).map_err(|_| t!("app.sync.unreadable_answer").to_string())
     }
     /// What went wrong, in our words: the server's own text is never shown,
     /// so a server cannot use Settings to ask for the sync code.
     fn error(&self) -> String {
         match self.status {
-            400 => "the sync server did not understand the request".into(),
-            401 => "the sync server did not accept this device's signature (is the clock right?)".into(),
-            403 => "the sync server refused: it takes no new sync chains, the invite code is wrong, or the chain is full".into(),
-            404 => "the sync server does not know this sync chain".into(),
-            408 => "the request took too long to reach the sync server".into(),
-            410 => "this sync chain was deleted a moment ago".into(),
-            409 => "another device wrote first; trying again".into(),
-            413 => "this sync chain has used up its storage on the server".into(),
-            429 | 503 => "the sync server is busy; trying again later".into(),
-            s if s >= 500 => "the sync server had an error; trying again later".into(),
-            s => format!("the sync server answered {s}"),
+            400 => t!("app.sync.status_400").into(),
+            401 => t!("app.sync.status_401").into(),
+            403 => t!("app.sync.status_403").into(),
+            404 => t!("app.sync.status_404").into(),
+            408 => t!("app.sync.status_408").into(),
+            410 => t!("app.sync.status_410").into(),
+            409 => t!("app.sync.status_409").into(),
+            413 => t!("app.sync.status_413").into(),
+            429 | 503 => t!("app.sync.busy").into(),
+            s if s >= 500 => t!("app.sync.server_error").into(),
+            s => t!("app.sync.status", status = s),
         }
     }
 }
@@ -586,7 +646,7 @@ impl Worker {
                 .map_err(|e| e.to_string())
                 .and_then(|r| self.agent.run(r).map_err(|e| e.to_string()))
         };
-        let mut res = result.map_err(|e| format!("cannot reach the sync server: {e}"))?;
+        let mut res = result.map_err(|e| t!("app.sync.unreachable", error = e))?;
         let status = res.status().as_u16();
         // ureq applies the limit to the decoded body (since 3.5.2), so a
         // compressed answer counts unpacked.
@@ -596,9 +656,7 @@ impl Worker {
             .limit(MAX_REPLY)
             .read_to_vec()
             .map_err(|e| match e {
-                ureq::Error::BodyExceedsLimit(_) => {
-                    "the sync server sent more data than a collection can hold".to_string()
-                }
+                ureq::Error::BodyExceedsLimit(_) => t!("app.sync.too_much").to_string(),
                 e => e.to_string(),
             })?;
         Ok(Reply { status, body })
@@ -612,7 +670,7 @@ impl Worker {
             std::fs::remove_file(pending_delete_path(&self.data_dir)).ok();
         }
         if let Err(e) = save_code(&self.data_dir, &code) {
-            return vec![Outcome::Error(format!("cannot store the sync code: {e}"))];
+            return vec![Outcome::Error(t!("app.sync.store_code", error = e))];
         }
         self.use_code(Some(code));
         self.settings.started_here = created;
@@ -625,11 +683,9 @@ impl Worker {
     /// A second chain over the first would replace its sync code, and the
     /// first chain could then neither be used nor deleted.
     fn in_a_chain(&self) -> Option<Vec<Outcome>> {
-        self.code.as_ref().map(|_| {
-            vec![Outcome::Error(
-                "this device is in a sync chain already; leave it first".into(),
-            )]
-        })
+        self.code
+            .as_ref()
+            .map(|_| vec![Outcome::Error(t!("app.sync.already_in_chain").into())])
     }
 
     fn create(&mut self, server: &str, invite: Option<String>) -> Vec<Outcome> {
@@ -661,9 +717,9 @@ impl Worker {
         match self.request(&code.keys(), "GET", "/chain", None) {
             Ok(r) if r.status == 204 => self.adopt(server.trim(), code, false),
             // The server tells only the key holder that a chain does not exist.
-            Ok(r) if r.status == 404 => vec![Outcome::Error(format!(
-                "No sync chain with this code on {}",
-                self.settings.server_url
+            Ok(r) if r.status == 404 => vec![Outcome::Error(t!(
+                "app.sync.no_chain",
+                server = self.settings.server_url
             ))],
             Ok(r) => vec![Outcome::Error(r.error())],
             Err(e) => vec![Outcome::Error(e)],
@@ -677,7 +733,7 @@ impl Worker {
         sidebar_unchanged: bool,
     ) -> Vec<Outcome> {
         let Some(code) = self.code.clone() else {
-            return vec![Outcome::Error("this device is not in a sync chain".into())];
+            return vec![Outcome::Error(t!("app.sync.not_in_chain").into())];
         };
         let keys = code.keys();
         self.settings = settings.sync.clone();
@@ -713,9 +769,11 @@ impl Worker {
                         }
                     };
                     if remote.version < seen {
-                        errors.push(format!(
-                            "{name}: the server has version {} but this device has {seen}; not going back",
-                            remote.version
+                        errors.push(t!(
+                            "app.sync.going_back",
+                            name = name,
+                            remote = remote.version,
+                            seen = seen
                         ));
                         continue;
                     }
@@ -727,14 +785,14 @@ impl Worker {
                                 // Data this version cannot read (a newer Magnetite
                                 // wrote it) is not taken: counting it as applied
                                 // would let this device overwrite it later.
-                                let unreadable = "cannot read it; is Magnetite up to date?";
+                                let unreadable = t!("app.sync.unreadable");
                                 if *name == SIDEBAR {
                                     // One without spaces cannot be shown. Not
                                     // counted as seen: every round says so
                                     // until a usable one is there.
                                     match serde_json::from_slice::<SidebarSnapshot>(&data) {
                                         Ok(s) if s.spaces.is_empty() => {
-                                            Err("it has no spaces".to_string())
+                                            Err(t!("app.sync.no_spaces").to_string())
                                         }
                                         Ok(s) => {
                                             pulled_sidebar = Some(s);
@@ -754,7 +812,12 @@ impl Worker {
                                 versions.push(((*name).to_string(), remote.version));
                             }
                             Err(e) => {
-                                errors.push(format!("{name} version {}: {e}", remote.version));
+                                errors.push(t!(
+                                    "app.sync.version_failed",
+                                    name = name,
+                                    version = remote.version,
+                                    error = e
+                                ));
                             }
                         }
                         continue;
@@ -773,9 +836,7 @@ impl Worker {
                 // write went through would make its own sidebar the chain's.
                 Ok(r) if r.status == 404 => {
                     if applied == 0 && !self.settings.started_here {
-                        errors.push(format!(
-                            "{name}: this sync chain holds no data yet; sync the device that started it first"
-                        ));
+                        errors.push(t!("app.sync.no_data_yet", name = name));
                         continue;
                     }
                 }
@@ -804,7 +865,8 @@ impl Worker {
                     self.known.insert((*name).to_string(), version);
                     versions.push(((*name).to_string(), version));
                 }
-                Err(e) => errors.push(e),
+                Err(Unwritten::Behind) => errors.push(t!("app.sync.wrote_first", name = name)),
+                Err(Unwritten::Failed(e)) => errors.push(e),
             }
         }
         let mut outcomes = Vec::new();
@@ -825,23 +887,36 @@ impl Worker {
 
     /// Write collection `name` as the version after `base`. Returns that
     /// version once the server acknowledged exactly it.
-    fn push(&self, keys: &ChainKeys, name: &str, base: u64, bytes: &[u8]) -> Result<u64, String> {
+    fn push(
+        &self,
+        keys: &ChainKeys,
+        name: &str,
+        base: u64,
+        bytes: &[u8],
+    ) -> Result<u64, Unwritten> {
+        let failed = Unwritten::Failed;
         let id = keys.collection_id(name);
         let next = base
             .checked_add(1)
-            .ok_or_else(|| format!("{name}: version overflow"))?;
-        let sealed = keys.seal(&id, next, bytes).map_err(|e| e.to_string())?;
+            .ok_or_else(|| failed(t!("app.sync.overflow", name = name)))?;
+        let sealed = keys
+            .seal(&id, next, bytes)
+            .map_err(|e| failed(e.to_string()))?;
         let body = serde_json::to_vec(&PutCollectionRequest::new(base, sealed)).unwrap_or_default();
-        let r = self.request(keys, "PUT", &format!("/collections/{id}"), Some(body))?;
+        let r = (self.request(keys, "PUT", &format!("/collections/{id}"), Some(body)))
+            .map_err(failed)?;
         match r.status {
-            200 => match r.json::<PutCollectionResponse>()?.version {
+            200 => match r.json::<PutCollectionResponse>().map_err(failed)?.version {
                 v if v == next => Ok(next),
-                v => Err(format!(
-                    "{name}: the server acknowledged version {v} for a write of version {next}; ignored"
-                )),
+                v => Err(failed(t!(
+                    "app.sync.wrong_version",
+                    name = name,
+                    acked = v,
+                    next = next
+                ))),
             },
-            409 => Err(format!("{name}: another device wrote first; will retry")),
-            _ => Err(r.error()),
+            409 => Err(Unwritten::Behind),
+            _ => Err(failed(r.error())),
         }
     }
 
@@ -857,14 +932,16 @@ impl Worker {
         let keys = code.keys();
         let id = keys.collection_id(DEVICES);
         let path = format!("/collections/{id}");
-        let unreadable = || "devices: cannot read them; is Magnetite up to date?".to_string();
+        let unreadable = || t!("app.sync.devices_unreadable").to_string();
         let applied = self.settings.versions.get(DEVICES).copied().unwrap_or(0);
         for _ in 0..4 {
             let seen = applied.max(self.known.get(DEVICES).copied().unwrap_or(0));
-            let back = |has: &str| {
-                vec![Outcome::Error(format!(
-                    "devices: the server has {has} but this device has version {seen}; not going back"
-                ))]
+            // The server's version is older than one seen, or it has none.
+            let back = |remote: Option<u64>| {
+                vec![Outcome::Error(match remote {
+                    Some(remote) => t!("app.sync.devices_going_back", remote = remote, seen = seen),
+                    None => t!("app.sync.devices_gone", seen = seen),
+                })]
             };
             let (version, mut all) = match self.request(&keys, "GET", &path, None) {
                 Ok(r) if r.status == 200 => {
@@ -873,7 +950,7 @@ impl Worker {
                         Err(e) => return vec![Outcome::Error(e)],
                     };
                     if remote.version < seen {
-                        return back(&format!("version {}", remote.version));
+                        return back(Some(remote.version));
                     }
                     // Data this version cannot read is not written over.
                     let read = keys
@@ -887,7 +964,7 @@ impl Worker {
                 }
                 // No device listed a tab yet.
                 Ok(r) if r.status == 404 && seen == 0 => (0, Devices::default()),
-                Ok(r) if r.status == 404 => return back("none"),
+                Ok(r) if r.status == 404 => return back(None),
                 Ok(r) => return vec![Outcome::Error(r.error())],
                 Err(e) => return vec![Outcome::Error(e)],
             };
@@ -903,6 +980,13 @@ impl Worker {
                         .filter(|id| !round.taken.contains(id))
                         .cloned()
                         .collect(),
+                    edits: round.edits,
+                    unlisted: me
+                        .applied
+                        .iter()
+                        .filter(|id| !round.applied.contains(id))
+                        .cloned()
+                        .collect(),
                     version,
                 }]
             };
@@ -916,23 +1000,17 @@ impl Worker {
                     return done(written);
                 }
                 // Another device wrote first: read again.
-                Err(e) if e.contains("another device wrote first") => {}
-                Err(e) => return vec![Outcome::Error(e)],
+                Err(Unwritten::Behind) => {}
+                Err(Unwritten::Failed(e)) => return vec![Outcome::Error(e)],
             }
         }
-        vec![Outcome::Error(
-            "devices: other devices kept writing first; trying again later".into(),
-        )]
+        vec![Outcome::Error(t!("app.sync.devices_busy").into())]
     }
 
     /// Erase `code`'s chain on `server`. This device left it already, so only
     /// a failure is reported; the pending record stays for another try.
     fn delete_remote(&self, server: &str, code: &SyncCode) -> Vec<Outcome> {
-        let failed = |e: String| {
-            vec![Outcome::Error(format!(
-                "Left the sync chain, but the server has not deleted it yet ({e}). Magnetite tries again at its next start."
-            ))]
-        };
+        let failed = |e: String| vec![Outcome::Error(t!("app.sync.delete_pending", error = e))];
         // 404: the chain is gone already. Anything else, also a refused
         // signature (401, for example after a wrong clock), is no proof.
         match self.request_to(server, &code.keys(), "DELETE", "/chain", None) {
@@ -973,6 +1051,79 @@ mod tests {
             serde_json::from_str(&sent(&Settings::default())).unwrap();
         older.apply(&mut settings);
         assert!(settings.shortcuts.is_empty());
+    }
+
+    /// What one device sends, as another device reads it.
+    fn received(from: &Settings) -> super::SyncedSettingsPublic {
+        let bytes = serde_json::to_vec(&super::SyncedSettings::from(from)).unwrap();
+        super::SyncedSettingsPublic(serde_json::from_slice(&bytes).unwrap())
+    }
+
+    #[test]
+    fn options_on_their_defaults_are_sent_as_an_older_version_writes_them() {
+        // An older version knows only these three (and the shortcuts, left
+        // out on their default keys). Other bytes would have the two
+        // versions write in turn.
+        let d = Settings::default();
+        let older = format!(
+            r#"{{"auto_archive_hours":{},"unload_minutes":{},"external_links":{}}}"#,
+            d.auto_archive_hours,
+            d.unload_minutes,
+            serde_json::to_string(&d.external_links).unwrap()
+        );
+        let sent = serde_json::to_string(&super::SyncedSettings::from(&d)).unwrap();
+        assert_eq!(sent, older);
+    }
+
+    #[test]
+    fn options_changed_on_another_device_are_taken_here() {
+        let a = Settings {
+            load_pinned_at_start: true,
+            history_days: 30,
+            devtools_dock: magnetite_engine::DevToolsDock::Bottom,
+            library_opens: crate::state::LibraryView::History,
+            ..Settings::default()
+        };
+        let mut b = Settings::default();
+        received(&a).apply(&mut b);
+        assert!(b.load_pinned_at_start);
+        assert_eq!(b.history_days, 30);
+        assert_eq!(b.devtools_dock, magnetite_engine::DevToolsDock::Bottom);
+        assert_eq!(b.library_opens, crate::state::LibraryView::History);
+    }
+
+    #[test]
+    fn an_option_another_device_does_not_send_goes_back_to_its_default() {
+        // This device changed them; the other one has them on their
+        // defaults, or is a version that does not know them.
+        let mut b = Settings {
+            strip_trackers: false,
+            archive_days: 30,
+            devtools_dock: magnetite_engine::DevToolsDock::Window,
+            ..Settings::default()
+        };
+        received(&Settings::default()).apply(&mut b);
+        let d = Settings::default();
+        assert_eq!(b.strip_trackers, d.strip_trackers);
+        assert_eq!(b.archive_days, d.archive_days);
+        assert_eq!(b.devtools_dock, d.devtools_dock);
+    }
+
+    #[test]
+    fn a_shorter_history_period_from_another_device_deletes_older_visits_at_once() {
+        let mut s = crate::state::testing::state();
+        let now = crate::state::now();
+        s.history
+            .record("https://old.example/", "Old", now - 10 * 86_400);
+        s.history
+            .record("https://new.example/", "New", now - 86_400);
+        let other = Settings {
+            history_days: 3,
+            ..Settings::default()
+        };
+        s.adopt_pull(None, Some(received(&other)), vec![]);
+        let left: Vec<&str> = s.history.newest().map(|v| v.url.as_str()).collect();
+        assert_eq!(left, ["https://new.example/"]);
     }
 
     use super::*;
@@ -1180,6 +1331,7 @@ mod tests {
             id: "mac".into(),
             name: "Mac".into(),
             taken: Vec::new(),
+            applied: Vec::new(),
         }
     }
 

@@ -17,6 +17,7 @@ mod history;
 pub mod import;
 mod panels;
 mod persist;
+mod phone_edits;
 mod private;
 mod profiles;
 mod search;
@@ -32,9 +33,11 @@ mod windows;
 pub use adopt::icon_image_ok;
 pub(crate) use folders::folder_in_tree_mut;
 pub use history::{History, Visit};
+pub use private::ShowIn;
+pub use profiles::ChosenProfile;
 pub use settings::{
-    AdblockSettings, Appearance, PROTECTED_VIDEO_SITES, Settings, SidebarEffect, SiteSearch,
-    SyncSettings, SystemEngine, TabOrder, typed_site,
+    AdblockSettings, Appearance, LibraryView, NewTabLinks, NewTabPlace, PROTECTED_VIDEO_SITES,
+    Settings, SidebarEffect, SiteSearch, SyncSettings, SystemEngine, TabOrder, typed_site,
 };
 pub use share::read_link as read_shared;
 pub use tabs::TabSwitch;
@@ -83,6 +86,10 @@ pub struct UiState<'a> {
     pub extensions: &'a [magnetite_engine::ExtensionInfo],
     /// Those of them pinned to the sidebar in that profile, in order.
     pub pinned_extensions: &'a [String],
+    /// The tabs whose rows offer to share them in place of the tab a page
+    /// shares now (`AppState::share_targets`); none while the CEF in use
+    /// cannot switch a share.
+    pub share_targets: Vec<&'a str>,
 }
 
 /// Refresh state of a smart folder, for the sidebar and the dialog.
@@ -148,17 +155,24 @@ pub struct TabRuntime {
     /// A page shares this tab's picture right now (screen sharing).
     #[serde(default)]
     pub shared: bool,
+    /// This tab's page shares a tab right now (another one, or its own).
+    #[serde(default)]
+    pub sharing: bool,
     /// For developers: whether the page is a local one, its console errors,
     /// what it is shown as (`dev.rs`).
     #[serde(default)]
     pub dev: crate::dev::DevState,
+    /// The tab whose page opened this one and under which it was placed
+    /// (`AppState::place_below_opener`). In memory only.
+    #[serde(skip)]
+    pub opener: Option<Id>,
 }
 
 impl TabRuntime {
     /// Forget the tab's page window (made again when the tab is shown): the
     /// tab is no longer loaded, loading or playing, nor muted, and nothing
     /// is known about its connection or its use of camera and microphone,
-    /// and it is no longer shared.
+    /// and it is no longer shared or sharing.
     /// Returns the window for the caller to close.
     pub fn unload(&mut self) -> Option<ContentId> {
         self.loaded = false;
@@ -169,6 +183,7 @@ impl TabRuntime {
         self.camera = false;
         self.microphone = false;
         self.shared = false;
+        self.sharing = false;
         self.dev = crate::dev::DevState::default();
         self.content.take()
     }
@@ -263,6 +278,14 @@ pub struct AppState {
     /// The private space is hidden (`hide_private_space`): open, with its
     /// pages, but listed nowhere and in front in no window. Not saved.
     pub private_hidden: bool,
+    /// The window the private space is listed in while it is open: the one
+    /// that opened it or last went to it. No other window lists it
+    /// (`lists_space`). Not saved.
+    pub private_home: WindowId,
+    /// The private space has its window to itself (Settings → General,
+    /// "Private space in its own window"): that window lists no other
+    /// space, and the private space ends with it. Not saved.
+    pub private_alone: bool,
     /// The in-memory profiles made for the private space: the space's own
     /// and one per tab. Not saved, never synced, and each is dropped once
     /// nothing runs in it (`release_private_profiles`).
@@ -297,7 +320,7 @@ impl AppState {
         UiState {
             sidebar: self.ui_sidebar(),
             active_space: &self.active_space,
-            private_space: self.shown_private_space(),
+            private_space: self.shown_private_space().filter(|id| self.lists_space(id)),
             active_tab: self.active_tab.get(&self.active_space).map(String::as_str),
             runtime: &self.runtime,
             sidebar_visible: self.sidebar_visible,
@@ -320,19 +343,25 @@ impl AppState {
             smart: &self.smart_status,
             extensions,
             pinned_extensions: self.pins(&self.front_context().map(|c| c.id).unwrap_or_default()),
+            share_targets: if magnetite_engine::can_share_tab_instead() {
+                self.share_targets()
+            } else {
+                Vec::new()
+            },
         }
     }
 
-    /// The sidebar as the UI lists it: without the profiles of the private
-    /// space, which are no choice for anything else, and without the space
-    /// itself while it is hidden.
+    /// The sidebar as the current window's UI lists it: without the
+    /// profiles of the private space, which are no choice for anything
+    /// else, and with the spaces this window lists (`lists_space`).
     fn ui_sidebar(&self) -> Cow<'_, SidebarSnapshot> {
+        // An open private space has a profile of its own.
         if self.private_profiles.is_empty() {
             return Cow::Borrowed(&self.sidebar);
         }
         let mut sidebar = self.sidebar.clone();
         (sidebar.profiles).retain(|p| !self.private_profiles.contains(&p.id));
-        (sidebar.spaces).retain(|sp| !self.is_hidden_space(&sp.id));
+        (sidebar.spaces).retain(|sp| self.lists_space(&sp.id));
         Cow::Owned(sidebar)
     }
 
