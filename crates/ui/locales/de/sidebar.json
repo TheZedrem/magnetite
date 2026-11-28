@@ -19,25 +19,32 @@
     "change_icon": "Symbol ändern",
     "options": "Space-Optionen",
     "hide_private": "Privaten Space ausblenden",
-    "close_private": "Privaten Space schließen"
+    "close_private": "Privaten Space schließen",
+    "profile": "Profil dieses Space: {name}"
   },
   "space_menu": {
     "settings": "Space-Einstellungen …",
     "new_folder": "Neuer Ordner",
     "new_profile": "Neues Profil für diesen Space …",
     "delete": "Space löschen …",
-    "delete_confirm": "Zum Löschen erneut klicken"
+    "delete_confirm": "Zum Löschen erneut klicken",
+    "why_last": "Der einzige Space kann nicht gelöscht werden"
   },
   "profile": {
-    "item": "Profil: {name}",
-    "fallback": "Profil"
+    "fallback": "Profil",
+    "new": "Neues Profil …"
   },
   "today": {
     "clear_title": "Alle Heute-Tabs archivieren",
     "clear_private_title": "Alle privaten Tabs schließen",
     "new_tab_title": "Neuer Tab",
     "new_private_tab_title": "Neuer privater Tab",
-    "new_private_tab": "Neuer privater Tab"
+    "new_private_tab": "Neuer privater Tab",
+    "hide_pinned": "Angeheftete ausblenden",
+    "show_pinned_one": "{count} angehefteter",
+    "show_pinned_other": "{count} angeheftete",
+    "hide_pinned_title": "Die angehefteten Tabs dieses Space ausblenden",
+    "show_pinned_title": "Die angehefteten Tabs dieses Space einblenden"
   },
   "new_menu": {
     "label": "Neu",
@@ -74,8 +81,19 @@
     "show_only_in": "Nur in {space} zeigen",
     "move_to": "In {space} verschieben",
     "move_to_space": "In Space verschieben",
+    "find_space": "Space suchen …",
+    "no_space": "Kein Space mit diesem Namen",
     "archive": "Archivieren",
-    "remove_from_pinned": "Aus angehefteten Tabs entfernen"
+    "remove_from_pinned": "Aus angehefteten Tabs entfernen",
+    "profile": "Profil",
+    "shows_in": "Erscheint in",
+    "every_space": "jedem Space",
+    "why": {
+      "no_page": "Es ist keine Seite geladen",
+      "at_pinned_page": "Der Tab ist auf seiner angehefteten Seite",
+      "split_full": "Die geteilte Ansicht fasst höchstens vier Seiten",
+      "no_panel": "Nur für einen Tab, der als Panel geöffnet wird"
+    }
   },
   "tab_row": {
     "back_to_home": "Zurück zu {host}, der angehefteten Seite",
@@ -88,15 +106,16 @@
     "console_errors_other": "{count} Fehler in der Konsole",
     "console_errors_label_one": "{count} Konsolenfehler",
     "console_errors_label_other": "{count} Konsolenfehler",
+    "unread_one": "{count} ungelesen",
+    "unread_other": "{count} ungelesen",
     "web_panel": "Öffnet sich als Web-Panel",
     "kept_active": "Aktiv gehalten: Dieser Tab wird nicht entladen",
     "kept_active_label": "Aktiv gehalten",
     "share_instead": "Stattdessen diesen Tab teilen",
-    "archive": "Archivieren"
+    "archive": "Archivieren",
+    "unload": "Seite entladen: Der Tab bleibt"
   },
   "favorites": {
-    "collapse": "Einklappen",
-    "expand": "Ausklappen",
     "panel": "Panel",
     "shared": "wird geteilt",
     "rename_label": "Name des Favoriten {name}"
@@ -162,7 +181,8 @@
   },
   "device_tab": {
     "hint": "Auf {device} geöffnet. Klicken, um hier weiterzumachen.",
-    "label": "Auf {device} geöffnet"
+    "label": "Auf {device} geöffnet",
+    "open_here": "Hier öffnen"
   },
   "extensions": {
     "title": "Erweiterungen",

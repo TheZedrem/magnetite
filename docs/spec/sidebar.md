@@ -15,18 +15,27 @@ From top to bottom:
    forward opens the page it would go to in a new tab, and on reload the
    page itself; such a tab opens as a page's link opened in a new tab does
    ("Tab rows"), in the page's profile. The top bar's buttons do the same.
-2. **Address row**: site controls, the host of the current page and a
+2. **Address row**: site controls, the host of the current page (one of
+   Magnetite's own pages shows its name, as "Settings") and a
    copy-link button. A click on the host opens the command bar with the
    address (`command-bar.md`). An open peek shows its controls here instead.
    With Settings → Appearance → "Extension bar" on, a row of pinned
    extensions follows, and the title band has none (`extensions.md`).
 3. **Media rows**: up to two, for media in tabs not on screen (`media.md`).
-4. **Favorites**: grids of icons, the same in every space but for the
-   favorites that are for one space only: one list per profile that has
-   favorites to show (below). Hidden while there are none.
+4. **Favorites**: one grid of icons, the same in every space but for the
+   favorites that are for one space only (below). Hidden while there are
+   none.
 5. **Space title**, then the **pinned** tabs and folders of that space
-   (`spaces.md`). Only the current space is rendered.
-6. A divider with **Clear**, which archives all Today tabs of the space.
+   (`spaces.md`). Only the current space is rendered. With more than one
+   profile, the profile the space runs in shows in a small box after its
+   name, in the profile's colour ("Favorites"). The title stays in place:
+   the lists under it (pinned, divider, Today) scroll on their own.
+6. A divider. On hover it shows **Hide pinned** at its left, which hides
+   the pinned tabs and folders of the space, and **Clear** at its right,
+   which archives all Today tabs of the space. While the pinned tabs are
+   hidden, the divider shows their number in that place ("5 pinned"), and a
+   click there shows them again. A hidden pinned tab that is in front keeps
+   its row. The sidebar page remembers this per space on the device.
 7. The **New Tab** row, then the **Today** tabs. New tabs appear at the top
    (a page's new tab can go below its tab instead, "Tab rows" below).
 8. **Footer**: the button for bookmarks, the history, downloads and the
@@ -58,8 +67,26 @@ the row turns the icon into a back arrow that takes the page back.
 
 - A row shows the icon, the title, a speaker button while the tab plays or
   is muted, a red screen mark while the tab is being shared (below), and a
-  close button on hover. A bold title marks a tab that
+  button on hover: a × where the row goes away (a Today tab, which is
+  archived), a minus where only the page is unloaded and the row stays (a
+  pinned tab). A bold title marks a tab that
   opened in the background and was not viewed yet.
+- Unread counts: chat and mail sites put the number of unread messages
+  into their page title, in parentheses at its start ("(3) WhatsApp") or
+  after its first word ("Inbox (12) - Gmail"), followed by a space or the
+  end of the title ("invoice (1).pdf" is a file name). A plain number of
+  four digits or more reads as a year and does not count ("(2024) Annual
+  report"); larger counts need thousands separators ("(1,234)"). The
+  sidebar shows the number in a red bubble, "99+" above 99: at the end of
+  the tab's row (the hover button takes its place), in its cell of a
+  split row, in the tab switcher and on the corner of a favorite's icon.
+  The tab's title is shown, saved, synced and kept in the history without
+  the number, also a count of 0 and the title of a peek kept as a tab;
+  titles saved, synced or imported with a count lose it when read. The
+  bubble goes when the site takes the number out of its title, for
+  example once the messages are read on another device, and with the
+  page: an unloaded tab has none. A renamed tab keeps its name and still
+  gets the bubble. The count lives in memory only.
 - A click shows the tab and loads its page if needed. Tabs without a loaded
   page are dimmed. A page is unloaded once it has been off screen for more
   than 4 hours (Settings → Tabs and archive: 10 minutes, 30 minutes,
@@ -106,19 +133,19 @@ the row turns the icon into a back arrow that takes the page back.
   pinned page, which it opens at next time. Its title stays the last page's
   until then.
 - A pinned tab without a loaded page, at its pinned page, has nothing to
-  close: on hover its row shows a minus in place of the close button, which
-  removes the tab from the space. (Away from its pinned page, the close
-  button takes it back there first.) It goes to the archive at its pinned
+  unload: on hover its row shows a × in place of the minus, which
+  removes the tab from the space. (Away from its pinned page, the minus
+  takes it back there first.) It goes to the archive at its pinned
   page, under its own title if its page is loaded there, else that page's
   title from the history, never the title of another page it was left on,
   and comes back from there as a Today tab (`archive.md`). One of
   Magnetite's own pages or of a private profile just closes, also from the
-  menu, and is gone for good. A row whose page was just closed with its
-  button or a middle click keeps the close button until the pointer leaves.
+  menu, and is gone for good. A row whose page was just unloaded with its
+  button or a middle click keeps the minus until the pointer leaves.
 - After a click that takes a row away, the rows below move up under the
   pointer. The second click of a double click that lands on another
-  element than the first does nothing on a pinned tab (close, minus,
-  middle click), on "Clear", on a folder row and its buttons, on a snoozed
+  element than the first does nothing on a pinned tab (minus, ×,
+  middle click), on "Clear" and "Hide pinned", on a folder row and its buttons, on a snoozed
   item's "Wake now", on a split row's cell and on a tab of another device.
   So a double click removes one pinned tab and never unloads the next
   one, archives all of Today, opens a folder for renaming, breaks up a
@@ -135,20 +162,29 @@ the row turns the icon into a back arrow that takes the page back.
   which does nothing without a loaded page (such an item snoozes instead).
   It does nothing on a row while it is being renamed or a snooze time is
   being picked.
-- The context menu has the actions that fit the tab, among them Reload,
-  Share…, Copy link, Pin tab, Unpin tab, Add to favorites, Remove from
-  favorites, Open in split view, Duplicate tab, Rename, Move to another
-  space, and Archive (Today) or Close. Close is there only while a
-  favorite's or pinned tab's page is loaded, or while a favorite is away
-  from its pinned page (Close takes it back), since otherwise it would do
-  nothing; a pinned tab also has "Remove from pinned tabs", loaded or not,
-  except an item a smart folder got from its source, which the next
-  refresh would bring back. "Duplicate tab" opens the tab's
+- The context menu has the actions that fit the tab, in the groups and
+  the order of every menu ("Context menus"): Reload, Share…, Copy link;
+  Pin tab or Unpin tab, Back to pinned page, Add to or Remove from
+  favorites, Add to bookmarks, Move to another space; Open in split view,
+  Open as panel, Mobile view, Keep active; Rename, Duplicate tab; and
+  Archive (Today) or Close. What has nothing to do right now is greyed out
+  and says why on hover: Reload, and Close on a favorite or pinned tab,
+  without a loaded page (Close stays for a favorite away from its pinned
+  page, which it takes back there); Back to pinned page on a pinned tab
+  that is there; Open in split view while the split is full; Mobile view
+  on a tab that is no panel. A pinned tab also has "Remove from pinned
+  tabs", loaded or not, except an item a smart folder got from its
+  source, which the next refresh would bring back. "Duplicate tab" opens the tab's
   address as a new Today tab; a favorite has "Duplicate favorite" instead.
 - With one other space, the row names it ("Move to Work"). With more,
   "Move to another space" shows them as a list in the menu's place, below a
-  row back to the menu; past ten spaces the list scrolls. A menu taller
-  than the window starts at the window's top and scrolls.
+  row back to the menu and a field that has the keyboard; past ten spaces
+  the list scrolls. Typing part of a name in the field keeps the spaces
+  that have it, those first whose name starts with it, then those where a
+  word does (as the list of all spaces, `spaces.md`); the first is lit, so
+  Enter moves the tab there. The menu keeps its place and width while
+  typing narrows the list. A menu taller than the window starts at the
+  window's top and scrolls.
 
 ## Shared tabs
 
@@ -213,11 +249,13 @@ Code: `crates/engine/src/tabshare.rs`, `tabshare_hook.js`;
 - Drag a tab to reorder it, or to a favorites list, Pinned, a folder or
   Today. Dropped on the middle of another tab's row or on the page area, it
   opens in split view (`split-view.md`).
-- Over a favorites list the tiles stay where they are. On a tile, the
+- Over the favorites the tiles stay where they are. On a tile, the
   dragged tab or favorite joins it in a split (`split-view.md`). Between two
   tiles, which is their facing edges (10 points each) and the gap, a line
-  marks where it would go. Dropped on the list's title, it is added at the
-  end. A split's tile, and a tab on a tile that takes no further page, go
+  marks where it would go; it joins the profile of the tile it was last
+  over. Off the tiles (the grid's edge, the room after the last tile) the
+  line stays where it was, or is after the last tile when the tab was over
+  none yet. A split's tile, and a tab on a tile that takes no further page, go
   before or after the tile by the half under the pointer.
 - `Cmd+D` pins the active Today tab at the top of Pinned, or moves the active
   pinned tab to the top of Today. It does nothing for a favorite. With a
@@ -239,26 +277,33 @@ Code: `crates/engine/src/tabshare.rs`, `tabshare_hook.js`;
 ## Favorites
 
 - Every profile has its own list of favorites, and a favorite runs in the
-  profile of its list: its cookies and logins are that profile's. The lists
-  stand one below the other, in the order of the profiles (Settings →
-  Profiles sorts them).
-- With favorites in the default profile only, the list has no title. With
-  more than one list, or when the only one belongs to another profile, each
-  list is titled with its profile's name. A click on a title collapses or
-  expands its list; collapsed, the title shows the number of favorites. The
-  sidebar page remembers this on the device.
+  profile of its list: its cookies and logins are that profile's. The
+  sidebar shows them as one grid, list after list in the order of the
+  profiles (Settings → Profiles sorts them), with no titles and no rows of
+  their own: profiles with one favorite each do not take a row each.
+- A favorite's tile is tinted with the colour of its profile, so two
+  logins of one site differ and the favorites of one profile are seen
+  together. Every lasting profile but the default one has a colour: a new
+  one gets the first of ten that no profile has yet, and Settings →
+  Profiles changes it. The default profile is plain until it is given a
+  colour there. The colour is part of the profile and syncs with it.
+- The pointer on a tile shows a label below it at once: the favorite's
+  name and, with favorites of more than one profile or of another than
+  the default one, the name of its profile in a box of the profile's
+  colour.
 - "Add to favorites" puts a tab into the list of the profile it runs in. A
-  tab dropped on a list, also on a collapsed one's title, joins that list
+  tab dropped among the tiles joins the list of the tile it lands beside,
   and its profile.
-- The context menu's "Profile: …" entries move a favorite to another
-  profile's list, and "New profile for this favorite…" makes a profile and
-  a list for it. "Duplicate favorite" plus another profile gives two
+- The context menu's "Profile" row names the favorite's profile and opens
+  the list of profiles, each with its colour: choosing another moves the
+  favorite to that profile's list, and "New profile…" at its end makes a
+  profile and a list for it. "Duplicate favorite" plus another profile gives two
   accounts of one site, each in its list.
 - The favorites of one split show as one tile with an icon per page
   (`split-view.md`).
 - A favorite shows in every space, or only in the spaces it names. The
-  context menu has "Show in every space" and "Show only in <the current
-  space>"; Settings → Favorites lists every favorite with its name and,
+  context menu's "Shows in" row says which, and its list has "Show in
+  every space" and "Show only in <the current space>"; Settings → Favorites lists every favorite with its name and,
   beside it, the address it goes to, deletes one from its row (a second
   click confirms, as for every deletion there; its page moves to the
   archive), and has a page per favorite (as
@@ -291,6 +336,11 @@ Code: `crates/engine/src/tabshare.rs`, `tabshare_hook.js`;
   level. "New folder inside" in a folder's context menu makes one at its
   top. A folder does not go into itself, into a smart folder or more than
   32 folders deep.
+- "Move to …" in the context menu moves the folder, with the tabs and
+  folders inside it, to the top of Pinned in another space; it is one row
+  or a list as on a tab ("Tab rows"). A tab inside loads again only when
+  it lands in another profile. When the tab in front goes along, the
+  current space shows another of its tabs, if it has one.
 - "Delete folder (keep tabs)" in the context menu removes the folder; its
   tabs stay where it was. A smart folder is deleted with the items it
   listed.
@@ -298,19 +348,67 @@ Code: `crates/engine/src/tabshare.rs`, `tabshare_hook.js`;
 - "Copy link to share" in the context menu makes a link that carries the
   folder (`sharing.md`).
 
+## Context menus
+
+- A menu opens at the pointer and stays inside the sidebar. It closes on a
+  pick, on a click beside it, on Esc and when the sidebar loses the
+  keyboard.
+- A menu is as wide as its longest row, up to 320 px and 8 px inside the
+  sidebar's edges. A row longer than that keeps its icon, its words end
+  in "…", and a hover shows them whole.
+- A row with a list of its own (Move to another space, Profile, Shows in)
+  has an arrow at its right edge. A click on it opens the list in the
+  menu's place, below a row that names it and leads back: a menu in the
+  sidebar has no room beside it for one that flies out. A list never
+  opens by itself. It opens where the menu stands, moved over only as far
+  as a wider list needs, and a long one scrolls.
+- Every menu is built from the same groups, in this order, with a line
+  between two that have rows: the page (reload, share, copy link, a smart
+  folder's refresh and settings); where the item is kept (pinned,
+  favorites, bookmarks, its space); how it shows (split view, panel, kept
+  active, a folder folded); the item itself (name, icon, a copy, a folder
+  inside); what it belongs to (its profile, the spaces it shows in); and
+  what takes it away (archive, close, delete), always last.
+- A row that belongs to the item but has nothing to do right now stays in
+  its place, greyed out, and a hover says why. It cannot be picked, and
+  the keyboard skips it. A row that does not fit the item at all is left
+  out.
+- In the menu of the tab in front, Reload, Pin or Unpin and Archive or
+  Close show the keys that do the same at the right edge; the keys act on
+  the tab in front, so no other tab's menu shows them. The private
+  space's menu shows the keys for hiding and closing it.
+- A row that is on or off (Keep active, Open as panel) has a check mark
+  while it is on, and of the rows to choose one from (the profiles) the one
+  chosen has a dot. Both stand in a column of their own before the labels,
+  so the labels are in line.
+- Keyboard: the up and down arrows go through the rows, around the ends,
+  and through an open list's rows; Home and End go to the first and the
+  last. Enter or Space picks the row, once for a key held down: a row that
+  asks first ("Delete space…") wants a second press. On a row with a list, Enter, Space
+  or the right arrow opens it and goes to its first row; the left arrow,
+  or the row that leads back, returns to the menu, onto that row. Any other key closes the menu.
+  A list with a field keeps the keyboard there: the up and down arrows and
+  Enter do as above, Esc and Tab close the menu, every other key types or
+  edits in the field, and the left arrow returns to the menu once the field
+  is empty.
+  Enter does nothing while no row has what was typed.
+  The pointer and the keyboard move the same mark, so one row is lit.
+
 ## Hiding and resizing
 
 `Cmd+S` or the sidebar button hides the sidebar: the pages take the whole
 window and the keyboard. `Cmd+S` shows it again. (On Windows the
 window's buttons are in a row above the pages at the top right, with or
 without the sidebar, unless the top bar is on, which has them.) While it is
-hidden on macOS or Windows,
-moving the pointer to the window's edge on the sidebar's side slides the
-sidebar out over the pages, along the window's whole height, without taking
-the keyboard from the page. Where a page reaches that edge (no frame around
-the page) the strip that reacts is 3 points wide instead of 8, so the
-page's own edge, its scrollbar on the right, stays in reach. It leaves when the pointer does, or on Esc; its sidebar button or
-`Cmd+S` docks it again. The sidebar is docked at every start.
+hidden, moving the pointer to the window's edge on the sidebar's side slides
+the sidebar out over the pages, along the window's whole height, without
+taking the keyboard from the page. Where a page reaches that edge (no frame
+around the page) the strip that reacts is 3 points wide instead of 8, so the
+page's own edge, its scrollbar on the right, stays in reach. It leaves when
+the pointer does, or on Esc; its sidebar button or `Cmd+S` docks it again.
+On Linux under Wayland a finger on that edge slides it out too, with the
+keyboard, and it leaves when a page takes the keyboard back: a tap on the
+page, or a tab picked in it. The sidebar is docked at every start.
 
 The pages cover the window's close, minimize and full screen buttons while
 the sidebar is hidden, so the sidebar that slides out has them, in its title
@@ -434,7 +532,7 @@ not opened.
 - Changing the home page of a pinned tab or favorite without pinning it
   again, and a "back to home page" control for favorites.
 
-Code: `crates/core/src/{model,sidebar}.rs`, `crates/app/src/app/tabs.rs`,
+Code: `crates/core/src/{model,sidebar,unread}.rs`, `crates/app/src/app/tabs.rs`,
 `crates/app/src/state/{tabs,folders,profiles}.rs`,
 `crates/engine/src/{keys,frame,floatbar,favicon}.rs`,
 `crates/ui/web/src/{App,Rows}.tsx`.

@@ -54,9 +54,10 @@ pub(crate) struct WindowState {
     /// The close button of a docked web panel, and the page whose window
     /// it is an overlay of (`panel_close.rs`).
     pub panel_close: Option<(ContentId, OverlayController)>,
-    /// The peek's buttons on Linux, and the page whose window they are
-    /// overlays of (`peek_buttons.rs`).
-    pub peek_buttons: Option<(ContentId, Vec<OverlayController>)>,
+    /// The dim behind the open peek and its buttons on Linux, overlays of
+    /// the windows behind it (`peek_backdrop.rs`).
+    #[cfg(target_os = "linux")]
+    pub peek_backdrop: Option<crate::peek_backdrop::Backdrop>,
     /// The strip beyond a floating web panel's far edge on Linux, to resize
     /// it, and the panel whose window it is an overlay of, on the side away
     /// from the sidebar's (none while no panel is open): one per window,
@@ -87,10 +88,20 @@ pub(crate) struct WindowState {
     pub chrome_color: u32,
     /// The sidebar floating over the pages while the docked one is hidden.
     pub float_bar: Option<crate::floatbar::FloatBar>,
+    /// The window over the hidden sidebar's hover zone, under Wayland
+    /// (`edge.rs`).
+    #[cfg(target_os = "linux")]
+    pub edge: Option<crate::edge::EdgeWindow>,
     /// Space colour (ARGB): the outline of the focused page in a split.
     pub accent_color: u32,
     /// The page of the split on screen that has the keyboard.
     pub focused_pane: Option<ContentId>,
+    /// Where the window is: as it was asked to open (`create_frame`), then
+    /// as last reported (`EngineEvent::FramePlaced`).
+    pub placement: Option<crate::WindowPlacement>,
+    /// How often its bounds changed: they are read for `placement` once
+    /// this stays the same for a moment (`frame_bounds_changed`).
+    pub bounds_changes: u64,
 }
 
 impl WindowState {
@@ -105,7 +116,8 @@ impl WindowState {
             web_panel: None,
             web_panel_width: None,
             panel_close: None,
-            peek_buttons: None,
+            #[cfg(target_os = "linux")]
+            peek_backdrop: None,
             #[cfg(target_os = "linux")]
             panel_strip: None,
             #[cfg(target_os = "linux")]
@@ -119,8 +131,12 @@ impl WindowState {
             split_dividers: Vec::new(),
             focused_pane: None,
             float_bar: None,
+            #[cfg(target_os = "linux")]
+            edge: None,
             accent_color: 0xFF78_82FF,
             chrome_color: 0xFF1B_1B1E,
+            placement: None,
+            bounds_changes: 0,
         }
     }
 }
@@ -163,6 +179,9 @@ pub(crate) struct Inner {
     /// Pages the app muted. Kept here because a page gets its browser a
     /// moment after it is asked for: the mute is applied once it has one.
     pub muted: HashSet<ContentId>,
+    /// Pages whose tab is pinned in Chromium, as told to it or heard from
+    /// it (`pinning.rs`). Kept for a page that has no browser yet, too.
+    pub pinned: HashSet<ContentId>,
     /// Which tabs pages capture (`tabshare.rs`).
     pub shares: crate::tabshare::Shares,
     /// Pages shown as on a phone (`set_mobile_view`). Kept here for the
@@ -317,6 +336,7 @@ impl Engine {
                 languages: crate::LanguagePrefs::default(),
                 device_order: crate::DeviceOrder::default(),
                 muted: HashSet::new(),
+                pinned: HashSet::new(),
                 shares: crate::tabshare::Shares::default(),
                 mobile: HashSet::new(),
                 ui_reloads: HashMap::new(),

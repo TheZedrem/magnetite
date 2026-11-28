@@ -20,8 +20,8 @@ screen, in any space. There are at most two rows, playing ones first.
 
 - The title is the page's Media Session title, else the tab's title. The
   tooltip adds the artist.
-- A tab row shows a speaker button while the tab plays or is muted; it
-  mutes and unmutes the tab. The mute is forgotten when the tab is
+- A tab row shows a speaker button while the tab plays media (see "What
+  counts as media") or is muted; it mutes and unmutes the tab. The mute is forgotten when the tab is
   unloaded.
 
 ## What counts as media
@@ -31,6 +31,17 @@ screen, in any space. There are at most two rows, playing ones first.
 - A muted video too, while it plays or is in the floating window, so that
   it can pop out (Instagram starts its videos muted). Its tab row gets no
   speaker button.
+- Not a sound effect, such as a chat's message sound: a clip shorter than
+  5 seconds gets no row and no speaker button. It does count when it
+  loops (a ringtone), when it is in the floating window, and once it has
+  played on for 5 seconds: short clips that follow each other within a
+  second count as one (a reader playing a text sentence by sentence), and
+  so does a stream of unknown or endless length (a live stream), after its
+  first 5 seconds. Media that counted keeps counting when resumed; a new
+  source in the same player counts on its own, unless it follows within
+  that second.
+- Of several paused elements, the media that stopped playing last keeps
+  the row; a sound effect playing in between does not take it away.
 - Paused media keeps its row, so it can be resumed. Media that was loaded
   but never started (a queued next video, an ad in a background tab) gets
   none. Ended media loses its row.
@@ -80,11 +91,18 @@ On macOS the floating video has Magnetite's own controls:
   `HTMLMediaElement.play` to learn the page's handlers and media elements,
   and reports `{playing, title, artist, video, pip, live, silent, can_next,
   can_prev}` on change through a native function only its closure can
-  reach. It adds nothing to the page's globals. It also replaces
+  reach. It adds nothing to the page's globals. It holds the elements
+  weakly: one the page let go of (a post a feed took out of the page) can
+  be freed. It also replaces
   `document.visibilityState` and `document.hidden` so that they say
   "visible" while `document.pictureInPictureElement` is set, and sends the
   page a `visibilitychange` event when a hidden tab's video enters or
   leaves picture-in-picture.
+- A report goes on to the sidebar only when the sidebar shows the change:
+  sound starting or stopping (the speaker on the tab's row), or media of a
+  tab that is not on screen in a window (the media row). A muted video
+  starting and stopping in the tab on screen, as a feed's videos do while
+  it scrolls, waits for the next state the sidebar gets.
 - Commands go back to the renderer as a process message. It calls the
   closure's `control` function: the page's own Media Session handler when
   there is one, else the element.
@@ -120,5 +138,6 @@ the mute state. The pop-out setting is `settings.auto_pip` in
 
 Code: `crates/engine/src/media.rs`, `media_hook.js`, `pip.rs`, `cef_app.rs`
 (the feature switch) and `mac/mod.rs` (swipe); `crates/app/src/app/tabs.rs`
-(`follow_pictures`, `in_use`); `crates/ui/web/src/MediaBar.tsx` and
+(`follow_pictures`, `in_use`), `crates/app/src/state/tabs.rs`
+(`set_media`); `crates/ui/web/src/MediaBar.tsx` and
 `Rows.tsx`.

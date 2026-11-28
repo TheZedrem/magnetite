@@ -134,7 +134,7 @@ export interface FavoriteList {
 }
 
 export interface Snapshot {
-  profiles: { id: Id; name: string; is_default: boolean; ephemeral?: boolean }[];
+  profiles: { id: Id; name: string; is_default: boolean; ephemeral?: boolean; color?: Color }[];
   /** One list per profile that has favorites; a favorite runs in its list's profile. */
   favorites: FavoriteList[];
   spaces: Space[];
@@ -156,6 +156,8 @@ export interface TabRuntime {
   /** This tab's page shares a tab right now (another one, or its own). */
   sharing: boolean;
   dev: DevState;
+  /** The unread count the page shows in its title ("(3) WhatsApp"); its tab's title comes without it. */
+  unread_count: number | null;
 }
 
 /** What a page is shown as instead of this computer's own settings (`dev.rs`). */
@@ -622,7 +624,8 @@ export type Command =
   | { cmd: "add_shared"; url: string }
   | { cmd: "delete_folder"; id: Id }
   | { cmd: "move_tab"; id: Id; space: Id; section: "favorites" | "pinned" | "today"; index: number; folder?: Id; profile?: Id; split?: boolean }
-  | { cmd: "move_folder"; id: Id; index: number; folder?: Id }
+  /** Into `space` (default: the active one), with all it holds. */
+  | { cmd: "move_folder"; id: Id; space?: Id; index: number; folder?: Id }
   | { cmd: "add_split"; id: Id; side?: Side }
   | { cmd: "split_insert"; target?: Id; tab: Id; side: Side }
   | { cmd: "split_reorder"; target: Id; tab: Id; side: Side }
@@ -669,6 +672,7 @@ export type Command =
   | { cmd: "sync_delete_chain" }
   | { cmd: "new_profile"; name: string; ephemeral?: boolean }
   | { cmd: "rename_profile"; id: Id; name: string }
+  | { cmd: "set_profile_color"; id: Id; color: Color | null }
   /** Profile `id` to place `index` of the lasting profiles, counted without it. */
   | { cmd: "move_profile"; id: Id; index: number }
   | { cmd: "delete_profile"; id: Id }
@@ -698,7 +702,7 @@ export type Command =
   /** `dev_bar`: asked by the developer bar, and placed below it. */
   | { cmd: "top_bar_popup"; popup: TopBarPopupKind; id?: string; x: number; y: number; width: number; height: number; dev_bar?: boolean }
   | { cmd: "focus_sidebar" }
-  | { cmd: "float_sidebar"; show: boolean }
+  | { cmd: "float_sidebar"; show: boolean; touch?: boolean }
   | { cmd: "set_space_color"; id: Id; color: Color | null }
   | { cmd: "set_space_icon_image"; id: Id; data: string | null }
   | { cmd: "set_folder_icon"; id: Id; icon: string | null }
@@ -1330,6 +1334,9 @@ export const IS_MAC = navigator.userAgent.includes("Mac");
 
 /** The app runs on Windows (Explorer, the Recycle Bin). */
 export const IS_WINDOWS = navigator.userAgent.includes("Windows");
+
+/** The app runs on Linux. */
+export const IS_LINUX = !IS_MAC && !IS_WINDOWS && navigator.userAgent.includes("Linux");
 
 /**
  * A shortcut as this system writes it. On macOS `mac` as it is ("⇧⌘T");

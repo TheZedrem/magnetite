@@ -2,7 +2,8 @@
 //! that unloads and archives.
 
 use magnetite_core::sidebar::Section;
-use magnetite_engine::{ContentId, Engine, MemoryPressure, host_of};
+use magnetite_core::{Id, SidebarNode};
+use magnetite_engine::{ContentId, Engine, MemoryPressure, OpenedBy, Side, host_of};
 
 use crate::state::{AppState, NewTabLinks, ShowIn, TabOrder, folder_in_tree_mut, now};
 use crate::{lock, trace, url_policy};
@@ -67,6 +68,130 @@ pub(super) fn move_tabs(s: &mut AppState, ids: &[String], to: &Destination) {
     }
 }
 
+/// Make `change`, which moves the tabs `ids`, and take away the pages of
+/// those it put into another profile: they must load again there, not go
+/// on with the cookies of the profile they left. Returns what `change`
+/// returned and those pages, for `MagnetiteApp::show_moved`.
+pub(super) fn moving<T>(
+    s: &mut AppState,
+    ids: &[Id],
+    change: impl FnOnce(&mut AppState) -> T,
+) -> (T, Vec<ContentId>) {
+    let contexts = |s: &AppState| -> Vec<_> {
+        (ids.iter())
+            .map(|id| s.context(s.profile_for_tab(id).as_deref()).map(|c| c.id))
+            .collect()
+    };
+    let before = contexts(s);
+    let changed = change(s);
+    let after = contexts(s);
+    let stale = (ids.iter().zip(before.iter().zip(&after)))
+        .filter(|(_, (before, after))| before != after)
+        .filter_map(|(id, _)| s.detach_content(id))
+        .collect();
+    (changed, stale)
+}
+
+/// A `Destination` that owns its names, worked out before the state is
+/// changed.
+struct Spot {
+    space: Id,
+    section: Section,
+    index: usize,
+    folder: Option<Id>,
+}
+
+impl Spot {
+    fn destination(&self) -> Destination<'_> {
+        Destination {
+            space: &self.space,
+            section: self.section,
+            index: self.index,
+            folder: self.folder.as_deref(),
+            profile: None,
+        }
+    }
+}
+
+/// Where tab `id`, which an extension just opened at the top of Today,
+/// goes as the extension asked (`chrome.tabs.create`'s `index` and
+/// `pinned`): right before or after the row of tab `next_to`, when that row
+/// is in the list the tab is to be in, of the same space: Today, or the
+/// pinned tabs (in any folder but a smart one). Else a pinned tab goes to
+/// the top of the pinned tabs, as a tab pinned by hand does, and one not
+/// pinned stays where it is (None). The private space has only Today tabs.
+fn extension_tab_spot(
+    s: &AppState,
+    id: &str,
+    next_to: Option<(&str, Side)>,
+    pinned: bool,
+) -> Option<Spot> {
+    let (Some(sp), _) = s.find_tab(id)? else {
+        return None;
+    };
+    let pinned = pinned && !s.is_private_space(&sp.id);
+    let beside = next_to
+        .and_then(|(tab, side)| Some((s.row_of(sp, tab)?, side)))
+        .filter(|(row, _)| row != id);
+    let after = |side: Side| usize::from(side == Side::After);
+    if pinned {
+        let (folder, index) = beside
+            .and_then(|(row, side)| {
+                let (folder, at) = pinned_position(&sp.pinned, &row, None)?;
+                Some((folder, at + after(side)))
+            })
+            .unwrap_or((None, 0));
+        return Some(Spot {
+            space: sp.id.clone(),
+            section: Section::Pinned,
+            index,
+            folder,
+        });
+    }
+    let (row, side) = beside?;
+    let today: Vec<&str> = (sp.today.iter())
+        .map(|t| t.id.as_str())
+        .filter(|t| *t != id)
+        .collect();
+    let mut index = today.iter().position(|t| *t == row)? + after(side);
+    // A split's other pages, which show no row, stay with its row.
+    if side == Side::After
+        && let Some(split) = s.splits.iter().find(|t| t.contains(&row))
+    {
+        while today
+            .get(index)
+            .is_some_and(|t| split.contains(&(*t).to_string()))
+        {
+            index += 1;
+        }
+    }
+    Some(Spot {
+        space: sp.id.clone(),
+        section: Section::Today,
+        index,
+        folder: None,
+    })
+}
+
+/// The folder holding tab `tab` itself in a pinned tree (`folder`, none at
+/// the top level) and its place in that list. A smart folder's tabs are
+/// not looked at: it fills itself.
+fn pinned_position(
+    nodes: &[SidebarNode],
+    tab: &str,
+    folder: Option<&str>,
+) -> Option<(Option<Id>, usize)> {
+    if let Some(at) = (nodes.iter()).position(|n| matches!(n, SidebarNode::Tab(t) if t.id == tab)) {
+        return Some((folder.map(str::to_owned), at));
+    }
+    nodes.iter().find_map(|n| match n {
+        SidebarNode::Folder(f) if f.smart.is_none() => {
+            pinned_position(&f.children, tab, Some(&f.id))
+        }
+        SidebarNode::Folder(_) | SidebarNode::Tab(_) => None,
+    })
+}
+
 pub(super) fn move_tab(s: &mut AppState, id: &str, to: &Destination) {
     let Destination {
         space: space_id,
@@ -120,6 +245,7 @@ pub(super) fn move_tab(s: &mut AppState, id: &str, to: &Destination) {
                     lists.push(magnetite_core::FavoriteSet {
                         profile_id,
                         items: vec![],
+                        other: magnetite_core::Other::new(),
                     });
                     lists.len() - 1
                 });
@@ -178,7 +304,6 @@ impl MagnetiteApp {
             self.open_web_panel(engine, tab_id);
             return;
         }
-        self.close_peek(engine);
         let space_id = self.with_state(|s| {
             let (space, _) = s.find_tab(tab_id)?;
             Some(space.map_or_else(|| s.active_space.clone(), |sp| sp.id.clone()))
@@ -332,8 +457,9 @@ impl MagnetiteApp {
     }
 
     /// Make the content windows match the state: the current window shows
-    /// its panes, and a window that showed one of them until now (a tab is
-    /// on screen in one window at most) shows what it has left.
+    /// its panes and their peek, and a window that showed one of them until
+    /// now (a tab is on screen in one window at most) shows what it has
+    /// left.
     pub(super) fn present(&self, engine: &Engine) {
         self.dev_drop_stale_phones(engine);
         let before = self.on_screen();
@@ -421,7 +547,8 @@ impl MagnetiteApp {
     }
 
     /// The current window's part of `present`: create windows for its
-    /// panes, lay them out, hide its other pages.
+    /// panes, lay them out, show the peek over them, hide its other pages
+    /// (the peeks of tabs not in front among them).
     fn present_window(&self, engine: &Engine) {
         let win = engine.current_window();
         let panes = self.with_state(|s| s.visible_panes());
@@ -439,12 +566,15 @@ impl MagnetiteApp {
                 .map(|p| p.page.content)
                 .collect()
         });
+        let peek = self.with_state(|s| s.peek().map(|p| p.content));
         let others: Vec<ContentId> = self.with_state(|s| {
             s.runtime
                 .values()
                 .filter_map(|r| r.content)
                 .chain(s.phones.iter().map(|p| p.page.content))
+                .chain(s.peeks.values().map(|p| p.content))
                 .filter(|c| !contents.contains(c) && !phones.contains(c) && Some(*c) != over)
+                .filter(|c| Some(*c) != peek)
                 .filter(|c| engine.content_window(*c) == win)
                 .collect()
         });
@@ -458,6 +588,11 @@ impl MagnetiteApp {
             (_, []) => {}
             (Some((tree, focus)), _) => engine.show_split(&tree, focus),
             (None, [one, ..]) => engine.show_content(*one),
+        }
+        // Showing the panes raised a peek already there; one that was
+        // waiting with its tab comes back.
+        if let Some(c) = peek.filter(|c| engine.peek_content() != Some(*c)) {
+            engine.show_peek(c);
         }
         contents.extend(phones);
         lock(&self.visible).insert(win, contents);
@@ -509,13 +644,12 @@ impl MagnetiteApp {
         match switched {
             Some(Some(tab)) => self.activate_tab(engine, &tab),
             // A space without tabs: every page leaves the screen, the other
-            // pages of a split and a peek included. A round of `Ctrl+Tab`
-            // is over, as when a tab is chosen.
+            // pages of a split and a peek included (it waits with its tab).
+            // A round of `Ctrl+Tab` is over, as when a tab is chosen.
             Some(None) => {
                 if self.with_state(|s| s.switcher.take().is_some()) {
                     engine.close_overlay();
                 }
-                self.close_peek(engine);
                 self.present(engine);
             }
             None => {}
@@ -729,34 +863,46 @@ impl MagnetiteApp {
         Some(id)
     }
 
-    /// An extension opened a tab (`chrome.tabs.create`), or the page `from`
-    /// did, and the engine has its page already, `page`, loading `url` in
-    /// the profile of context `context`: a Today tab for that page, placed
-    /// as `open_url_below` places a page's new tab, and nothing loads a
-    /// second time. An
-    /// address the policy refuses, or a tab with no place (its private
-    /// space closed), closes the page.
+    /// An extension opened a tab (`chrome.tabs.create`, a normal window),
+    /// or a page did, and the engine has its page already, `page`, loading
+    /// `url` in the profile of context `context`: a Today tab for that page,
+    /// and nothing loads a second time. A page's tab is placed as
+    /// `open_url_below` places it, an extension's where it asked
+    /// (`extension_tab_spot`). An address the policy refuses, or a tab with
+    /// no place (its private space closed), closes the page.
     pub(super) fn keep_extension_tab(
         &self,
         engine: &Engine,
         page: ContentId,
         url: &str,
         mut background: bool,
-        from: Option<ContentId>,
+        by: OpenedBy,
         context: &str,
     ) {
-        let source = match from {
-            Some(_) => url_policy::Source::Page,
-            None => url_policy::Source::Chromium,
+        let source = match by {
+            OpenedBy::Page(_) => url_policy::Source::Page,
+            OpenedBy::Extension(_) => url_policy::Source::Chromium,
         };
         let tab = url_policy::allowed(url, source)
             .then(|| {
                 self.with_state(|s| {
                     let opener = s.profile_for_context(context);
                     let id = s.open_tab_from(opener.as_deref(), url, url)?;
-                    let below = from.and_then(|c| s.content_to_tab.get(&c).cloned());
-                    if let Some(below) = below {
-                        s.place_below_opener(&id, &below);
+                    match by {
+                        OpenedBy::Page(c) => {
+                            if let Some(below) = s.content_to_tab.get(&c).cloned() {
+                                s.place_below_opener(&id, &below);
+                            }
+                        }
+                        OpenedBy::Extension(place) => {
+                            let next_to = (place.next_to).and_then(|(c, side)| {
+                                Some((s.content_to_tab.get(&c)?.clone(), side))
+                            });
+                            let next_to = next_to.as_ref().map(|(tab, side)| (tab.as_str(), *side));
+                            if let Some(spot) = extension_tab_spot(s, &id, next_to, place.pinned) {
+                                move_tab(s, &id, &spot.destination());
+                            }
+                        }
                     }
                     let (space, _) = s.find_tab(&id)?;
                     background |= space.is_some_and(|sp| s.is_hidden_space(&sp.id));
@@ -776,6 +922,9 @@ impl MagnetiteApp {
             engine.close_content(page);
             return;
         };
+        if matches!(by, OpenedBy::Extension(place) if place.pinned) {
+            self.apply_lock(engine, &tab);
+        }
         if background {
             self.push_state(engine);
         } else {
@@ -1043,6 +1192,19 @@ impl MagnetiteApp {
         }
     }
 
+    /// An extension pinned or unpinned the tab of page `page`
+    /// (`chrome.tabs.update`): its tab is pinned or goes back to Today, as by
+    /// hand (`set_pinned`). A favorite stays one, and Chromium is told so
+    /// again (`tell_pinned`), as for a tab of the private space.
+    pub(super) fn extension_pinned_tab(&self, engine: &Engine, page: ContentId, pinned: bool) {
+        let tab = self
+            .with_state(|s| (s.content_to_tab.get(&page).cloned()).filter(|t| !s.is_favorite(t)));
+        match tab {
+            Some(tab) => self.set_pinned(engine, &tab, pinned),
+            None => self.push_state(engine),
+        }
+    }
+
     /// Pin tab `id` at the top of its space's pinned tabs, or move it back
     /// to Today; the pages of its split that stand with it go along
     /// (`split_group`). Favorites belong to no space and stay as they are.
@@ -1076,6 +1238,39 @@ impl MagnetiteApp {
         self.push_state(engine);
     }
 
+    /// After the tabs `ids` moved (`moving`): close the pages `stale` that
+    /// must load again in another profile and show what is on screen now.
+    /// When the tab in front went to another space, this space goes on with
+    /// a tab of its own.
+    pub(super) fn show_moved(&self, engine: &Engine, ids: &[Id], stale: Vec<ContentId>) {
+        let moved_away = self.with_state(|s| {
+            let here = s.active_space.clone();
+            let away = s.active_tab_id().is_some_and(|active| {
+                ids.iter().any(|id| id == active)
+                    && s.find_tab(active)
+                        .is_some_and(|(sp, _)| sp.is_some_and(|sp| sp.id != here))
+            });
+            if away {
+                s.active_tab.remove(&here);
+            }
+            away.then_some(here)
+        });
+        let reload = !stale.is_empty();
+        for c in stale {
+            engine.close_content(c);
+        }
+        if let Some(space) = moved_away {
+            self.activate_space(engine, &space);
+        } else if reload {
+            self.present(engine);
+        } else {
+            for id in ids {
+                self.apply_lock(engine, id);
+            }
+            self.push_state(engine);
+        }
+    }
+
     /// Lock the page of `tab_id` to its home site, or free it, as the tab is
     /// pinned now (the minute tick would do it late).
     pub(super) fn apply_lock(&self, engine: &Engine, tab_id: &str) {
@@ -1094,10 +1289,7 @@ impl MagnetiteApp {
     }
 
     pub(super) fn reopen_closed(&self, engine: &Engine) {
-        let restored = self.with_state(|s| {
-            let last = s.archive.len().checked_sub(1)?;
-            s.restore_archived(last)
-        });
+        let restored = self.with_state(AppState::reopen_closed_here);
         if let Some(id) = restored {
             self.activate_tab(engine, &id);
         }
@@ -1176,9 +1368,9 @@ impl MagnetiteApp {
 
 impl MagnetiteApp {
     /// Another window on the same sidebar: the same space in front, no tab
-    /// yet. It is the current window from here on.
+    /// yet, centred. It is the current window from here on.
     pub(super) fn new_window(&self, engine: &Engine) {
-        let win = engine.create_frame();
+        let win = engine.create_frame(None);
         self.with_state(|s| {
             s.open_window(win);
             s.persist_later();
@@ -1186,8 +1378,8 @@ impl MagnetiteApp {
     }
 
     /// At start: the windows of the last run besides the first one open
-    /// again, each showing what it showed, if several windows are on
-    /// (Settings); else they are forgotten.
+    /// again where they were, each showing what it showed, if several
+    /// windows are on (Settings); else they are forgotten.
     pub(super) fn reopen_windows(&self, engine: &Engine) {
         let (reopen, on) =
             self.with_state(|s| (std::mem::take(&mut s.reopen), s.settings.several_windows));
@@ -1195,7 +1387,7 @@ impl MagnetiteApp {
             return;
         }
         for saved in reopen {
-            let win = engine.create_frame();
+            let win = engine.create_frame(saved.placement);
             self.with_state(|s| s.reopen_window(win, saved));
         }
     }
@@ -1258,6 +1450,49 @@ mod tests {
         };
         move_tabs(&mut s, &["a".into(), "c".into()], &to);
         assert_eq!(ids(&s.sidebar.spaces[0].today), ["b", "a", "c", "d"]);
+    }
+
+    /// Tab `n`, opened by an extension at the top of Today, where it asked
+    /// to be: the Today and pinned tabs afterwards.
+    fn open_extension_tab(
+        next_to: Option<(&str, magnetite_engine::Side)>,
+        pinned: bool,
+    ) -> (Vec<String>, Vec<String>) {
+        let mut s = state();
+        s.sidebar.spaces[0].today.insert(0, tab("n"));
+        if let Some(spot) = extension_tab_spot(&s, "n", next_to, pinned) {
+            move_tab(&mut s, "n", &spot.destination());
+        }
+        let sp = &s.sidebar.spaces[0];
+        let today = sp.today.iter().map(|t| t.id.clone()).collect();
+        let pinned = (sp.pinned.iter().flat_map(SidebarNode::tabs))
+            .map(|t| t.id.clone())
+            .collect();
+        (today, pinned)
+    }
+
+    #[test]
+    fn an_extensions_tab_goes_before_or_after_the_page_whose_window_it_named() {
+        use magnetite_engine::Side::{After, Before};
+        assert_eq!(
+            open_extension_tab(Some(("b", After)), false).0,
+            ["a", "b", "n", "c"]
+        );
+        assert_eq!(
+            open_extension_tab(Some(("b", Before)), false).0,
+            ["a", "n", "b", "c"]
+        );
+        assert_eq!(open_extension_tab(None, false).0, ["n", "a", "b", "c"]);
+    }
+
+    #[test]
+    fn an_extensions_pinned_tab_goes_beside_a_pinned_page_else_to_the_top() {
+        use magnetite_engine::Side::After;
+        assert_eq!(open_extension_tab(Some(("p", After)), true).1, ["p", "n"]);
+        assert_eq!(open_extension_tab(Some(("b", After)), true).1, ["n", "p"]);
+        // Not pinned, beside a pinned page: it stays in Today.
+        let (today, pinned) = open_extension_tab(Some(("p", After)), false);
+        assert_eq!((today[0].as_str(), pinned), ("n", vec!["p".to_string()]));
     }
 
     #[test]

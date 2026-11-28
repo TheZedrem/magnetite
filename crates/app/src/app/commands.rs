@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use magnetite_core::search::urlencode;
 use magnetite_core::sidebar::Section;
 use magnetite_core::smart::{Service, SmartFolder, SmartSource};
 use magnetite_core::split::Side;
@@ -15,12 +16,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::state::import::{SpaceChoice, choose_spaces, preview};
-use crate::state::{AppState, ArcImport, ChosenProfile, SidebarEffect, icon_image_ok, new_id};
+use crate::state::{ArcImport, ChosenProfile, SidebarEffect, icon_image_ok, new_id};
 use crate::sync::{self, Job};
 use crate::{capture, downloads, lock, url_policy};
 
-use super::addresses::urlencode;
-use super::tabs::{Destination, move_tabs};
+use super::tabs::{Destination, move_tabs, moving};
 use super::{
     LATE_DROP, LinkVariant, MagnetiteApp, PROMPT_SETTLE, PaletteMode, WELCOME_URL, for_ui, global,
 };
@@ -362,9 +362,12 @@ pub(super) enum UiCommand {
         split: bool,
     },
     /// Put folder `id` at `index` (counted without it) of folder `folder`,
-    /// else of the top level of Pinned.
+    /// else of the top level of Pinned, in space `space` (default: the
+    /// active one).
     MoveFolder {
         id: String,
+        #[serde(default)]
+        space: Option<String>,
         index: usize,
         #[serde(default)]
         folder: Option<String>,
@@ -615,6 +618,12 @@ pub(super) enum UiCommand {
     RenameProfile {
         id: String,
         name: String,
+    },
+    /// The colour that tells profile `id` apart in the sidebar; none: plain.
+    SetProfileColor {
+        id: String,
+        #[serde(default)]
+        color: Option<Color>,
     },
     /// Reorder the profiles: put `id` at place `index` of the lasting ones,
     /// counted without it (Settings → Profiles).
@@ -904,6 +913,9 @@ pub(super) enum UiCommand {
     /// Slide the floating sidebar out or hide it (its page leaves on pointer-out).
     FloatSidebar {
         show: bool,
+        /// A finger brought it out (`Engine::touch_float_sidebar`).
+        #[serde(default)]
+        touch: bool,
     },
     /// The welcome page is done. The browsers chosen there (`import`, keys
     /// of `ImportSources`) are read again now, so what comes in is as new
@@ -1445,12 +1457,6 @@ impl MagnetiteApp {
                     } else {
                         vec![id.clone()]
                     };
-                    let contexts = |s: &AppState| -> Vec<_> {
-                        (ids.iter())
-                            .map(|id| s.context(s.profile_for_tab(id).as_deref()).map(|c| c.id))
-                            .collect()
-                    };
-                    let before = contexts(s);
                     let to = Destination {
                         space: &space,
                         section,
@@ -1458,48 +1464,29 @@ impl MagnetiteApp {
                         folder: folder.as_deref(),
                         profile: profile.as_deref(),
                     };
-                    move_tabs(s, &ids, &to);
-                    // In another profile now: its page must load again there,
-                    // not go on with the cookies of the profile it left.
-                    let after = contexts(s);
-                    let stale: Vec<_> = (ids.iter().zip(before.iter().zip(&after)))
-                        .filter(|(_, (before, after))| before != after)
-                        .filter_map(|(id, _)| s.detach_content(id))
-                        .collect();
+                    let ((), stale) = moving(s, &ids, |s| move_tabs(s, &ids, &to));
                     (ids, stale)
                 });
-                // Moved to another space while in front: this space goes on
-                // with a tab of its own.
-                let moved_away = self.with_state(|s| {
-                    let here = s.active_space.clone();
-                    let away = s.active_tab_id().is_some_and(|active| {
-                        ids.iter().any(|id| id == active)
-                            && s.find_tab(active)
-                                .is_some_and(|(sp, _)| sp.is_some_and(|sp| sp.id != here))
-                    });
-                    if away {
-                        s.active_tab.remove(&here);
-                    }
-                    away.then_some(here)
-                });
-                let reload = !stale.is_empty();
-                for c in stale {
-                    engine.close_content(c);
-                }
-                if let Some(space) = moved_away {
-                    self.activate_space(engine, &space);
-                } else if reload {
-                    self.present(engine);
-                } else {
-                    for id in &ids {
-                        self.apply_lock(engine, id);
-                    }
-                    self.push_state(engine);
-                }
+                self.show_moved(engine, &ids, stale);
             }
-            UiCommand::MoveFolder { id, index, folder } => {
-                if self.with_state(|s| s.move_folder(&id, folder.as_deref(), index)) {
-                    self.push_state(engine);
+            UiCommand::MoveFolder {
+                id,
+                space,
+                index,
+                folder,
+            } => {
+                // What the folder holds goes along, into the profile of
+                // another space too.
+                let moved = self.with_state(|s| {
+                    let ids = s.tabs_in_folder(&id);
+                    let space = space.unwrap_or_else(|| s.active_space.clone());
+                    let (moved, stale) = moving(s, &ids, |s| {
+                        s.move_folder(&id, &space, folder.as_deref(), index)
+                    });
+                    moved.then_some((ids, stale))
+                });
+                if let Some((ids, stale)) = moved {
+                    self.show_moved(engine, &ids, stale);
                 }
             }
             UiCommand::AddSplit { id, side } => {
@@ -1802,6 +1789,18 @@ impl MagnetiteApp {
                         && !name.trim().is_empty()
                     {
                         p.name = name.trim().into();
+                    }
+                });
+                self.push_state(engine);
+            }
+            UiCommand::SetProfileColor { id, color } => {
+                self.with_state(|s| {
+                    // Only the default profile may be plain: another one
+                    // would get the next free colour at once.
+                    if let Some(p) = s.sidebar.profiles.iter_mut().find(|p| p.id == id)
+                        && (color.is_some() || p.is_default)
+                    {
+                        p.color = color.map(Color::sanitised);
                     }
                 });
                 self.push_state(engine);
@@ -2254,6 +2253,7 @@ impl MagnetiteApp {
                 // reads the level when it starts, before Magnetite could set it.
                 engine.set_default_zoom(settings.page_zoom);
                 engine.set_languages(&settings.languages);
+                self.apply_web_search();
                 if settings.device_order != devices_before {
                     engine.set_device_order(&settings.device_order);
                 }
@@ -2349,9 +2349,13 @@ impl MagnetiteApp {
                 engine.open_bar_popup(dev_bar, &url, (x, y), (width, height));
             }
             UiCommand::FocusSidebar => engine.focus_sidebar(),
-            UiCommand::FloatSidebar { show } => {
+            UiCommand::FloatSidebar { show, touch } => {
                 let had_focus = engine.float_sidebar_shown() && !show;
-                engine.show_float_sidebar(show);
+                if show && touch {
+                    engine.touch_float_sidebar();
+                } else {
+                    engine.show_float_sidebar(show);
+                }
                 // Keys go back to the page the floating sidebar took them from.
                 if had_focus {
                     self.on_active_content(engine, Engine::focus_content);

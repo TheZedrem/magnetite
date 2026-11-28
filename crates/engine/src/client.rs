@@ -124,6 +124,16 @@ wrap_client! {
                 Engine::global().on_protected_report(browser.as_deref(), frame, &reported);
                 return 1;
             }
+            // Magnetite's CEF: an extension pinned or unpinned the page's tab.
+            if self.kind == Kind::Content
+                && source_process == ProcessId::BROWSER
+                && let Some(msg) = message.as_ref()
+                && CefString::from(&msg.name()).to_string() == crate::pinning::PINNED_MESSAGE
+            {
+                let pinned = msg.argument_list().is_some_and(|a| a.bool(0) != 0);
+                Engine::global().on_extension_pinned(browser.as_deref(), pinned);
+                return 1;
+            }
             let router = Engine::global().lock().router.clone();
             match router {
                 Some(r) => r.on_process_message_received(browser.cloned(), frame.cloned(), source_process, message.cloned()).into(),
@@ -299,7 +309,7 @@ wrap_life_span_handler! {
             _window_info: Option<&mut WindowInfo>,
             _client: Option<&mut Option<Client>>,
             _settings: Option<&mut BrowserSettings>,
-            _extra_info: Option<&mut Option<DictionaryValue>>,
+            extra_info: Option<&mut Option<DictionaryValue>>,
             _no_javascript_access: Option<&mut ::std::os::raw::c_int>,
         ) -> ::std::os::raw::c_int {
             crate::trace(&format!("popup asked: disposition {}", target_disposition.get_raw()));
@@ -309,8 +319,9 @@ wrap_life_span_handler! {
             if popup_id == crate::content::EXTENSION_TAB_POPUP {
                 let url = target_url.map(CefString::to_string).unwrap_or_default();
                 let background = target_disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB;
+                let wishes = crate::content::extension_tab_wishes(extra_info);
                 let taken = self.kind == Kind::Content
-                    && Engine::global().expect_extension_tab(browser.as_deref(), url, background);
+                    && Engine::global().expect_extension_tab(browser.as_deref(), url, background, wishes);
                 return i32::from(!taken);
             }
             // What was expected of an earlier popup that never came.
@@ -401,6 +412,11 @@ wrap_focus_handler! {
                 engine.update_focus_ring(Some(id));
                 #[cfg(target_os = "linux")]
                 engine.keep_web_panel_above(id);
+                // Not from inside the focus change: a window hides.
+                Engine::post(Box::new(move || {
+                    let engine = Engine::global();
+                    engine.in_window(home, || engine.page_took_keyboard());
+                }));
                 engine.emit(EngineEvent::ContentFocused { id });
             }
         }
@@ -958,37 +974,76 @@ fn add_open_link_in_peek(m: &MenuModel, browser: Option<&Browser>) {
     );
 }
 
+/// The selected text `params` were made for.
+fn selection_of(params: Option<&ContextMenuParams>) -> String {
+    params
+        .map(|p| CefString::from(&p.selection_text()).to_string())
+        .unwrap_or_default()
+}
+
+/// Name the search engine of Settings → Search in Chromium's "Search Google
+/// for “…”" of the menu `m`; `on_context_menu_command` then searches with
+/// it (`web_search.rs`).
+fn name_search_engine(m: &MenuModel, params: Option<&ContextMenuParams>) {
+    let Some(search) = keys::command_id_for("IDC_CONTENT_CONTEXT_SEARCHWEBFOR") else {
+        return;
+    };
+    if m.index_of(search) < 0 {
+        return;
+    }
+    if let Some(label) = crate::web_search::menu_label(&selection_of(params)) {
+        m.set_label(search, Some(&CefString::from(label.as_str())));
+    }
+}
+
 wrap_context_menu_handler! {
     struct MagnetiteContextMenuHandler {
         kind: Kind,
     }
     impl ContextMenuHandler {
-        /// Our UI pages draw their own menus; CEF's menu there keeps only its
-        /// text editing items (`keep_text_editing`). Pages lose "Open Link in
-        /// Incognito Window", which opens nothing here (`on_open_urlfrom_tab`),
-        /// and gain "Open Link in Peek".
+        /// Our UI pages draw their own menus, also the ones shown as a tab
+        /// (Settings, Downloads): CEF's menu there keeps only its text editing
+        /// items (`keep_text_editing`). Pages lose "Open Link in Incognito
+        /// Window", which opens nothing here (`on_open_urlfrom_tab`), and gain
+        /// "Open Link in Peek". Their search item, and that of a page's popup
+        /// window, names the search engine of Settings.
         fn on_before_context_menu(
             &self,
             browser: Option<&mut Browser>,
             _frame: Option<&mut Frame>,
-            _params: Option<&mut ContextMenuParams>,
+            params: Option<&mut ContextMenuParams>,
             model: Option<&mut MenuModel>,
         ) {
             let Some(m) = model else { return };
+            let page_url = params.as_deref().map(|p| CefString::from(&p.page_url()).to_string()).unwrap_or_default();
             if matches!(self.kind, Kind::Sidebar | Kind::TopBar | Kind::Overlay) {
-                keep_text_editing(m);
+                // These pages are Alloy style: CEF lists the standard items
+                // with its own ids, not Chromium's `IDC_*`, Undo to Select All
+                // as one block.
+                use sys::cef_menu_id_t::{MENU_ID_SELECT_ALL, MENU_ID_UNDO};
+                let editing = MENU_ID_UNDO as i32..=MENU_ID_SELECT_ALL as i32;
+                keep_text_editing(m, |id| editing.contains(&id));
+            } else if self.kind == Kind::Content && crate::router::is_ui_url(&page_url) {
+                // A tab is Chrome style: the items carry Chromium's ids.
+                let editing: Vec<i32> = CHROME_TEXT_EDITING.iter().filter_map(|name| keys::command_id_for(name)).collect();
+                keep_text_editing(m, |id| editing.contains(&id));
             } else if self.kind == Kind::Content {
                 if let Some(incognito) = keys::command_id_for("IDC_CONTENT_CONTEXT_OPENLINKOFFTHERECORD") {
                     m.remove(incognito);
                 }
                 add_open_link_in_peek(m, browser.as_deref());
             }
+            if matches!(self.kind, Kind::Content | Kind::Stray) {
+                name_search_engine(m, params.as_deref());
+            }
         }
         /// "Inspect" in a page's menu opens `DevTools` through us, at the
         /// clicked element, so they dock and get our menu items. "Open Link
         /// in New Window" opens a mini window through us: Chromium would ask
         /// for it just as for a Shift+click (`on_open_urlfrom_tab`). "Open
-        /// Link in Peek" asks for what a Shift+click asks for.
+        /// Link in Peek" asks for what a Shift+click asks for. "Search … for"
+        /// asks for a new tab that searches with the engine of Settings,
+        /// where Chromium would search Google.
         fn on_context_menu_command(
             &self,
             browser: Option<&mut Browser>,
@@ -1000,6 +1055,13 @@ wrap_context_menu_handler! {
             if self.kind == Kind::Content && command_id == OPEN_LINK_IN_PEEK {
                 let Some(url) = params.map(|p| CefString::from(&p.link_url()).to_string()) else { return 0 };
                 Engine::global().request_open(browser.as_deref(), url, UrlSource::Page, false, true, false);
+                return 1;
+            }
+            if matches!(self.kind, Kind::Content | Kind::Stray)
+                && Some(command_id) == keys::command_id_for("IDC_CONTENT_CONTEXT_SEARCHWEBFOR")
+            {
+                let Some(url) = crate::web_search::menu_address(&selection_of(params.as_deref())) else { return 0 };
+                Engine::global().request_open(browser.as_deref(), url, url_source(self.kind), false, false, false);
                 return 1;
             }
             // A page's popup window (`Kind::Stray`) has the item too.
@@ -1022,17 +1084,25 @@ wrap_context_menu_handler! {
     }
 }
 
-/// Trims the menu of a sidebar, top bar or overlay page to its text editing
-/// items: a text field there gets Cut, Copy and Paste, a selection Copy.
-/// Anywhere else nothing is left, and CEF shows no menu at all.
-fn keep_text_editing(m: &MenuModel) {
-    use sys::cef_menu_id_t::{MENU_ID_SELECT_ALL, MENU_ID_UNDO};
-    // CEF lists its standard items with its own ids, not Chromium's `IDC_*`:
-    // Undo to Select All are one block.
-    let editing = MENU_ID_UNDO as i32..=MENU_ID_SELECT_ALL as i32;
+/// Chromium's names for the text editing items of a Chrome style page's menu.
+const CHROME_TEXT_EDITING: [&str; 8] = [
+    "IDC_CONTENT_CONTEXT_UNDO",
+    "IDC_CONTENT_CONTEXT_REDO",
+    "IDC_CONTENT_CONTEXT_CUT",
+    "IDC_CONTENT_CONTEXT_COPY",
+    "IDC_CONTENT_CONTEXT_PASTE",
+    "IDC_CONTENT_CONTEXT_PASTE_AND_MATCH_STYLE",
+    "IDC_CONTENT_CONTEXT_DELETE",
+    "IDC_CONTENT_CONTEXT_SELECTALL",
+];
+
+/// Trims the menu of one of our UI pages to the items for which `editing`
+/// holds: a text field there gets Cut, Copy and Paste, a selection Copy.
+/// Anywhere else nothing is left, and no menu shows at all.
+fn keep_text_editing(m: &MenuModel, editing: impl Fn(i32) -> bool) {
     let separator = |i| m.type_at(i) == MenuItemType::SEPARATOR;
     for i in (0..m.count()).rev() {
-        if !separator(i) && !editing.contains(&m.command_id_at(i)) {
+        if !separator(i) && !editing(m.command_id_at(i)) {
             m.remove_at(i);
         }
     }

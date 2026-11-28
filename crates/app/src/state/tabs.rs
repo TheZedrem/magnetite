@@ -4,12 +4,15 @@
 use std::collections::HashSet;
 
 use magnetite_core::split::SplitNode;
+use magnetite_core::unread::split_unread;
 use magnetite_core::{Color, Id, SidebarNode, Space, TabItem, UnixSeconds};
-use magnetite_engine::{ContentId, MemoryPressure};
+use magnetite_engine::{ContentId, MediaState, MemoryPressure};
 
 use super::history::page_of;
 use super::settings::{MAX_ARCHIVE_DAYS, NEVER_ARCHIVE};
-use super::{AppState, ArchivedTab, ChosenProfile, NewTabPlace, Peek, TabRuntime, new_id, now};
+use super::{
+    AppState, ArchivedTab, ChosenProfile, NewTabPlace, Peek, PeekOver, TabRuntime, new_id, now,
+};
 
 /// The page of `split` whose row shows the split in space `sp`: the first
 /// of its pages, in reading order, with a row there, as the sidebar draws
@@ -54,6 +57,10 @@ pub struct TabSwitch {
     #[serde(skip)]
     pub round: u64,
 }
+
+/// How many of the tabs it archived a device remembers for "Reopen closed
+/// tab" (`AppState::closed_here`).
+pub(super) const CLOSED_HERE_KEPT: usize = 100;
 
 impl AppState {
     /// The tab to show on switching to space `id`: the one last used there if
@@ -102,20 +109,66 @@ impl AppState {
         None
     }
 
-    /// The page outside the sidebar in window `id`: the peek, a mini
-    /// window's page, or the phone of a responsive split.
+    /// The page outside the sidebar in window `id`: a peek (on screen or
+    /// not), a mini window's page, or the phone of a responsive split.
     pub fn page_outside(&self, id: ContentId) -> Option<&Peek> {
-        (self.peek.iter())
+        (self.peeks.values())
             .chain(self.minis.iter())
             .chain(self.phones.iter().map(|p| &p.page))
             .find(|p| p.content == id)
     }
 
     pub fn page_outside_mut(&mut self, id: ContentId) -> Option<&mut Peek> {
-        (self.peek.iter_mut())
+        (self.peeks.values_mut())
             .chain(self.minis.iter_mut())
             .chain(self.phones.iter_mut().map(|p| &mut p.page))
             .find(|p| p.content == id)
+    }
+
+    /// What a peek opened now in the current window lies over.
+    pub fn peek_over(&self) -> PeekOver {
+        PeekOver::front(self.active_tab.get(&self.active_space), self.window)
+    }
+
+    /// The peek on screen in the current window: the one over the tab in
+    /// front, or over the window while no tab is.
+    pub fn peek(&self) -> Option<&Peek> {
+        self.peeks.get(&self.peek_over())
+    }
+
+    /// Take the peek on screen in the current window out of the state.
+    pub fn take_peek(&mut self) -> Option<Peek> {
+        let over = self.peek_over();
+        self.peeks.remove(&over)
+    }
+
+    /// The peeks on screen, at most one per window.
+    pub fn peeks_on_screen(&self) -> impl Iterator<Item = &Peek> {
+        let others = (self.views.iter()).map(|(win, view)| view.peek_over(*win));
+        (std::iter::once(self.peek_over()).chain(others)).filter_map(|over| self.peeks.get(&over))
+    }
+
+    /// Take out the peeks that lost their place: a tab whose page is gone
+    /// (closed, archived or unloaded: its peek goes with it), or a window
+    /// that is gone or has a tab in front now. Returns their page windows.
+    pub fn drop_stale_peeks(&mut self) -> Vec<ContentId> {
+        let has_place = |over: &PeekOver| match over {
+            PeekOver::Tab(tab) => {
+                self.find_tab(tab).is_some()
+                    && (self.runtime.get(tab)).is_some_and(|rt| rt.content.is_some())
+            }
+            PeekOver::Window(win) if *win == self.window => self.active_tab_id().is_none(),
+            PeekOver::Window(win) => (self.views.get(win))
+                .is_some_and(|view| !view.active_tab.contains_key(&view.active_space)),
+        };
+        let stale: Vec<PeekOver> = (self.peeks.keys())
+            .filter(|over| !has_place(over))
+            .cloned()
+            .collect();
+        (stale.iter())
+            .filter_map(|over| self.peeks.remove(over))
+            .map(|p| p.content)
+            .collect()
     }
 
     /// The phone in window `id` is gone: its tab has none beside it.
@@ -162,6 +215,61 @@ impl AppState {
         Some(self.runtime.entry(tab).or_default())
     }
 
+    /// Record page `id`'s new title (`EngineEvent::TitleChanged`). An
+    /// unread count in it (`(3) WhatsApp`) goes to the tab's runtime, for
+    /// the bubble on its row or tile, and stays out of the tab's title and
+    /// the history: those are saved and synced, and a count there would be
+    /// stale. A renamed tab keeps its name and still gets the count. The
+    /// peek and the mini windows show their page's title as it is and keep
+    /// the count for when they are kept as a tab (`keep_page`).
+    pub fn set_page_title(&mut self, id: ContentId, title: &str) {
+        if let Some(p) = self.page_outside_mut(id) {
+            title.clone_into(&mut p.title);
+        }
+        let (count, title) = split_unread(title);
+        self.record_title(id, &title);
+        if let Some(rt) = self.page_runtime(id) {
+            rt.unread_count = count;
+        }
+        let Some(tab) = self.content_to_tab.get(&id).cloned() else {
+            return;
+        };
+        if let Some(t) = self.find_tab_mut(&tab)
+            && !t.custom_title
+            && !title.is_empty()
+        {
+            t.title = title.into_owned();
+        }
+    }
+
+    /// Record what page `id` plays now (`EngineEvent::MediaChanged`), and
+    /// tell whether a sidebar shows the change. A sidebar shows a page's
+    /// media in two places: the speaker on its tab's row while it plays
+    /// sound (`Rows.tsx`), and the media bar, which lists the tabs that are
+    /// not on screen in its window (`App.tsx`). A muted video that starts
+    /// and stops in the tab on screen, as a feed's videos do while it
+    /// scrolls, shows in neither: the next state the sidebar gets carries
+    /// it. Neither does the media of a page outside the sidebar (the peek,
+    /// a mini window, a phone).
+    pub fn set_media(&mut self, id: ContentId, media: Option<MediaState>) -> bool {
+        let sound = |m: &Option<MediaState>| m.as_ref().is_some_and(|m| m.playing && !m.silent);
+        let outside = self.page_outside(id).is_some();
+        let Some(rt) = self.page_runtime(id) else {
+            return false;
+        };
+        let before = std::mem::replace(&mut rt.media, media);
+        if outside || before == rt.media {
+            return false;
+        }
+        if sound(&before) != sound(&rt.media) {
+            return true;
+        }
+        // With another window, its media bar lists the tab.
+        let on_screen =
+            (self.content_to_tab.get(&id)).is_some_and(|tab| self.visible_panes().contains(tab));
+        !on_screen || !self.views.is_empty()
+    }
+
     /// The tabs a page that shares a tab could share instead, as with
     /// Chromium's "Share this tab instead": the loaded tabs of that page's
     /// profile (the share dialog offers no others), except the shared one
@@ -188,7 +296,7 @@ impl AppState {
     /// Turn the peek into a Today tab of the active space, reusing its
     /// window and what is known about its page. Returns the tab's id.
     pub fn keep_peek(&mut self) -> Option<Id> {
-        let p = self.peek.take()?;
+        let p = self.take_peek()?;
         let space = self.keep_space(&p.profile, &self.active_space);
         Some(self.keep_page(p, &space))
     }
@@ -235,6 +343,16 @@ impl AppState {
             t.profile_id = Some(p.to_string());
         }
         Some(id)
+    }
+
+    /// The tab whose row shows tab `tab` in space `sp`: the tab itself, or
+    /// for a page of a split, the split's row there (`split_row`).
+    pub fn row_of(&self, sp: &Space, tab: &str) -> Option<Id> {
+        let tab = tab.to_string();
+        match self.splits.iter().find(|t| t.contains(&tab)) {
+            Some(split) => split_row(sp, split),
+            None => Some(tab),
+        }
     }
 
     /// Tab `id`, just opened at the top of Today by the page of tab
@@ -291,8 +409,10 @@ impl AppState {
     /// Page `p` becomes a Today tab at the top of space `space`: its window
     /// and what is known about it carry over, and it stays in its profile
     /// (its page already runs there), also when that is not the space's.
+    /// The tab's title comes without the page's unread count, which its
+    /// runtime already holds (`set_page_title`).
     fn keep_page(&mut self, p: Peek, space: &str) -> Id {
-        let id = self.new_today_tab(space, &p.url, &p.title);
+        let id = self.new_today_tab(space, &p.url, &split_unread(&p.title).1);
         let space_profile = self.space(space).map(|sp| sp.profile_id.clone());
         if space_profile.as_deref() != Some(p.profile.as_str())
             && let Some(t) = self.find_tab_mut(&id)
@@ -615,13 +735,32 @@ impl AppState {
             tab.home_url = None;
             tab.keep_active = false;
             tab.end_panel();
+            let archived_at = now();
             self.archive.push(ArchivedTab {
                 tab,
                 space_id: space.unwrap_or_else(|| self.active_space.clone()),
-                archived_at: now(),
+                archived_at,
+                other: magnetite_core::Other::new(),
             });
+            self.closed_here.push((id.to_string(), archived_at));
+            let over = self.closed_here.len().saturating_sub(CLOSED_HERE_KEPT);
+            self.closed_here.drain(..over);
         }
         self.forget_tab(id)
+    }
+
+    /// "Reopen closed tab": restore the record this device archived last
+    /// that is still in the archive (`closed_here`). A tab closed on another
+    /// device comes back from the archive view or the command bar only,
+    /// also when this device closed it once before. Returns its id.
+    pub fn reopen_closed_here(&mut self) -> Option<Id> {
+        while let Some((id, at)) = self.closed_here.pop() {
+            let record = |a: &ArchivedTab| a.tab.id == id && a.archived_at == at;
+            if let Some(pos) = self.archive.iter().rposition(record) {
+                return self.restore_archived(pos);
+            }
+        }
+        None
     }
 
     /// Archive pinned tab `id` (`remove_pinned`) at the page it was pinned
@@ -744,6 +883,7 @@ impl AppState {
             pinned: vec![],
             today: vec![],
             bookmarks: vec![],
+            other: magnetite_core::Other::new(),
         };
         let spaces = &self.sidebar.spaces;
         let at = spaces.iter().position(|sp| self.is_private_space(&sp.id));
@@ -773,7 +913,11 @@ impl AppState {
             .collect();
         let contents = tabs.iter().filter_map(|t| self.archive_tab(t)).collect();
         self.sidebar.spaces.retain(|sp| sp.id != id);
-        self.unsynced_spaces.remove(id);
+        // A space kept on this device stays so for its tabs in the archive:
+        // they must not sync now that it is gone (`archived_here_only`).
+        if !self.archive.iter().any(|a| a.space_id == id) {
+            self.unsynced_spaces.remove(id);
+        }
         self.active_tab.remove(id);
         if self.active_space == id {
             self.active_space = self.sidebar.spaces[0].id.clone();
@@ -831,6 +975,7 @@ mod tests {
                 },
                 TabItem::new("l", "file:///home/me/notes.html", "l"),
             ],
+            other: magnetite_core::Other::new(),
         }];
         assert_eq!(s.tabs_to_load_at_start(), Vec::<Id>::new());
         s.settings.load_pinned_at_start = true;
@@ -863,6 +1008,7 @@ mod tests {
                 icon: None,
                 children,
                 smart: None,
+                other: magnetite_core::Other::new(),
             })
         };
         // Rows: p, open o [x, closed n [y]], closed f [z, open g [w]], then a, b, c.
@@ -1006,6 +1152,80 @@ mod tests {
     }
 
     #[test]
+    fn an_unread_count_goes_from_the_title_to_the_runtime() {
+        let mut s = state();
+        s.content_to_tab.insert(1, "a".into());
+        s.content_to_tab.insert(2, "p".into());
+        s.find_tab_mut("p").unwrap().custom_title = true;
+        s.set_page_title(1, "(3) Chat");
+        s.set_page_title(2, "Inbox (12) - Mail");
+        assert_eq!(s.find_tab("a").unwrap().1.title, "Chat");
+        assert_eq!(s.runtime["a"].unread_count, Some(3));
+        // A renamed tab keeps its name.
+        assert_eq!(s.find_tab("p").unwrap().1.title, "p");
+        assert_eq!(s.runtime["p"].unread_count, Some(12));
+        // Read: the bubble goes.
+        s.set_page_title(1, "Chat");
+        assert_eq!(s.runtime["a"].unread_count, None);
+        // A page that goes takes its count along.
+        s.runtime.get_mut("p").unwrap().unload();
+        assert_eq!(s.runtime["p"].unread_count, None);
+    }
+
+    #[test]
+    fn a_peek_kept_as_a_tab_brings_its_count_but_not_in_the_title() {
+        let mut s = state();
+        let over = s.peek_over();
+        let profile = s.active_space().profile_id.clone();
+        s.peeks.insert(
+            over,
+            crate::state::Peek {
+                content: 5,
+                url: "https://example.org/chat".into(),
+                title: String::new(),
+                runtime: TabRuntime::default(),
+                profile,
+            },
+        );
+        s.set_page_title(5, "(4) Chat");
+        assert_eq!(s.peek().unwrap().title, "(4) Chat");
+        let id = s.keep_peek().unwrap();
+        assert_eq!(s.find_tab(&id).unwrap().1.title, "Chat");
+        assert_eq!(s.runtime[&id].unread_count, Some(4));
+    }
+
+    #[test]
+    fn media_changes_reach_the_sidebar_only_where_it_shows_them() {
+        let mut s = state();
+        s.content_to_tab.insert(1, "a".into());
+        s.content_to_tab.insert(2, "b".into());
+        let video = |playing: bool, silent: bool| {
+            Some(MediaState {
+                playing,
+                video: true,
+                silent,
+                ..MediaState::default()
+            })
+        };
+        // `b` is on screen: its muted video starting and stopping shows
+        // nowhere, but is kept.
+        assert!(!s.set_media(2, video(true, true)));
+        assert!(!s.set_media(2, None));
+        assert!(!s.set_media(2, video(false, true)));
+        assert_eq!(s.runtime["b"].media, video(false, true));
+        // Sound starting or stopping shows on its row.
+        assert!(s.set_media(2, video(true, false)));
+        assert!(s.set_media(2, video(true, true)));
+        // `a` is not on screen: the media bar lists it.
+        assert!(s.set_media(1, video(true, true)));
+        assert!(!s.set_media(1, video(true, true)));
+        // Another window's media bar lists `b`.
+        s.open_window(2);
+        s.enter(1);
+        assert!(s.set_media(2, video(false, true)));
+    }
+
+    #[test]
     fn switching_space_shows_its_last_tab_only_if_it_is_still_there() {
         let mut s = state();
         let first = s.active_space.clone();
@@ -1055,17 +1275,21 @@ mod tests {
     #[test]
     fn a_kept_peek_knows_what_its_page_was_doing() {
         let mut s = state();
-        s.peek = Some(crate::state::Peek {
-            content: 7,
-            url: "https://example.org/video".into(),
-            title: "Video".into(),
-            runtime: TabRuntime {
-                content: Some(7),
-                loaded: true,
-                ..TabRuntime::default()
+        let over = s.peek_over();
+        s.peeks.insert(
+            over,
+            crate::state::Peek {
+                content: 7,
+                url: "https://example.org/video".into(),
+                title: "Video".into(),
+                runtime: TabRuntime {
+                    content: Some(7),
+                    loaded: true,
+                    ..TabRuntime::default()
+                },
+                profile: s.active_space().profile_id.clone(),
             },
-            profile: s.active_space().profile_id.clone(),
-        });
+        );
         // Events of the peek's page go to the peek, not to a tab.
         let rt = s.page_runtime(7).expect("the peek");
         rt.can_go_back = true;
@@ -1074,13 +1298,59 @@ mod tests {
         assert!(s.page_runtime(8).is_none(), "no such page");
 
         let id = s.keep_peek().expect("a tab");
-        assert!(s.peek.is_none());
+        assert!(s.peeks.is_empty());
         let kept = &s.runtime[&id];
         assert_eq!(kept.content, Some(7));
         assert!(kept.loaded && kept.can_go_back && kept.camera);
         // From now on the page's events go to the tab.
         s.page_runtime(7).expect("the tab").can_go_back = false;
         assert!(!s.runtime[&id].can_go_back);
+    }
+
+    #[test]
+    fn a_peek_stays_with_its_tab_until_the_tabs_page_goes() {
+        let mut s = state();
+        let space = s.active_space.clone();
+        let page = |content| Peek {
+            content,
+            url: format!("https://example.org/peek-{content}"),
+            title: String::new(),
+            runtime: TabRuntime::default(),
+            profile: String::new(),
+        };
+        for (tab, content) in [("a", 1), ("b", 2), ("c", 3)] {
+            s.runtime.entry(tab.into()).or_default().content = Some(content);
+        }
+        let front = |s: &AppState| s.peek().map(|p| p.content);
+        // A peek over "b", then one over "a": each shows while its tab is
+        // in front.
+        s.peeks.insert(s.peek_over(), page(12));
+        s.active_tab.insert(space.clone(), "a".into());
+        assert_eq!(front(&s), None, "a has no peek yet");
+        s.peeks.insert(s.peek_over(), page(11));
+        assert_eq!(front(&s), Some(11));
+        s.active_tab.insert(space.clone(), "b".into());
+        assert_eq!(front(&s), Some(12), "back on b, its peek is there");
+        assert!(
+            s.page_outside(11).is_some(),
+            "a hidden peek still hears its page"
+        );
+        assert_eq!(s.drop_stale_peeks(), [] as [ContentId; 0]);
+
+        // Its tab unloaded or archived: the peek goes too.
+        s.runtime.get_mut("a").unwrap().content = None;
+        assert_eq!(s.drop_stale_peeks(), [11]);
+        s.archive_tab("b");
+        assert_eq!(s.drop_stale_peeks(), [12]);
+        assert!(s.peeks.is_empty());
+
+        // Over a space with no tab in front, a peek lasts until one is.
+        s.active_tab.remove(&space);
+        assert_eq!(s.peek_over(), PeekOver::Window(1));
+        s.peeks.insert(s.peek_over(), page(9));
+        assert_eq!(s.drop_stale_peeks(), [] as [ContentId; 0]);
+        s.active_tab.insert(space, "c".into());
+        assert_eq!(s.drop_stale_peeks(), [9]);
     }
 
     #[test]
@@ -1273,6 +1543,29 @@ mod tests {
     }
 
     #[test]
+    fn reopen_closed_takes_the_tab_closed_here_not_one_closed_elsewhere() {
+        let mut s = state();
+        s.archive_tab("a");
+        s.archive_tab("b");
+        // `b` came back from the archive view; then records of another
+        // device synced in and sort last: one of its own, and `b` closed
+        // there.
+        let pos = s.archive.iter().position(|e| e.tab.id == "b").unwrap();
+        s.restore_archived(pos);
+        for id in ["elsewhere", "b"] {
+            s.archive.push(ArchivedTab {
+                tab: tab(id),
+                space_id: s.active_space.clone(),
+                archived_at: now() + 60,
+                other: magnetite_core::Other::new(),
+            });
+        }
+        assert_eq!(s.reopen_closed_here().as_deref(), Some("a"));
+        assert_eq!(s.reopen_closed_here(), None, "nothing else closed here");
+        assert_eq!(s.archive.len(), 2);
+    }
+
+    #[test]
     fn a_restored_tab_is_never_in_the_sidebar_twice() {
         let mut s = state();
         s.archive_tab("a");
@@ -1281,7 +1574,7 @@ mod tests {
         assert_eq!(s.restore_archived(0).as_deref(), Some("a"));
         let today = &s.sidebar.spaces[0].today;
         assert_eq!(today.iter().filter(|t| t.id == "a").count(), 1);
-        assert!(s.archive.is_empty());
+        assert_eq!(s.archive, []);
         assert_eq!(s.restore_archived(0), None, "nothing left to restore");
     }
 
@@ -1295,6 +1588,7 @@ mod tests {
                 tab: tab(id),
                 space_id: s.active_space.clone(),
                 archived_at: 100 * day - age_days * day,
+                other: magnetite_core::Other::new(),
             });
         }
         assert!(s.prune_archive(100 * day));
@@ -1461,6 +1755,8 @@ mod tests {
             name: "Work".into(),
             is_default: false,
             ephemeral: false,
+            color: None,
+            other: magnetite_core::Other::new(),
         });
         s.find_tab_mut("c").unwrap().profile_id = Some("work".into());
         let page = |shared, sharing| TabRuntime {

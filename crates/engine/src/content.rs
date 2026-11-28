@@ -12,7 +12,7 @@ use crate::client::{Kind, MagnetiteClient};
 use crate::engine::Engine;
 #[cfg(target_os = "macos")]
 use crate::events::DividerAction;
-use crate::events::{ContentId, EngineEvent, Shortcut};
+use crate::events::{ContentId, EngineEvent, ExtensionTabPlace, OpenedBy, Shortcut};
 
 pub(crate) struct ContentState {
     /// The window the page lives in: its frame is the page window's parent.
@@ -80,9 +80,30 @@ pub(crate) struct QueuedContent {
 }
 
 /// The `popup_id` Magnetite's CEF (`extension-tab.patch`) asks with in
-/// `on_before_popup` for a tab an extension opens with `chrome.tabs.create`.
+/// `on_before_popup` for a tab an extension opens with `chrome.tabs.create`,
+/// and for each tab of a normal window it opens with
+/// `chrome.windows.create`.
 /// No popup of a page has it.
 pub(crate) const EXTENSION_TAB_POPUP: i32 = -1;
+
+/// What Magnetite's CEF adds to the question's `extra_info` for an
+/// extension's tab: the index asked for in the window it names (-1: none)
+/// and whether the tab is to be pinned. A CEF from before has neither.
+pub(crate) fn extension_tab_wishes(
+    extra_info: Option<&mut Option<DictionaryValue>>,
+) -> (i32, bool) {
+    let Some(Some(info)) = extra_info.map(|i| &*i) else {
+        return (-1, false);
+    };
+    let index = CefString::from("magnetite_tab_index");
+    let index = if info.has_key(Some(&index)) == 0 {
+        -1
+    } else {
+        info.int(Some(&index))
+    };
+    let pinned = info.bool(Some(&CefString::from("magnetite_tab_pinned"))) != 0;
+    (index, pinned)
+}
 
 /// A tab an extension or a page asked for, between CEF's question
 /// (`on_before_popup`) and the view of its page
@@ -91,8 +112,7 @@ pub(crate) const EXTENSION_TAB_POPUP: i32 = -1;
 pub(crate) struct PendingTab {
     pub url: String,
     pub background: bool,
-    /// The page that asked; none: an extension did.
-    pub page: Option<ContentId>,
+    pub by: OpenedBy,
 }
 
 /// Space between split pages (and around docked `DevTools`).
@@ -317,23 +337,27 @@ impl Engine {
 
     /// CEF asks whether the tab an extension opens for `url`, from the page
     /// in `opener`, may come to us as a view. True for a page of ours (or
-    /// a system page's shadow) and an address to show; the view follows at once (`adopt_extension_tab`).
+    /// a system page's shadow) and an address to show; the view follows at
+    /// once (`adopt_extension_tab`). `index` (-1: none) and `pinned` are
+    /// what the extension asked for in `opener`'s window
+    /// (`extension_tab_wishes`).
     pub(crate) fn expect_extension_tab(
         &self,
         opener: Option<&Browser>,
         url: String,
         background: bool,
+        (index, pinned): (i32, bool),
     ) -> bool {
-        let ours = self
-            .content_id_for(opener)
-            .or_else(|| self.shadow_owner(opener));
-        if crate::stray::opens_nothing(opener, &url) || ours.is_none() {
+        let Some(ours) = self
+            .tab_owner(opener)
+            .filter(|_| !crate::stray::opens_nothing(opener, &url))
+        else {
             return false;
-        }
+        };
         self.lock().pending_tab = Some(PendingTab {
             url,
             background,
-            page: None,
+            by: OpenedBy::Extension(ExtensionTabPlace::new(ours, index, pinned)),
         });
         true
     }
@@ -359,7 +383,7 @@ impl Engine {
         self.lock().pending_tab = Some(PendingTab {
             url: url.to_string(),
             background: false,
-            page: Some(id),
+            by: OpenedBy::Page(id),
         });
         true
     }
@@ -397,6 +421,10 @@ impl Engine {
             return false;
         };
         crate::trace(&format!("adopted tab: content #{id}"));
+        // Magnetite's CEF pins the tab in Chromium as the extension asked.
+        if matches!(tab.by, OpenedBy::Extension(place) if place.pinned) {
+            self.lock().pinned.insert(id);
+        }
         let serial = self.next_serial();
         self.lock().contents.insert(
             id,
@@ -423,7 +451,7 @@ impl Engine {
             id,
             url: tab.url,
             background: tab.background,
-            from: tab.page,
+            by: tab.by,
             context: profile,
         });
         true
@@ -566,7 +594,10 @@ impl Engine {
         // On Linux before the keyboard goes to the page: under Wayland the
         // panel takes it when it is shown again.
         #[cfg(target_os = "linux")]
-        self.raise_web_panel(reshown);
+        {
+            self.raise_web_panel(reshown);
+            self.raise_hidden_sidebar(reshown);
+        }
         view.request_focus();
         #[cfg(not(target_os = "linux"))]
         self.raise_web_panel(reshown);
@@ -607,7 +638,10 @@ impl Engine {
         #[cfg(target_os = "macos")]
         crate::mac::hide_status_pill();
         #[cfg(target_os = "linux")]
-        self.raise_web_panel(reshown);
+        {
+            self.raise_web_panel(reshown);
+            self.raise_hidden_sidebar(reshown);
+        }
         if let Some((_, view)) = focus.and_then(|f| self.content_handles(f)) {
             view.request_focus();
         }
@@ -649,9 +683,9 @@ impl Engine {
         self.lock().win.split = Some(tree.clone());
         self.layout_split(tree);
         self.update_dividers(Some(tree));
-        // The peek's buttons follow the page they sit over.
+        // The peek's dim and buttons follow the pages they are over.
         #[cfg(target_os = "linux")]
-        self.sync_peek_buttons();
+        self.sync_peek_backdrop();
         // The outline follows the resized page.
         let focus = self.lock().win.focused_pane;
         self.update_focus_ring(focus);
@@ -687,8 +721,8 @@ impl Engine {
         view.request_focus();
     }
 
-    /// Dim the pages behind the open peek (macOS, Windows) and show its
-    /// buttons (macOS, Linux).
+    /// Dim the pages behind the open peek and, on macOS and Linux, show its
+    /// buttons beside it.
     pub(crate) fn update_peek_backdrop(&self) {
         // Two statements: a guard taken inside a statement lives to its end,
         // and `frame_window` locks again.
@@ -716,7 +750,7 @@ impl Engine {
             &display_convert_screen_rect_to_pixels(Some(&window.bounds())),
         );
         #[cfg(target_os = "linux")]
-        self.sync_peek_buttons();
+        self.sync_peek_backdrop();
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         let _ = (frame, window);
     }
@@ -752,7 +786,7 @@ impl Engine {
         }
         #[cfg(target_os = "linux")]
         if ended {
-            self.sync_peek_buttons();
+            self.sync_peek_backdrop();
             // The web panel's close button, over the page again.
             self.sync_panel_close();
             self.raise_web_panel_after_map();
@@ -856,6 +890,9 @@ impl Engine {
                 250,
             );
             crate::panel_stack::keep_above(&window, self.top_page().as_ref(), false);
+            // Without the frame the panel reaches the window's edge, over
+            // the hidden sidebar's zone.
+            self.raise_hidden_sidebar(true);
         }
         hide_before();
         view.request_focus();
@@ -892,12 +929,12 @@ impl Engine {
     /// split, the pane with the keyboard, which is the one a window manager
     /// raises (the first pane, under the panel, until one has it).
     #[cfg(target_os = "linux")]
-    fn top_page(&self) -> Option<Window> {
+    pub(crate) fn top_page(&self) -> Option<Window> {
         self.page_window(self.top_page_id()?)
     }
 
     #[cfg(target_os = "linux")]
-    fn top_page_id(&self) -> Option<ContentId> {
+    pub(crate) fn top_page_id(&self) -> Option<ContentId> {
         let inner = self.lock();
         match inner.win.split.as_ref().filter(|t| t.pane_count() > 1) {
             Some(tree) => {
@@ -1216,6 +1253,7 @@ impl Engine {
             inner.permission_requests.remove(&id);
             inner.locks.remove(&id);
             inner.muted.remove(&id);
+            inner.pinned.remove(&id);
             inner.mobile.remove(&id);
             let home = inner.home_of(id);
             if let Some(w) = inner.window_mut(home) {
@@ -1225,7 +1263,6 @@ impl Engine {
                 }
                 // Its window took the close button over it along.
                 w.panel_close.take_if(|(host, _)| *host == id);
-                w.peek_buttons.take_if(|(host, _)| *host == id);
                 if w.focused_pane == Some(id) {
                     w.focused_pane = None;
                 }
@@ -1558,6 +1595,9 @@ impl Engine {
                 if let Some(id) = matched.filter(|id| self.lock().mobile.contains(id)) {
                     self.apply_mobile_view(id, true);
                 }
+                if let Some(id) = matched {
+                    self.tell_pinned_on_create(id, &browser);
+                }
                 match matched {
                     Some(id) => self.emit(EngineEvent::ContentCreated { id }),
                     // None of our pages: a page's popup window.
@@ -1794,14 +1834,18 @@ wrap_window_delegate! {
         // size, in a split and as a web panel too. A frameless child window
         // has no resize handles anyway.
         fn can_resize(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { (self.mini.is_some() || cfg!(target_os = "linux")).into() }
-        // A web panel's strip stays along the window's far edge, also when
-        // the window manager chose the size. Posted: this runs inside the
-        // call that sized the window.
+        // A web panel's strip stays along the window's far edge, and a peek's
+        // dim covers the window, also when the window manager chose the
+        // size. Posted: this runs inside the call that sized the window.
         fn on_window_bounds_changed(&self, _window: Option<&mut Window>, _new_bounds: Option<&Rect>) {
             #[cfg(target_os = "linux")]
             {
                 let id = self.id;
-                Engine::post(Box::new(move || Engine::global().fit_panel_strip(id)));
+                Engine::post(Box::new(move || {
+                    let engine = Engine::global();
+                    engine.fit_panel_strip(id);
+                    engine.sync_peek_backdrop();
+                }));
             }
         }
         fn can_minimize(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { self.mini.is_some().into() }

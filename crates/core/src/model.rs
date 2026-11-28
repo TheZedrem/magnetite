@@ -8,8 +8,15 @@ use serde::{Deserialize, Serialize};
 pub type Id = String;
 pub type UnixSeconds = i64;
 
+/// What a newer version of Magnetite wrote next to the fields this one
+/// knows, by name. The sidebar is written whole when it syncs, so each of
+/// its parts keeps these and writes them back as they came: an older
+/// version in a sync chain then does not remove what a newer one added.
+/// Nothing reads them.
+pub type Other = serde_json::Map<String, serde_json::Value>;
+
 /// An isolated browsing context: cookies, storage, history, extensions.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
     pub id: Id,
     pub name: String,
@@ -19,7 +26,31 @@ pub struct Profile {
     /// the browser quits.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ephemeral: bool,
+    /// The colour that tells the profile apart in the sidebar: its
+    /// favorites' tiles are tinted with it, and so is its name beside a
+    /// space. `None`: plain, as the default profile is until it is given
+    /// one; every other lasting profile gets one (`color_profiles`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Color>,
+    #[serde(flatten)]
+    pub other: Other,
 }
+
+/// The colours profiles get by themselves, the first one that no profile
+/// has yet: the space colours of Settings (`SPACE_COLOURS` in the web UI)
+/// without the default one, ordered so that neighbours differ.
+pub const PROFILE_COLORS: [Color; 10] = [
+    Color::rgb(77, 148, 255),
+    Color::rgb(245, 150, 70),
+    Color::rgb(95, 196, 120),
+    Color::rgb(235, 110, 170),
+    Color::rgb(235, 195, 70),
+    Color::rgb(170, 120, 240),
+    Color::rgb(45, 190, 170),
+    Color::rgb(240, 95, 95),
+    Color::rgb(170, 205, 80),
+    Color::rgb(150, 150, 165),
+];
 
 /// sRGB colour, 0.0 to 1.0 per channel.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -30,6 +61,17 @@ pub struct Color {
 }
 
 impl Color {
+    /// The colour of `red`, `green` and `blue` from 0 to 255.
+    #[must_use]
+    #[allow(clippy::cast_lossless)] // `f32::from` is no `const fn`.
+    pub const fn rgb(red: u8, green: u8, blue: u8) -> Self {
+        Self {
+            red: red as f32 / 255.0,
+            green: green as f32 / 255.0,
+            blue: blue as f32 / 255.0,
+        }
+    }
+
     /// The colour with every channel between 0 and 1. A channel that is not
     /// a number (it would be saved as `null`, and the file could not be read
     /// again) becomes mid grey.
@@ -93,6 +135,8 @@ pub struct TabItem {
     /// Counts for favorites only (`SidebarSnapshot::favorite_shows`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub only_in: Vec<Id>,
+    #[serde(flatten)]
+    pub other: Other,
 }
 
 impl TabItem {
@@ -116,7 +160,7 @@ impl TabItem {
 }
 
 /// A folder in the pinned section. Folders nest.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Folder {
     pub id: Id,
     pub title: String,
@@ -127,6 +171,8 @@ pub struct Folder {
     /// Set when the folder fills itself from a source (`smart` module).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smart: Option<crate::smart::SmartFolder>,
+    #[serde(flatten)]
+    pub other: Other,
 }
 
 /// One row of the pinned tree.
@@ -138,7 +184,7 @@ pub enum SidebarNode {
 }
 
 /// A named, themed set of pinned and Today tabs, with its bookmarks.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Space {
     pub id: Id,
     pub title: String,
@@ -167,14 +213,18 @@ pub struct Space {
     /// this space. They are no part of `all_tabs`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bookmarks: Vec<SidebarNode>,
+    #[serde(flatten)]
+    pub other: Other,
 }
 
 /// Favorites belong to a profile and are shared by all its spaces.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FavoriteSet {
     pub profile_id: Id,
     #[serde(default)]
     pub items: Vec<TabItem>,
+    #[serde(flatten)]
+    pub other: Other,
 }
 
 /// Everything the sidebar shows, in one serialisable snapshot. This is also
@@ -190,6 +240,8 @@ pub struct SidebarSnapshot {
     /// In display order.
     #[serde(default)]
     pub spaces: Vec<Space>,
+    #[serde(flatten)]
+    pub other: Other,
 }
 
 impl SidebarSnapshot {
@@ -203,6 +255,22 @@ impl SidebarSnapshot {
             profiles: Vec::new(),
             favorites: Vec::new(),
             spaces: Vec::new(),
+            other: Other::new(),
+        }
+    }
+
+    /// Give every lasting profile but the default one a colour, if it has
+    /// none: the first of `PROFILE_COLORS` that no profile has, or once all
+    /// are taken the one fewest profiles have. A profile that has a colour
+    /// keeps it.
+    pub fn color_profiles(&mut self) {
+        for at in 0..self.profiles.len() {
+            let p = &self.profiles[at];
+            if p.is_default || p.ephemeral || p.color.is_some() {
+                continue;
+            }
+            let users = |c: &Color| self.profiles.iter().filter(|p| p.color == Some(*c)).count();
+            self.profiles[at].color = PROFILE_COLORS.iter().min_by_key(|c| users(c)).copied();
         }
     }
 
@@ -217,15 +285,22 @@ impl SidebarSnapshot {
         named.peek().is_none() || named.any(|id| id == space)
     }
 
-    /// Whether anything in the sidebar runs in profile `id`: a space, a
-    /// favorite, or a tab that keeps a profile of its own.
+    /// Whether anything in the sidebar runs in profile `id`
+    /// (`profiles_in_use`).
     pub fn uses_profile(&self, id: &str) -> bool {
-        self.spaces.iter().any(|s| s.profile_id == id)
-            || self
-                .favorites
-                .iter()
-                .any(|f| f.profile_id == id && !f.items.is_empty())
-            || self.all_tabs().any(|t| t.profile_id.as_deref() == Some(id))
+        self.profiles_in_use().any(|p| p == id)
+    }
+
+    /// The profiles that something in the sidebar runs in: a space, a
+    /// favorite, or a tab that keeps a profile of its own. One can come
+    /// more than once.
+    pub fn profiles_in_use(&self) -> impl Iterator<Item = &Id> {
+        let spaces = self.spaces.iter().map(|s| &s.profile_id);
+        let favorites = (self.favorites.iter())
+            .filter(|f| !f.items.is_empty())
+            .map(|f| &f.profile_id);
+        let tabs = self.all_tabs().filter_map(|t| t.profile_id.as_ref());
+        spaces.chain(favorites).chain(tabs)
     }
 
     /// Every bookmark in the snapshot, space by space, depth first.
@@ -246,6 +321,30 @@ impl SidebarSnapshot {
                 .chain(s.today.iter())
         });
         favs.chain(spaces)
+    }
+
+    /// Call `f` on every tab item and bookmark in the snapshot.
+    pub fn for_each_tab_mut(&mut self, f: &mut dyn FnMut(&mut TabItem)) {
+        fn nodes(list: &mut [SidebarNode], f: &mut dyn FnMut(&mut TabItem)) {
+            for n in list {
+                match n {
+                    SidebarNode::Tab(t) => f(t),
+                    SidebarNode::Folder(folder) => nodes(&mut folder.children, f),
+                }
+            }
+        }
+        for t in self
+            .favorites
+            .iter_mut()
+            .flat_map(|set| set.items.iter_mut())
+        {
+            f(t);
+        }
+        for space in &mut self.spaces {
+            nodes(&mut space.pinned, f);
+            space.today.iter_mut().for_each(&mut *f);
+            nodes(&mut space.bookmarks, f);
+        }
     }
 }
 
@@ -269,5 +368,36 @@ impl SidebarNode {
             SidebarNode::Tab(t) => &t.id,
             SidebarNode::Folder(f) => &f.id,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_newer_version_wrote_is_kept_and_written_back() {
+        // Every part of the sidebar with a field this version does not know.
+        let written = serde_json::json!({
+            "format": "magnetite-sidebar", "version": 1, "mood": "calm",
+            "profiles": [{"id": "p", "name": "Me", "is_default": true, "badge": {"shape": "dot"}}],
+            "favorites": [{"profile_id": "p", "shelf": 2, "items": [
+                {"id": "f", "url": "https://example.org/", "title": "F", "custom_title": false,
+                 "unread": false, "note": "read later"}
+            ]}],
+            "spaces": [{
+                "id": "s", "title": "Work", "profile_id": "p", "wallpaper": "hills",
+                "pinned": [{"kind": "folder", "id": "d", "title": "Docs", "stripe": [1, 2], "children": [
+                    {"kind": "tab", "id": "t", "url": "https://example.org/t", "title": "T",
+                     "custom_title": false, "unread": false, "muted": true}
+                ], "smart": {"source": {"service": "youtrack", "url": "https://example.org", "query": "for: me"},
+                    "limit": 20, "refresh_minutes": 15, "items": [], "filled": false, "sort": "newest"}}],
+                "today": []
+            }]
+        });
+        let read: SidebarSnapshot = serde_json::from_value(written.clone()).unwrap();
+        assert_eq!(read.spaces[0].title, "Work");
+        assert_eq!(read.spaces[0].other["wallpaper"], "hills");
+        assert_eq!(serde_json::to_value(&read).unwrap(), written);
     }
 }

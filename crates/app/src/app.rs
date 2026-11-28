@@ -89,6 +89,7 @@ pub struct MagnetiteApp {
     prompts: Mutex<Prompts>,
     /// A save is on its way (`save_soon`).
     save_queued: AtomicBool,
+    sync_pace: Mutex<syncing::SyncPace>,
     show_pace: Mutex<ShowPace>,
     blocker: adblocking::Blocker,
     /// The recording of a page that runs (`record.rs`).
@@ -289,6 +290,7 @@ impl MagnetiteApp {
             updater: Mutex::new(updates::Updater::new()),
             prompts: Mutex::new(Prompts::default()),
             save_queued: AtomicBool::new(false),
+            sync_pace: Mutex::default(),
             show_pace: Mutex::new(ShowPace::default()),
             blocker,
             record: Mutex::new(record::Recorder::default()),
@@ -326,13 +328,32 @@ impl MagnetiteApp {
     /// rather than at once. A loading page reports a dozen changes within
     /// a second, and each save waits for the disk.
     fn push_state(&self, engine: &Engine) {
+        // A tab that closed, was archived or unloaded takes its peek along
+        // (`AppState::drop_stale_peeks`).
+        for c in self.with_state(AppState::drop_stale_peeks) {
+            engine.close_content(c);
+        }
         // A private tab that closed takes its profile along.
         let released = self.with_state(AppState::release_private_profiles);
         if !released.is_empty() {
             engine.forget_contexts(&released);
         }
         self.save_soon();
+        self.tell_pinned(engine);
         self.show_state_paced(engine);
+    }
+
+    /// Tell the engine which pages extensions see as pinned: those of pinned
+    /// tabs and favorites. It passes on only what changed.
+    fn tell_pinned(&self, engine: &Engine) {
+        let pages: Vec<(ContentId, bool)> = self.with_state(|s| {
+            (s.content_to_tab.iter())
+                .map(|(page, tab)| (*page, s.reads_pinned(tab)))
+                .collect()
+        });
+        for (page, pinned) in pages {
+            engine.set_content_pinned(page, pinned);
+        }
     }
 
     /// Something an open Settings page shows changed outside of it (a
@@ -515,7 +536,7 @@ impl MagnetiteApp {
                 .filter(|e| e.web_panel_focused())
                 .and_then(Engine::web_panel_content);
             self.with_state(|s| {
-                (s.peek.as_ref().map(|p| p.content)).or(panel).or_else(|| {
+                (s.peek().map(|p| p.content)).or(panel).or_else(|| {
                     s.active_tab_id()
                         .and_then(|t| s.runtime.get(t))
                         .and_then(|r| r.content)
