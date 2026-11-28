@@ -393,7 +393,9 @@ wrap_life_span_handler! {
 
 // A page got keyboard focus (clicked into, tabbed into): in split view that
 // page becomes the active tab. Docked DevTools count as their page, so keys
-// typed there act on it and not on the pane focused before.
+// typed there act on it and not on the pane focused before. On Linux the top
+// bar and the developer bar (both `Kind::TopBar`) do not keep the keyboard;
+// other kinds are left alone.
 wrap_focus_handler! {
     struct MagnetiteFocusHandler {
         kind: Kind,
@@ -401,13 +403,12 @@ wrap_focus_handler! {
     impl FocusHandler {
         fn on_got_focus(&self, browser: Option<&mut Browser>) {
             let engine = Engine::global();
-            // The top bar has nothing to type in: the page keeps the keyboard
-            // (`page_keyboard.rs`).
+            // The bars have nothing to type in (`page_keyboard.rs`).
             #[cfg(target_os = "linux")]
             if self.kind == Kind::TopBar
                 && let Some(win) = browser.as_deref().and_then(|b| engine.window_of_browser(b.identifier()))
             {
-                Engine::top_bar_took_keyboard(win);
+                Engine::bar_took_keyboard(win);
             }
             if !matches!(self.kind, Kind::Content | Kind::DevTools) { return; }
             let page = engine

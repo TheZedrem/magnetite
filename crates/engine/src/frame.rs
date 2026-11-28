@@ -997,6 +997,12 @@ impl Engine {
     /// Bring the frame window to the front and focus the sidebar page (the
     /// floating one while it is out).
     pub fn focus_sidebar(&self) {
+        // Given on purpose: a page that lost the keyboard to the command
+        // bar does not take it back (`page_keyboard.rs`).
+        #[cfg(target_os = "linux")]
+        {
+            self.lock().win.keyboard_left = None;
+        }
         if self.float_sidebar_shown() {
             self.focus_float_sidebar();
             return;

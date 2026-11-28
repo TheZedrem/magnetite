@@ -702,6 +702,8 @@ export type Command =
   /** `dev_bar`: asked by the developer bar, and placed below it. */
   | { cmd: "top_bar_popup"; popup: TopBarPopupKind; id?: string; x: number; y: number; width: number; height: number; dev_bar?: boolean }
   | { cmd: "focus_sidebar" }
+  /** A press on the top bar or the developer bar (Linux only): the page gets the keyboard. */
+  | { cmd: "bar_pressed" }
   | { cmd: "float_sidebar"; show: boolean; touch?: boolean }
   | { cmd: "set_space_color"; id: Id; color: Color | null }
   | { cmd: "set_space_icon_image"; id: Id; data: string | null }
