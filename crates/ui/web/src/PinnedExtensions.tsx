@@ -166,7 +166,9 @@ function ExtensionButton({ extension: e, openMenu, popups }: { extension: Extens
       onMouseDown={(ev) => ev.preventDefault()}
       onClick={() => {
         if (opening) return;
-        setOpening(true);
+        // Only a bar with the keyboard sees the popup take it. Under Wayland
+        // the top bar hands it back to the page on mouse-down (`page_keyboard.rs`).
+        if (document.hasFocus()) setOpening(true);
         send({ cmd: "open_extension", id: e.id });
       }}
       onContextMenu={(ev) => {
