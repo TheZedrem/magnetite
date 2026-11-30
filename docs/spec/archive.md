@@ -103,7 +103,9 @@ do not name a period, and leave this device's as it is.
 ## On other devices
 
 With sync on (`sync.md`), a tab closed on one device can be brought back on
-any other of the chain.
+any other of the chain. That holds for the phone apps too: they show the
+archive, bring tabs back from it, and a tab closed on a phone goes there
+(`sync.md`, "Changes from phones").
 
 - The archive is a collection of its own in the chain, encrypted like the
   rest. It is written with the round after it changed, and taken when the

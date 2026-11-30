@@ -185,6 +185,11 @@ merged with their own changes.
   pinned tab or favorite, which goes to the chain's archive. In the archive
   it can bring a tab back (a Today tab of its space again) and remove one
   for good (`archive.md`).
+- A tab closed on a phone goes to the chain's archive, where every device
+  can bring it back. Not a private tab or one of a profile that keeps
+  nothing, not a tab that shows a pinned tab, favorite or Today tab (that
+  item stays), and not while the phone keeps its tabs from the other
+  devices in its settings.
 - A phone keeps the fields it does not know, like a desktop of an older
   version, and does not write over a sidebar or archive in a newer format
   ("Versions of Magnetite in one chain").
@@ -210,8 +215,8 @@ its entry, and a desktop makes them.
   spaces use); a change for a space deleted meanwhile; renaming or
   removing a Today tab, and removing a folder; and a kind of change this
   version does not know (it stays listed, for a desktop that does, or
-  until the phone writes it itself: bringing a tab back from the archive
-  and removing one from it are such).
+  until the phone writes it itself: bringing a tab back from the archive,
+  removing one from it and archiving a tab closed on the phone are such).
 
 Not synced: downloads, cookies and logins, which pages are
 open, split views, the search engine (a device holding the words could
