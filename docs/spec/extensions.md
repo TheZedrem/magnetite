@@ -141,6 +141,43 @@ Settings.
   pinned tabs or moves it back to Today, as by hand; a favorite stays a
   favorite, and the private space keeps only Today tabs.
 
+## New tab page
+
+An extension can replace Chromium's new tab page (`chrome_url_overrides.newtab`
+in its manifest, as Momentum, Bonjourr or Tabliss do). Magnetite has no new
+tab page: New Tab opens the command bar (`command-bar.md`). Settings → Tabs
+and archive → "New Tab opens" offers the extension's page instead.
+
+- The choice shows while the profile of a space (other than the private
+  one) has such an extension:
+  "Command bar" (the default) or the extension's name. With different ones
+  in different profiles the second choice is "Extension's page", and the
+  line below names each with its profile ("Momentum in Main, Bonjourr in
+  Work").
+- With the extension chosen, New Tab (`Cmd+T`, File → New Tab, the New Tab
+  row, "+" → New Tab) opens the page of the extension in the active space's
+  profile as a new Today tab, at its `chrome-extension://` address. A Today
+  tab of the space that shows the page already comes to the front instead:
+  New Tab does not pile up copies. With several such extensions there, the
+  one Chromium shows: the first of its overrides, which Settings reads from
+  the profile's preferences file while the profile has no page open, so it
+  names the page New Tab then opens.
+- A tab an extension asks for without an address (`chrome.tabs.create({})`)
+  follows the choice: with the extension chosen it opens that page as a
+  Today tab, with "Command bar", or where the profile has no such
+  extension, it opens nothing. An explicit `about:blank` opens nothing
+  either way.
+- A space whose profile has no such extension, and the private space, keep
+  the command bar: Chromium shows no extension's page as a private
+  profile's new tab page either. `Cmd+L` and a click on the address open the
+  command bar whatever the choice.
+- The tab shows the extension's icon, and the address row the page's title,
+  as for the extension's other pages.
+- Removing the extension hides the choice, which stays: New Tab opens the
+  command bar until such an extension is there again.
+- Chromium's own new tab page is not offered: the command bar takes its
+  place.
+
 ## Checked extensions
 
 Tried by hand:
@@ -233,6 +270,10 @@ Tried by hand:
   `settings.profile_pins` (the others) in `<data-dir>/state.json`, with
   Chromium's pins as last seen in `settings.chromium_pins_seen`. Neither is
   synced.
+- What New Tab opens: `settings.new_tab_opens` (`"command_bar"` or
+  `"extension"`), this device's own, not synced. The page itself is read
+  from the extension's manifest and Chromium's
+  `extensions.chrome_url_overrides`.
 - Extensions and their data stay in Chromium's profile folders under
   `<data-dir>/cef`.
 - Magnetite's own extension UI reads names and icons from disk and sends
@@ -281,6 +322,7 @@ Tried by hand:
 Code: `crates/engine/src/extensions.rs`, `devpipe.rs`, `stray.rs`,
 `pinning.rs`, `content.rs` (`attach_toolbar`) and `menubar.rs`;
 `crates/app/src/app/extensions.rs`, `crates/app/src/app/tabs.rs`
-(`keep_extension_tab`, `extension_pinned_tab`) and
+(`keep_extension_tab`, `extension_pinned_tab`),
+`crates/app/src/app/shortcuts.rs` (`new_tab`) and
 `crates/app/src/state.rs` (`follow_chromium_pins`);
 `crates/ui/web/src/PinnedExtensions.tsx` and `SettingsPage.tsx`.
