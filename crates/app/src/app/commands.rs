@@ -2431,6 +2431,7 @@ impl MagnetiteApp {
                 let downloads_before = self.with_state(|s| s.settings.downloads.clone());
                 let devices_before = self.with_state(|s| s.settings.device_order.clone());
                 let dns_before = self.with_state(|s| s.settings.system_dns);
+                let cookies_before = self.with_state(|s| s.settings.block_third_party_cookies);
                 let (settings, code_changed) = self.with_state(|s| {
                     let settings = s.settings.patched(patch)?;
                     let code_changed = settings.site_code != s.settings.site_code;
@@ -2449,6 +2450,14 @@ impl MagnetiteApp {
                 engine.set_autofill(settings.autofill);
                 engine.set_extension_new_tabs(settings.new_tab_opens == NewTabOpens::Extension);
                 magnetite_engine::set_global_privacy_control(settings.global_privacy_control);
+                // Refused (an extension or a policy decides it), the setting
+                // stays as it was, as for the DNS switch below.
+                let cookies_refused = settings.block_third_party_cookies != cookies_before
+                    && !engine.set_third_party_cookies_blocked(settings.block_third_party_cookies);
+                if cookies_refused {
+                    engine.set_third_party_cookies_blocked(cookies_before);
+                    self.with_state(|s| s.settings.block_third_party_cookies = cookies_before);
+                }
                 // Only when it changed: see `set_system_dns`. Refused, the
                 // setting stays as it was (what Chromium took is undone), and
                 // the page hears so once the rest is applied.
@@ -2488,6 +2497,9 @@ impl MagnetiteApp {
                 self.push_state(engine);
                 if dns_refused {
                     return Err("Chromium refused the DNS change".into());
+                }
+                if cookies_refused {
+                    return Err("Chromium refused the third-party cookie change".into());
                 }
             }
             UiCommand::SetShortcut { action, keys } => {
