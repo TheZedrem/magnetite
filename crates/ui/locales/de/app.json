@@ -19,6 +19,9 @@
     "split": "In Split View öffnen",
     "open_link": "Link in Vorschau öffnen"
   },
+  "isolated": {
+    "open_link": "Link in isoliertem Tab öffnen"
+  },
   "page_menu": {
     "search_for": "Mit {engine} nach „{text}“ suchen"
   },
@@ -77,6 +80,8 @@
     "first_space": "Persönlich",
     "private": "Privat",
     "private_profile": "{name} (privat)",
+    "isolated": "Isolierter Tab",
+    "isolated_for": "Isolierter Tab: {title}",
     "new_space": "Neuer Space",
     "new_folder": "Neuer Ordner",
     "new_profile": "Neues Profil",
@@ -105,6 +110,7 @@
   "notices": {
     "folder_link_copied": "Link zum Ordner kopiert",
     "copy_failed": "Kopieren nicht möglich",
+    "isolated_not_moved": "Die Daten dieses Tabs ließen sich nicht behalten, weil seine Cookies nicht lesbar waren. Es hat sich nichts geändert.",
     "added": "„{title}“ hinzugefügt",
     "link_copied": "Link kopiert",
     "file_copied": "Datei kopiert",

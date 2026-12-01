@@ -338,6 +338,13 @@ impl EngineDelegate for MagnetiteApp {
                     engine.activate_frame();
                 }
             }
+            EngineEvent::OpenIsolatedRequested {
+                url,
+                from,
+                background,
+            } => {
+                self.open_isolated_link(engine, &url, from, background);
+            }
             EngineEvent::ExtensionTabOpened {
                 id,
                 url,

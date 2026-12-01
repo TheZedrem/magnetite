@@ -945,6 +945,7 @@ mod tests {
             name: "Private".into(),
             is_default: false,
             ephemeral: true,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -979,6 +980,7 @@ mod tests {
             name: "Journal (private)".into(),
             is_default: false,
             ephemeral: true,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -1072,6 +1074,7 @@ mod tests {
             name: "example.net (private)".into(),
             is_default: false,
             ephemeral: true,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -1089,6 +1092,7 @@ mod tests {
             name: "Work".into(),
             is_default: false,
             ephemeral: false,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -1125,6 +1129,7 @@ mod tests {
             name: "Private".into(),
             is_default: false,
             ephemeral: true,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -1357,6 +1362,7 @@ mod tests {
             name: "Secret".into(),
             is_default: false,
             ephemeral: true,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -1403,6 +1409,7 @@ mod tests {
             name: "Private".into(),
             is_default: false,
             ephemeral: true,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -1448,6 +1455,7 @@ mod tests {
             name: "Private".into(),
             is_default: false,
             ephemeral: true,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -1481,6 +1489,7 @@ mod tests {
             name: "Private".into(),
             is_default: false,
             ephemeral: true,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -1491,6 +1500,7 @@ mod tests {
             name: "Private".into(),
             is_default: true,
             ephemeral: false,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -1508,6 +1518,7 @@ mod tests {
             name: "Work".into(),
             is_default: false,
             ephemeral: false,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -1545,6 +1556,7 @@ mod tests {
             name: "Work".into(),
             is_default: false,
             ephemeral: false,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -1581,6 +1593,7 @@ mod tests {
             name: "Journal (private)".into(),
             is_default: false,
             ephemeral: true,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -1613,6 +1626,7 @@ mod tests {
             name: "Private".into(),
             is_default: false,
             ephemeral,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         };
@@ -1656,6 +1670,7 @@ mod tests {
             name: "Work".into(),
             is_default: false,
             ephemeral: false,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -1827,6 +1842,7 @@ mod tests {
             name: "Work".into(),
             is_default: false,
             ephemeral: false,
+            isolated: false,
             color: Some(magnetite_core::PROFILE_COLORS[0]),
             other: magnetite_core::Other::new(),
         }

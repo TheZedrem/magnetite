@@ -19,6 +19,7 @@ const MAC: bool = cfg!(target_os = "macos");
 #[serde(rename_all = "snake_case")]
 pub enum Action {
     NewTab,
+    NewIsolatedTab,
     FocusAddress,
     CloseTab,
     ReopenClosed,
@@ -57,8 +58,9 @@ pub enum Action {
 impl Action {
     /// Every action, in the order Settings lists them. Of two actions on
     /// the same keys the earlier one gets them.
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 35] = [
         Self::NewTab,
+        Self::NewIsolatedTab,
         Self::FocusAddress,
         Self::CloseTab,
         Self::ReopenClosed,
@@ -98,6 +100,7 @@ impl Action {
     pub fn shortcut(self) -> Shortcut {
         match self {
             Self::NewTab => Shortcut::NewTab,
+            Self::NewIsolatedTab => Shortcut::NewIsolatedTab,
             Self::FocusAddress => Shortcut::FocusAddress,
             Self::CloseTab => Shortcut::CloseTab,
             Self::ReopenClosed => Shortcut::ReopenClosed,
@@ -147,6 +150,7 @@ impl Action {
     pub fn default_first(self) -> First {
         match self {
             Self::NewTab
+            | Self::NewIsolatedTab
             | Self::FocusAddress
             | Self::CloseTab
             | Self::ReopenClosed
@@ -172,6 +176,9 @@ impl Action {
     fn default_keys(self, mac: bool) -> Option<&'static str> {
         Some(match self {
             Self::NewTab => "primary+T",
+            // Ctrl+Alt+T opens a terminal on many Linux desktops.
+            Self::NewIsolatedTab if mac => "primary+alt+T",
+            Self::NewIsolatedTab => "primary+shift+E",
             Self::FocusAddress => "primary+L",
             Self::CloseTab => "primary+W",
             Self::ReopenClosed => "primary+shift+T",
@@ -627,6 +634,19 @@ impl Overrides {
     /// no action (a space).
     pub fn release(&mut self, combo: Combo) {
         self.take_from_others(None, combo);
+    }
+
+    /// Keys a space has (`combo`) that an action has only by default: the
+    /// default came with a later version than the space's keys (a space
+    /// given an action's keys takes them, `release`), so the space keeps
+    /// them and the action gets none.
+    pub fn yield_default(&mut self, combo: Combo) {
+        let combo = combo.here();
+        for action in Action::ALL {
+            if !self.0.contains_key(&action) && action.default_combo() == Some(combo) {
+                self.0.insert(action, None);
+            }
+        }
     }
 
     /// Every action but `keeper` that has `combo` gets no keys: all of

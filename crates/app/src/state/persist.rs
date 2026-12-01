@@ -92,6 +92,7 @@ pub(super) fn default_sidebar() -> SidebarSnapshot {
         name: magnetite_ui::t!("spaces.profile_name.main").into(),
         is_default: true,
         ephemeral: false,
+        isolated: false,
         color: None,
         other: magnetite_core::Other::new(),
     });
@@ -315,6 +316,10 @@ impl AppState {
         // A private profile whose tabs were not saved has nothing left, and
         // one an earlier version kept after its favorite was removed neither.
         state.prune_private_profiles();
+        // An isolated tab's profile whose tab was not saved, or that nothing
+        // uses any more: gone, a kept one's folder at this start.
+        state.prune_isolated_profiles();
+        state.keep_space_keys();
         // A tab that was not saved (a private one) cannot be a space's
         // active tab at the next start.
         let gone: Vec<Id> = (state.active_tab.values())
@@ -641,6 +646,7 @@ mod tests {
             name: "Secret".into(),
             is_default: false,
             ephemeral: true,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -718,6 +724,7 @@ mod tests {
             name: "Secret".into(),
             is_default: false,
             ephemeral: true,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });

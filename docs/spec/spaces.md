@@ -177,7 +177,8 @@ its favorites and tabs in that profile go with it; their logins are kept
 from then on. The new profile's id is made from the space's, so every
 device moves the space to the same profile.
 
-Settings → Profiles lists every lasting profile with the spaces that use
+Settings → Profiles lists every lasting profile (not those of isolated
+tabs, below) with the spaces that use
 it and the favorites that do, each in a column of their own, so what
 shares logins shows in one place. A profile needs no space: one that only
 favorites use keeps their logins apart from every space's. A profile with
@@ -286,6 +287,56 @@ device"). A separate profile that only such spaces use stays there with
 them and is marked "only on this device" in the list (`sync.md`, "Only on
 this device").
 
+## Isolated tabs
+
+An isolated tab is a tab of an ordinary space with a profile of its own: it
+shares cookies, logins and site storage with no other tab of the space, nor
+with any other tab at all. It is the way to keep one site, or one account,
+apart without a space or a profile for it.
+
+- **Open**: `Cmd+Option+T` (`Ctrl+Shift+E` on Windows and Linux, where
+  `Ctrl+Alt+T` often opens a terminal), "+" → New Isolated Tab, File → New
+  Isolated Tab or "New isolated tab" in the command bar opens the command
+  bar for an address; what is picked there (an
+  address, a search, a bookmark, a visited page) opens as a new isolated
+  Today tab of the space in front. "Open Link in Isolated Tab" in a page's
+  menu opens a link so, as "Open Link in New Tab" does (Settings → Links:
+  in front or not, below the page's tab or not). Only web pages:
+  Magnetite's own, typed in that command bar, open as a plain tab, since
+  they run in the default profile. In the private space the keys and the
+  command open a new private tab, isolated as each of its tabs is, and
+  there is no "+" entry; a link chosen there, also in a mini window of a
+  private page, opens in the private space.
+- **Look**: the tab's icon sits in a dashed frame in the space colour, in
+  every sidebar width. Its tooltip says whether the tab's data is kept.
+- **What it opens**: a link it opens in a new tab, a sign-in window, a
+  peek or a mini window runs in its profile and shares its logins; a sign-in
+  window has to. Such a tab is isolated as well, in the same profile, and
+  so is a copy of it ("Duplicate tab").
+- **Forgotten by default**: the profile is in memory. Nothing of it is
+  written to disk; the tab is not saved, synced or archived, and its pages
+  leave no history, as in a private profile. It is gone when it closes and
+  when Magnetite quits, and Chromium drops its cookies and storage with it.
+- **Preserve data**: the tab's menu has "Preserve data", a check mark.
+  Turned on, its cookies move to a new profile on disk and the tab, and
+  every tab of its profile, loads again there: its logins stay, other site
+  storage starts empty. From then on the tab is saved, synced and archived
+  like any other (its pages still leave no history), and its profile stays
+  as long as a tab or an archived tab uses it; its data folder is deleted
+  at the next start after that. Turned off, the cookies move back into
+  memory the same way, the tabs of that profile in the archive go, and the
+  folder goes at the next start. If the cookies cannot be read, nothing
+  moves and a notice says so.
+- Isolated profiles are no profiles to choose: Settings → Profiles does
+  not list them, no space, favorite or tab can be given one, and an
+  isolated tab cannot become a favorite. A kept one shows where its data
+  is managed (passwords and autofill, permissions, deleting site data) as
+  "Isolated tab: " and its tab's title. One in memory is not saved or
+  synced, unless a pinned tab uses it.
+- Extensions: one in memory runs the default profile's extensions that are
+  allowed in incognito (Chromium's own rule for profiles in memory); one
+  whose data is kept is a profile of its own and runs none.
+
 ## Links from other apps
 
 A link from another app opens in the space in front, unless a rule names
@@ -336,6 +387,8 @@ in front, the space beside it comes to the front for the link.
 
 Code: `crates/core/src/model.rs`, `crates/app/src/app/commands.rs`,
 `crates/app/src/state/profiles.rs`, `crates/app/src/state/private.rs`,
+`crates/app/src/state/isolation.rs` and `crates/engine/src/cookies.rs`
+(isolated tabs),
 `crates/app/src/state/tabs.rs` (`move_space`),
 `crates/ui/web/src/{App,SpaceSwitcher,SpaceDialog,Glyphs}.tsx`,
 `crates/ui/web/src/settings/SpacesSection.tsx`,
