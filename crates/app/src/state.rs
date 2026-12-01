@@ -287,6 +287,12 @@ pub struct AppState {
     /// it changed since, and is merged into a sidebar that arrives
     /// (`adopt_pull`). Saved, so changes made before a restart count too.
     pub synced_sidebar: Option<SidebarSnapshot>,
+    /// The chain holds what this device has to write away, private
+    /// favorites an earlier version sent (`adopt_pull`): the next round
+    /// writes the sidebar even if it is the one agreed on. Saved, so a
+    /// write that failed before a restart is still made: the chain's
+    /// version counts as taken, and is not pulled again.
+    pub sidebar_write_due: bool,
     /// The archive's records this device and its sync chain last agreed
     /// on (`magnetite_core::archive::Key`): what was added or removed here
     /// since is what differs from them (`adopt_archive`). Saved.

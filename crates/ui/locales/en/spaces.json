@@ -9,7 +9,7 @@
     "new_named": "named “{name}”",
     "new_after_space": "named after the space",
     "private": "Private",
-    "private_hint": "forgotten when Magnetite quits",
+    "private_hint": "not saved or synced, gone when Magnetite quits",
     "new_after_site": "named after the site"
   },
   "profile_label": "Profile",
@@ -156,8 +156,8 @@
     "remove_confirm": "Confirm deletion",
     "new": {
       "label": "Create a new favorite",
-      "hint": "Specify the URL of the website or page to be made a favorite, and the profile in which to store its data, or “Private” to forget its data when Magnetite quits.",
-      "hint_help": "Creating a favorite adds it to the end of the list of favorites, which determines its position in the sidebar; reorder the list to change its position. By default, a new favorite is named after the site's domain and displayed with every space; the name and display preference can be changed after it is created. The profile you select determines what data, including stored credentials, the website or page will have access to. Choosing “Private” as its profile keeps its history unrecorded and forgets its logins, cookies and site data when Magnetite quits.",
+      "hint": "Specify the URL of the website or page to be made a favorite, and the profile in which to store its data, or “Private” for a favorite that is gone, with its data, when Magnetite quits.",
+      "hint_help": "Creating a favorite adds it to the end of the list of favorites, which determines its position in the sidebar; reorder the list to change its position. By default, a new favorite is named after the site's domain and displayed with every space; the name and display preference can be changed after it is created. The profile you select determines what data, including stored credentials, the website or page will have access to. Choosing “Private” as its profile keeps its history unrecorded and the favorite on this device only; when Magnetite quits, it is gone with its logins, cookies and site data.",
       "address_label": "The address for this new favorite",
       "add": "Create favorite",
       "profile_label": "The profile for this new favorite"
