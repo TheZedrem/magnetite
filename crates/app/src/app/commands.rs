@@ -573,7 +573,8 @@ pub(super) enum UiCommand {
     Search {
         query: String,
     },
-    /// The history, newest first: the newest 500 visits matching `query`.
+    /// The history of the profile in front (`shown_history_profile`),
+    /// newest first: the newest 500 visits matching `query`.
     History {
         #[serde(default)]
         query: String,
@@ -582,8 +583,16 @@ pub(super) enum UiCommand {
     RemoveHistory {
         id: String,
     },
-    /// Forget every visit.
-    ClearHistory,
+    /// Forget the visits of `profile`, the one the history view shows (its
+    /// id, `""`: the default profile), so a view a space switch has not
+    /// reached yet clears only what it showed; `all`: of every profile
+    /// (Settings). One of them is needed.
+    ClearHistory {
+        #[serde(default)]
+        profile: Option<String>,
+        #[serde(default)]
+        all: bool,
+    },
     /// Forget every address Chromium has looked up (Settings → Network).
     ClearDnsCache,
     /// "Open history" from the palette: show it in the sidebar.
@@ -1845,7 +1854,8 @@ impl MagnetiteApp {
             UiCommand::History { query } => {
                 let q = query.to_lowercase();
                 return Ok(self.with_state(|s| {
-                    let items: Vec<&crate::state::Visit> = (s.history.newest())
+                    let profile = s.shown_history_profile();
+                    let items: Vec<&crate::state::Visit> = (s.history.newest(&profile))
                         .filter(|v| {
                             q.is_empty()
                                 || v.title.to_lowercase().contains(&q)
@@ -1864,14 +1874,22 @@ impl MagnetiteApp {
                 });
                 if removed {
                     self.show_state(engine);
+                    self.tell_settings_pages(engine);
                 }
             }
-            UiCommand::ClearHistory => {
+            UiCommand::ClearHistory { profile, all } => {
                 self.with_state(|s| {
-                    s.history.clear();
+                    let profile = match profile {
+                        _ if all => None,
+                        Some(p) => Some(s.known_history_profile(&p).ok_or("unknown profile")?),
+                        None => return Err("clear_history needs a profile or all"),
+                    };
+                    s.history.clear(profile.as_deref());
                     s.history.save();
-                });
+                    Ok(())
+                })?;
                 self.show_state(engine);
+                self.tell_settings_pages(engine);
             }
             UiCommand::ClearDnsCache => {
                 return Ok(json!({ "cleared": magnetite_engine::clear_dns_cache() }));
@@ -2043,10 +2061,17 @@ impl MagnetiteApp {
                 self.tell_settings_pages(engine);
             }
             UiCommand::DeleteProfile { id } => {
-                if !self.with_state(|s| s.delete_profile(&id)) {
+                let deleted = self.with_state(|s| {
+                    let deleted = s.delete_profile(&id);
+                    s.history.save();
+                    deleted
+                });
+                if !deleted {
                     return Err("profile is in use or the default".into());
                 }
                 self.push_state(engine);
+                // Its visits went with it: the number of all visits changed.
+                self.tell_settings_pages(engine);
             }
             UiCommand::SetSpaceSynced { id, synced } => {
                 // The private space is never synced: there is nothing to set.

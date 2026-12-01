@@ -202,10 +202,15 @@ only, its pages leave no history (`history.md`), and its
 icons are not cached or saved, only shown while its pages are open
 (`docs/design/security.md`).
 
+Each profile has its own history (`history.md`): the history view and the
+command bar show the visits of the current space's profile.
+
 Persistent profiles can be renamed in Settings → Profiles, and deleted there
 once nothing uses them: no space, no favorite, no mini window, and no tab
 or peek that was opened from a page of that profile and still runs in it. The same holds
-for the clean-up of private profiles. The data folder of a profile deleted
+for the clean-up of private profiles. A deleted profile's visits go with it
+at once; those recorded before histories were per profile are Main's and
+stay (`history.md`). The data folder of a profile deleted
 here is removed at the next start, before any page opens; no other folder
 is ever removed, so a state file that could not be read costs no profile
 its logins. Deleting counts for this device: with sync on, the other
