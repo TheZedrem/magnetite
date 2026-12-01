@@ -772,9 +772,12 @@ impl AppState {
             tab.keep_active = false;
             tab.end_panel();
             let archived_at = now();
+            // A favorite has no space: it comes back in the one in front,
+            // never the private one, which keeps nothing.
+            let space = space.unwrap_or_else(|| self.lasting_space(&self.active_space));
             self.archive.push(ArchivedTab {
                 tab,
-                space_id: space.unwrap_or_else(|| self.active_space.clone()),
+                space_id: space,
                 archived_at,
                 other: magnetite_core::Other::new(),
             });
@@ -823,6 +826,28 @@ impl AppState {
         self.archive_tab(id)
     }
 
+    /// Remove favorite `id` (Settings → Favorites): archived at its address,
+    /// as a removed pinned tab is (`archive_pinned`), unless it runs in a
+    /// private profile. Then nothing of it is kept, and the profile goes as
+    /// well once nothing else uses it: its name carries the site's. Returns
+    /// its page window, if it had one, for the caller to close.
+    pub fn remove_favorite(&mut self, id: &str) -> Option<ContentId> {
+        // It ran in the profile of its list: the record keeps that one, so
+        // it comes back signed in as it was, whatever space it comes back
+        // in. Only a favorite is for some spaces and not others.
+        let profile = self.profile_for_tab(id);
+        if let Some(tab) = self.find_tab_mut(id) {
+            if tab.profile_id.is_none() {
+                tab.profile_id = profile;
+            }
+            tab.only_in.clear();
+        }
+        let content = self.archive_pinned(id);
+        self.normalise_favorites();
+        self.prune_private_profiles();
+        content
+    }
+
     /// Take the archive record at `pos` back into Today of its space (the
     /// active space if that one is gone, the space beside the private one if
     /// that is the active one). Returns the tab's id. A tab that
@@ -851,7 +876,12 @@ impl AppState {
         } else {
             self.lasting_space(&self.active_space)
         };
-        self.space_mut(&space)?.today.insert(0, tab);
+        let sp = self.space_mut(&space)?;
+        // A profile of its own only where it is not the space's.
+        if tab.profile_id.as_ref() == Some(&sp.profile_id) {
+            tab.profile_id = None;
+        }
+        sp.today.insert(0, tab);
         Some(id)
     }
 
@@ -1441,6 +1471,38 @@ mod tests {
     }
 
     #[test]
+    fn a_private_profile_goes_with_its_last_peek_but_a_new_one_stays() {
+        let mut s = state();
+        let (fav, peeked) = (s.add_favorite(
+            "https://example.net/",
+            "example.net",
+            Some(ChosenProfile::Private),
+        ))
+        .unwrap();
+        s.runtime.entry(fav.clone()).or_default().content = Some(1);
+        let peek = Peek {
+            content: 2,
+            url: "https://example.net/peek".into(),
+            title: String::new(),
+            runtime: TabRuntime::default(),
+            profile: peeked.clone(),
+        };
+        s.peeks.insert(PeekOver::Tab(fav.clone()), peek);
+        s.remove_favorite(&fav);
+        let listed = |s: &AppState, id: &str| s.sidebar.profiles.iter().any(|p| p.id == id);
+        assert!(listed(&s, &peeked), "the peek runs in it");
+        // Just made, not given to anything yet: `new_profile`, then the
+        // command that gives it, with state pushes between them.
+        let fresh = s.add_profile("fresh (private)", true);
+        s.fresh_private.insert(fresh.clone());
+        // What every state push does (`push_state`).
+        assert_eq!(s.drop_stale_peeks(), [2]);
+        s.prune_private_profiles();
+        assert!(!listed(&s, &peeked) && listed(&s, &fresh));
+        assert_eq!(s.release_private_profiles(), [peeked]);
+    }
+
+    #[test]
     fn a_mini_window_becomes_a_tab_of_the_chosen_space_with_its_page() {
         let mut s = state();
         let first = s.active_space.clone();
@@ -1627,6 +1689,63 @@ mod tests {
         (p.url, p.title, p.custom_title) = ("https://example.org/p/x".into(), "Work".into(), true);
         s.archive_pinned("p");
         assert_eq!(s.archive.pop().unwrap().tab.title, "Work");
+    }
+
+    #[test]
+    fn a_removed_favorite_is_archived_at_its_address_but_a_private_one_leaves_nothing() {
+        use crate::state::profiles::ChosenProfile;
+        let mut s = state();
+        let (kept, _) = (s.add_favorite("https://example.org/mail", "example.org", None)).unwrap();
+        let private = Some(ChosenProfile::Private);
+        let (secret, profile) =
+            (s.add_favorite("https://example.net/", "example.net", private)).unwrap();
+        for id in [&kept, &secret] {
+            s.find_tab_mut(id).unwrap().url = "https://example.org/elsewhere".into();
+        }
+        let archived = s.archive.len();
+        // Removed while the private space is in front: it comes back in a
+        // space that keeps it.
+        let lasting = s.active_space.clone();
+        s.active_space = s.open_private_space(false);
+
+        s.remove_favorite(&kept);
+        let record = s.archive.pop().unwrap();
+        assert_eq!(record.tab.id, kept);
+        assert_eq!(record.tab.url, "https://example.org/mail", "at its address");
+        assert_eq!(record.tab.home_url, None, "it comes back as a Today tab");
+        assert_eq!(record.space_id, lasting);
+        s.release_private_profiles();
+
+        s.remove_favorite(&secret);
+        assert!(s.find_tab(&secret).is_none());
+        assert_eq!(s.archive.len(), archived, "no record of a private one");
+        // Its profile is named after the site: it goes with it, and the
+        // engine lets go of its context.
+        assert!(!s.sidebar.profiles.iter().any(|p| p.id == profile));
+        assert!(!s.sidebar.favorites.iter().any(|f| f.profile_id == profile));
+        assert!(s.release_private_profiles().contains(&profile));
+    }
+
+    #[test]
+    fn a_removed_favorite_comes_back_in_the_profile_it_ran_in() {
+        let mut s = state();
+        let work = Some(ChosenProfile::New("Work".into()));
+        let (mail, work) =
+            (s.add_favorite("https://example.org/mail", "example.org", work)).unwrap();
+        let (news, default) =
+            (s.add_favorite("https://example.org/news", "example.org", None)).unwrap();
+        // Both removed while a space of the Work profile is in front.
+        let office = (s.new_space("Office", None, Some(ChosenProfile::Id(work.clone())))).unwrap();
+        s.active_space.clone_from(&office);
+        for id in [&mail, &news] {
+            s.remove_favorite(id);
+            let pos = s.archive.iter().position(|a| &a.tab.id == id).unwrap();
+            s.restore_archived(pos);
+        }
+        assert_eq!(s.profile_for_tab(&mail), Some(work));
+        let own = |id: &str| s.find_tab(id).unwrap().1.profile_id.clone();
+        assert_eq!(own(&mail), None, "the space's own");
+        assert_eq!(s.profile_for_tab(&news), Some(default), "not the space's");
     }
 
     #[test]

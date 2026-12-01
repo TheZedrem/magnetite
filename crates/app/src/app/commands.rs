@@ -338,6 +338,11 @@ pub(super) enum UiCommand {
     RemovePinned {
         id: String,
     },
+    /// A favorite goes for good: to the archive, or without a record if it
+    /// runs in a private profile (`remove_favorite`).
+    RemoveFavorite {
+        id: String,
+    },
     ResetTab {
         id: String,
     },
@@ -1461,6 +1466,7 @@ impl MagnetiteApp {
             UiCommand::Pin { id } => self.set_pinned(engine, &id, true),
             UiCommand::Unpin { id } => self.set_pinned(engine, &id, false),
             UiCommand::RemovePinned { id } => self.remove_pinned(engine, &id),
+            UiCommand::RemoveFavorite { id } => self.remove_favorite(engine, &id),
             UiCommand::ResetTab { id } => {
                 let (home, content) = self.with_state(|s| {
                     let home = s.find_tab(&id).and_then(|(_, t)| t.home_url.clone());
@@ -1954,7 +1960,14 @@ impl MagnetiteApp {
                 self.smart_fetch(engine, &id);
             }
             UiCommand::NewProfile { name, ephemeral } => {
-                let id = self.with_state(|s| s.add_profile(&name, ephemeral));
+                let id = self.with_state(|s| {
+                    let id = s.add_profile(&name, ephemeral);
+                    // Spared by pruning until the command that gives it.
+                    if ephemeral {
+                        s.fresh_private.insert(id.clone());
+                    }
+                    id
+                });
                 self.push_state(engine);
                 return Ok(json!({"id": id}));
             }
@@ -2003,6 +2016,7 @@ impl MagnetiteApp {
             UiCommand::SetSpaceProfile { id, profile } => {
                 // Tabs of that space must reload in the new context.
                 let contents = self.with_state(|s| {
+                    s.fresh_private.remove(&profile);
                     // The private space stays in memory, and its profiles
                     // are for nothing else.
                     let known = s.sidebar.profiles.iter().any(|p| p.id == profile);
@@ -2177,6 +2191,9 @@ impl MagnetiteApp {
             }
             UiCommand::SetTabProfile { id, profile } => {
                 let content = self.with_state(|s| {
+                    if let Some(p) = &profile {
+                        s.fresh_private.remove(p);
+                    }
                     // A tab of the private space keeps its own profile, and
                     // no other tab gets one of those.
                     let private = |p: &String| s.private_profiles.contains(p);
