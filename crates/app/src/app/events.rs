@@ -36,6 +36,12 @@ impl EngineDelegate for MagnetiteApp {
                 magnetite_engine::set_global_privacy_control(
                     self.with_state(|s| s.settings.global_privacy_control),
                 );
+                // Off is Chromium's own choice, which the user may have
+                // changed on Chromium's settings page: left as it is.
+                // Refused, Chromium keeps its own lookups; the trace says so.
+                if self.with_state(|s| s.settings.system_dns) {
+                    magnetite_engine::set_system_dns(true);
+                }
                 engine.set_downloads(&self.with_state(|s| s.settings.downloads.clone()));
                 engine.set_default_zoom(self.with_state(|s| s.settings.page_zoom));
                 engine.set_languages(&self.with_state(|s| s.settings.languages.clone()));

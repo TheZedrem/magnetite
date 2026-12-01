@@ -2,7 +2,7 @@
 import { DeveloperSection } from "./settings/DeveloperSection";
 import { ProtectedVideoSection } from "./settings/ProtectedVideoSection";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AdblockIcon, Archive, Back, BookmarkIcon, BracesIcon, CameraIcon, Close, CodeIcon, CookieIcon, DevicesIcon, InfoIcon, PaletteIcon, Pin, PrivacyIcon, PuzzleIcon, Search, SettingsIcon, SharedIcon, SmartFolderIcon, type IconComponent, KeyIcon, KeyboardIcon, LinkIcon, VideoIcon } from "./Icons";
+import { AdblockIcon, Archive, Back, BookmarkIcon, BracesIcon, CameraIcon, Close, CodeIcon, CookieIcon, DevicesIcon, InfoIcon, NetworkIcon, PaletteIcon, Pin, PrivacyIcon, PuzzleIcon, Search, SettingsIcon, SharedIcon, SmartFolderIcon, type IconComponent, KeyIcon, KeyboardIcon, LinkIcon, VideoIcon } from "./Icons";
 import { SEARCH_ENGINES } from "./settings/searchEngines";
 import { EXTERNAL_LINKS } from "./settings/externalLinks";
 import { ARCHIVE_AFTER, UNLOAD_AFTER } from "./settings/tabTimes";
@@ -78,6 +78,7 @@ const GROUPS: { label: string; sections: Section[] }[] = [
     sections: [
       { id: "developer", label: t("settings.sections.developer.label"), Icon: CodeIcon, title: t("settings.sections.developer.label"), intro: t("settings.sections.developer.intro") },
       { id: "data", label: t("settings.sections.data.label"), Icon: PrivacyIcon, title: t("settings.sections.data.label"), intro: t("settings.sections.data.intro") },
+      { id: "network", label: t("settings.sections.network.label"), Icon: NetworkIcon, title: t("settings.sections.network.label"), intro: t("settings.sections.network.intro") },
       { id: "about", label: t("settings.sections.about.label"), Icon: InfoIcon, title: t("settings.sections.about.title"), intro: t("settings.sections.about.intro") },
     ],
   },
@@ -213,7 +214,7 @@ export function SettingsPage() {
     edits.current++;
     setInfo({ ...info, settings: next });
     // Only what changed: the app keeps the rest as it has it.
-    send({ cmd: "set_settings", settings: patch });
+    return send({ cmd: "set_settings", settings: patch });
   };
   const section = SECTIONS.find((s) => s.id === sectionId) ?? SECTIONS[0]!;
   // A space's own page is headed by the space.
@@ -443,6 +444,14 @@ export function SettingsPage() {
           </Group>
         </>
       )}
+      {sectionId === "network" && (
+        <Group title={t("settings.network.dns.title")}>
+          <SystemDnsToggle on={settings.system_dns} update={update} reload={reload} />
+          <Field side label={t("settings.network.dns.clear.label")} hint={t("settings.network.dns.clear.hint")}>
+            <ClearDnsCache />
+          </Field>
+        </Group>
+      )}
       {sectionId === "shortcuts" && <ShortcutsSection info={info} reload={() => void reload()} />}
       {sectionId === "code" && <SiteCodeSection key={place.item} saved={settings.site_code} open={place.item} save={(code) => update({ site_code: code })} />}
       {sectionId === "about" && <About info={info} update={update} />}
@@ -639,6 +648,34 @@ function ClearHistory({ disabled, onClear }: { disabled: boolean; onClear: () =>
       </button>
       <button className="btn" onClick={() => send({ cmd: "show_history" })}>{t("settings.data.browsing.visited.show")}</button>
     </div>
+  );
+}
+
+/** The switch for the system's DNS. Chromium can refuse the change; the app then keeps the setting as it was, and the hint says so until the next try. */
+function SystemDnsToggle({ on, update, reload }: { on: boolean; update: (patch: { system_dns: boolean }) => Promise<unknown>; reload: () => Promise<unknown> }) {
+  const [refused, setRefused] = useState(false);
+  const hint = t("settings.network.dns.system.hint");
+  const change = (v: boolean) => {
+    setRefused(false);
+    update({ system_dns: v }).catch(() => {
+      setRefused(true);
+      void reload();
+    });
+  };
+  return <Toggle label={t("settings.network.dns.system.label")} hint={refused ? `${t("settings.network.dns.system.refused")} ${hint}` : hint} checked={on} onChange={change} />;
+}
+
+/** Empties Chromium's cache of looked-up addresses, and says how that went until it loses focus. */
+function ClearDnsCache() {
+  const [outcome, setOutcome] = useState<"cleared" | "failed">();
+  const clear = () =>
+    send({ cmd: "clear_dns_cache" })
+      .then((r) => setOutcome(r.cleared ? "cleared" : "failed"))
+      .catch(() => setOutcome("failed"));
+  return (
+    <button className="btn" onClick={() => void clear()} onBlur={() => setOutcome(undefined)}>
+      {outcome ? t(`settings.network.dns.clear.${outcome}`) : t("settings.network.dns.clear.button")}
+    </button>
   );
 }
 

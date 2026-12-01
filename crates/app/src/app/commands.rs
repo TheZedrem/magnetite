@@ -458,6 +458,8 @@ pub(super) enum UiCommand {
     },
     /// Forget every visit.
     ClearHistory,
+    /// Forget every address Chromium has looked up (Settings → Network).
+    ClearDnsCache,
     /// "Open history" from the palette: show it in the sidebar.
     ShowHistory,
     /// Open typed input or an address from Magnetite's UI as a peek over
@@ -1650,6 +1652,9 @@ impl MagnetiteApp {
                 });
                 self.show_state(engine);
             }
+            UiCommand::ClearDnsCache => {
+                return Ok(json!({ "cleared": magnetite_engine::clear_dns_cache() }));
+            }
             UiCommand::ShowHistory => self.handle_shortcut(engine, Shortcut::History),
             UiCommand::OpenPeek { url } => {
                 let url = self.normalise_url(&url);
@@ -2226,6 +2231,7 @@ impl MagnetiteApp {
                 let before = self.with_state(|s| s.settings.adblock.clone());
                 let downloads_before = self.with_state(|s| s.settings.downloads.clone());
                 let devices_before = self.with_state(|s| s.settings.device_order.clone());
+                let dns_before = self.with_state(|s| s.settings.system_dns);
                 let (settings, code_changed) = self.with_state(|s| {
                     let settings = s.settings.patched(patch)?;
                     let code_changed = settings.site_code != s.settings.site_code;
@@ -2244,6 +2250,15 @@ impl MagnetiteApp {
                 Self::apply_devtools_dock(engine, settings.devtools_dock);
                 engine.set_autofill(settings.autofill);
                 magnetite_engine::set_global_privacy_control(settings.global_privacy_control);
+                // Only when it changed: see `set_system_dns`. Refused, the
+                // setting stays as it was (what Chromium took is undone), and
+                // the page hears so once the rest is applied.
+                let dns_refused = settings.system_dns != dns_before
+                    && !magnetite_engine::set_system_dns(settings.system_dns);
+                if dns_refused {
+                    magnetite_engine::set_system_dns(dns_before);
+                    self.with_state(|s| s.settings.system_dns = dns_before);
+                }
                 // Only when they changed.
                 if settings.downloads != downloads_before {
                     engine.set_downloads(&settings.downloads);
@@ -2272,6 +2287,9 @@ impl MagnetiteApp {
                     self.apply_adblock_sites();
                 }
                 self.push_state(engine);
+                if dns_refused {
+                    return Err("Chromium refused the DNS change".into());
+                }
             }
             UiCommand::SetShortcut { action, keys } => {
                 if let Err(error) = self.set_shortcut(engine, action, keys.as_deref()) {
