@@ -10,6 +10,15 @@ bar on top instead: the search field and a menu of the sections. A setting
 whose control has no room beside its name shows it below. Narrower than 320
 points, the page scrolls sideways.
 
+A setting says in one short line what it does, and what follows from it
+where something does. What is wanted once and not at every visit (how it
+works underneath, the exceptions) is behind "More about this" at the end of
+that line, as is more about a section under its heading: a click shows it in
+a bubble over the page, so nothing below moves, and a click beside it, on
+the link again or Esc closes it. The search finds a setting by that text
+too. A switch with such a link is turned by its name and by itself, not by
+its line.
+
 A right-click shows no page menu (Back, Reload, Inspect and the like), as on
 Magnetite's other pages: only in a text field does it show the text menu
 (Undo, Cut, Copy, Paste, Select All), and on selected text Copy.
@@ -113,11 +122,13 @@ Four sections of the group Organization:
   pointer rests on it). A click opens a list of the spaces to tick, as
   many as wanted, which stays open meanwhile; "Every space" on top
   unticks them all, and so does unticking the last one.
-- **Bookmarks**: the bookmarks of one space, chosen from a list that
-  starts with the space in front (`magnetite://ui/settings#bookmarks=<id>`
-  starts with that space): how many, "Add pinned tabs to bookmarks" (copy
-  or move) and "Delete bookmarks…"; and the bookmarks as a file, to import
-  into that space and to export (`bookmarks.md`).
+- **Bookmarks**: one card for the bookmarks of one space, chosen from a
+  list that starts with the space in front
+  (`magnetite://ui/settings#bookmarks=<id>` starts with that space): how
+  many, "Add pinned tabs to bookmarks" (copy or move), "Import a bookmarks
+  file" into that space and "Delete bookmarks"; the texts name the space,
+  in its color. A second card exports the bookmarks of any spaces to a
+  file (`bookmarks.md`).
 
 The page of a space (`magnetite://ui/settings#spaces=<id>`) is headed by
 the space's own icon and name, with a line that says the page is about

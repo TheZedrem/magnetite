@@ -179,9 +179,9 @@ export function ShortcutsSection({ info, reload }: { info: Info; reload: () => v
   return (
     <>
       <Group>
-        <Field label={t("settings.shortcuts.conflict.label")} hint={t("settings.shortcuts.conflict.hint")} />
+        <Field label={t("settings.shortcuts.conflict.label")} hint={t("settings.shortcuts.conflict.hint")} help={t("settings.shortcuts.conflict.hint_help")} />
       </Group>
-      <Group title={t("settings.shortcuts.sites.title")} hint={t("settings.shortcuts.sites.hint")}>
+      <Group title={t("settings.shortcuts.sites.title")} hint={t("settings.shortcuts.sites.hint")} help={t("settings.shortcuts.sites.hint_help")}>
         <form className="set-row flex items-center gap-3" data-search-row onSubmit={(e) => { e.preventDefault(); addSite(); }}>
           <input className="field flex-1" aria-label={t("settings.shortcuts.sites.add_label")} placeholder="example.org" spellCheck={false} autoCapitalize="off" value={newSite} onChange={(e) => setNewSite(e.target.value)} />
           <button className="btn sm" type="submit" disabled={!newSite.trim()}>{t("settings.shortcuts.sites.add")}</button>
@@ -221,7 +221,7 @@ export function ShortcutsSection({ info, reload }: { info: Info; reload: () => v
         </div>
       </Group>
       <Group>
-        <Field side label={t("settings.shortcuts.reset_all.label")} hint={t("settings.shortcuts.reset_all.hint")}>
+        <Field side label={t("settings.shortcuts.reset_all.label")} hint={t("settings.shortcuts.reset_all.hint")} help={t("settings.shortcuts.reset_all.hint_help")}>
           <button className="btn" disabled={!changed} title={t("settings.shortcuts.reset_all.title")} onClick={() => reset()}>{t("settings.shortcuts.reset_all.button")}</button>
         </Field>
       </Group>

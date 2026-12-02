@@ -61,7 +61,7 @@ export function AutofillSection({ info, update }: { info: Info; update: (patch: 
       </Feature>
       <Toggle
         label={t("autofill.passwords.breach")}
-        hint={t("autofill.passwords.breach_hint")}
+        hint={t("autofill.passwords.breach_hint")} help={t("autofill.passwords.breach_hint_help")}
         checked={autofill.breach_check}
         onChange={(breach_check) => set({ breach_check })}
       />

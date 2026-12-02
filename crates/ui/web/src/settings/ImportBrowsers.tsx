@@ -5,7 +5,7 @@ import { rich, t } from "../i18n";
 import { WarningIcon } from "../Icons";
 import { Field } from "./fields";
 import { PickList } from "./PickList";
-import { spaceOptions } from "./SpacesSection";
+import { SpaceName, spaceOptions } from "./SpacesSection";
 import type { Info } from "./types";
 
 /** Browsers on this computer to import from; every import adds spaces. */
@@ -34,7 +34,7 @@ export function ImportBrowsers() {
   return (
     <Field
       label={t("import.browsers.label")}
-      hint={t("import.browsers.hint")}
+      hint={t("import.browsers.hint")} help={t("import.browsers.hint_help")}
     >
       {sources?.length === 0 && <p className="set-hint">{t("import.browsers.none_found")}</p>}
       {sources && sources.length > 0 && (
@@ -87,25 +87,19 @@ export function ImportBlockedNotice({ browser, retry }: { browser: string; retry
   );
 }
 
-/** A bookmarks file, as Safari and other browsers export it: its bookmarks join those of the space chosen (`current` at first). `imported` hears when some were added. */
+/** A bookmarks file, as Safari and other browsers export it: its bookmarks join those of `space`. `imported` hears when some were added. */
 type Space = Info["spaces"][number];
 
-export function ImportBookmarksFile({ spaces, current, imported }: { spaces: Space[]; current: string; imported?: () => Promise<unknown> }) {
+export function ImportBookmarksFile({ space, imported }: { space: Space; imported?: () => Promise<unknown> }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ text: string; failed: boolean } | null>(null);
-  // The space the bookmarks go to: the one in front, until another is chosen.
-  const [chosen, setChosen] = useState<string | null>(null);
-  const space = spaces.find((s) => s.id === chosen) ?? spaces.find((s) => s.id === current) ?? spaces[0];
   const read = async (file: File) => {
     setBusy(true);
     setResult(null);
     try {
-      const r = await send({ cmd: "import_bookmarks", html: await file.text(), space: space?.id });
-      const text = space
-        ? (r.bookmarks ? t("import.file.added", { count: r.bookmarks, space: space.title }) : t("import.file.none_added", { space: space.title }))
-        : (r.bookmarks ? t("import.file.added_current", { count: r.bookmarks }) : t("import.file.none_added_current"));
-      setResult({ text, failed: false });
+      const r = await send({ cmd: "import_bookmarks", html: await file.text(), space: space.id });
+      setResult({ text: r.bookmarks ? t("import.file.added", { count: r.bookmarks, space: space.title }) : t("import.file.none_added", { space: space.title }), failed: false });
       // The page counts the bookmarks of its space: it reads them again.
       void imported?.().catch(() => undefined);
     } catch (e: unknown) {
@@ -115,9 +109,12 @@ export function ImportBookmarksFile({ spaces, current, imported }: { spaces: Spa
     }
   };
   return (
+    <>
     <Field
+      side
       label={t("import.file.label")}
-      hint={t("import.file.hint")}
+      hint={rich("import.file.hint", { space: <SpaceName space={space} /> })}
+      help={t("import.file.hint_help", { space: space.title })}
     >
       <input
         ref={input}
@@ -131,17 +128,10 @@ export function ImportBookmarksFile({ spaces, current, imported }: { spaces: Spa
           if (file) void read(file);
         }}
       />
-      <div className="flex flex-wrap items-center gap-2">
-        {spaces.length > 1 && (
-          <>
-            <span className="text-[13px] text-[var(--muted)]">{t("import.file.into")}</span>
-            <PickList options={spaceOptions(spaces)} chosen={space ? [space.id] : []} label={t("import.file.space_label")} width={200} onChoose={([to]) => to && setChosen(to)} />
-          </>
-        )}
-        <button className="btn" disabled={busy} onClick={() => input.current?.click()}>{busy ? t("import.file.importing") : t("import.file.choose")}</button>
-      </div>
-      {result && <p className="set-hint" role="status" style={result.failed ? { color: "var(--danger)" } : undefined}>{result.text}</p>}
+      <button className="btn" disabled={busy} onClick={() => input.current?.click()}>{busy ? t("import.file.importing") : t("import.file.choose")}</button>
     </Field>
+    {result && <p className="set-row set-hint" role="status" style={{ marginTop: 0, ...(result.failed ? { color: "var(--danger)" } : undefined) }}>{result.text}</p>}
+    </>
   );
 }
 
@@ -178,7 +168,7 @@ export function ExportBookmarks({ spaces }: { spaces: Space[] }) {
     }
   };
   return (
-    <Field label={t("import.export.label")} hint={t("import.export.hint")}>
+    <Field label={t("import.export.label")} hint={t("import.export.hint")} help={t("import.export.hint_help")}>
       <div className="flex flex-wrap items-center gap-2">
         {spaces.length > 1 && (
           <PickList several none={t("import.export.all_spaces")} options={spaceOptions(spaces)} chosen={from} label={t("import.export.spaces_label")} width={200} onChoose={setChosen} />

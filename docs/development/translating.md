@@ -67,6 +67,12 @@ magnetite_ui::t!("menu.file.title")               // &'static str
 magnetite_ui::t!("app.sync.failed", reason = e)   // String; placeholders in English's order
 ```
 
+A text of Settings that explains more than its line should (`hint`,
+`intro`) has a second key ending in `_help` beside it: `hint_help`,
+`intro_help`. Settings shows it on demand, behind "More about this"
+(`Hint` in `settings/fields.tsx`); a blank line in it starts a new
+paragraph. A language that leaves a `_help` text empty has no link there.
+
 Keys and placeholders are checked from English: in TypeScript by the
 typecheck, in Rust by the compiler. Rust has no plural texts. A translation
 may lag behind; `pnpm locales` lists what it lacks.

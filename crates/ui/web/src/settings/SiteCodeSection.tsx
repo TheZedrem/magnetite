@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Close } from "../Icons";
 import type { SiteCode } from "../bridge";
 import { t } from "../i18n";
-import { Switch } from "./fields";
+import { Hint, Switch } from "./fields";
 
 /** The most sites the app keeps (`MAX_CODE_SITES`). */
 const MAX_SITES = 200;
@@ -81,9 +81,9 @@ export function SiteCodeSection({ saved, open, save }: { saved: SiteCode[]; open
         );
       })}
       <div className="set-card set-group"><div className="set-row flex items-center gap-4" data-search-row>
-        <p className="set-hint min-w-0 flex-1" style={{ marginTop: 0 }} data-search-name>
-          {t("siteCode.intro")}
-        </p>
+        <div className="min-w-0 flex-1 [&>.set-hint]:mt-0" data-search-name>
+          <Hint hint={t("siteCode.intro")} help={t("siteCode.intro_help")} />
+        </div>
         <button className="btn" data-search-name disabled={rows.length >= MAX_SITES} title={rows.length >= MAX_SITES ? t("siteCode.full", { max: MAX_SITES }) : undefined} onClick={() => setRows((list) => [...list, { site: "", css: "", js: "", enabled: true }])}>{t("siteCode.add")}</button>
       </div></div>
     </>

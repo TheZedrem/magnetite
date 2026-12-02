@@ -12,7 +12,7 @@ import { AdblockSection } from "./settings/AdblockSection";
 import { AutofillSection } from "./settings/AutofillSection";
 import { AppearanceSection } from "./settings/AppearanceSection";
 import { ExtensionsSection } from "./settings/ExtensionsSection";
-import { Field, Group, Toggle } from "./settings/fields";
+import { Field, Group, Hint, Toggle } from "./settings/fields";
 import { SpaceIcon } from "./Glyphs";
 import { BookmarksSection } from "./settings/BookmarksSection";
 import { ImportBrowsers } from "./settings/ImportBrowsers";
@@ -31,7 +31,8 @@ import { t } from "./i18n";
 
 /** The Chrome Web Store's extensions section. */
 
-type Section = { id: string; label: string; Icon: IconComponent; title: string; intro: string };
+/** `help`: more about the section, shown on demand under its intro. */
+type Section = { id: string; label: string; Icon: IconComponent; title: string; intro: string; help?: string };
 
 /** The groups of the list; the first one, the overall settings, has no name. */
 const GROUPS: { label: string; sections: Section[] }[] = [
@@ -51,18 +52,18 @@ const GROUPS: { label: string; sections: Section[] }[] = [
       { id: "search", label: t("settings.sections.search.label"), Icon: Search, title: t("settings.sections.search.label"), intro: t("settings.sections.search.intro") },
       { id: "adblock", label: t("settings.sections.adblock.label"), Icon: AdblockIcon, title: t("settings.sections.adblock.label"), intro: t("settings.sections.adblock.intro") },
       { id: "video", label: t("settings.sections.video.label"), Icon: VideoIcon, title: t("settings.sections.video.label"), intro: t("settings.sections.video.intro") },
-      { id: "permissions", label: t("settings.sections.permissions.label"), Icon: CameraIcon, title: t("settings.sections.permissions.label"), intro: t("settings.sections.permissions.intro") },
+      { id: "permissions", label: t("settings.sections.permissions.label"), Icon: CameraIcon, title: t("settings.sections.permissions.label"), intro: t("settings.sections.permissions.intro"), help: t("settings.sections.permissions.intro_help") },
       { id: "autofill", label: t("settings.sections.autofill.label"), Icon: KeyIcon, title: t("settings.sections.autofill.label"), intro: t("settings.sections.autofill.intro") },
-      { id: "code", label: t("settings.sections.code.label"), Icon: BracesIcon, title: t("settings.sections.code.label"), intro: t("settings.sections.code.intro") },
+      { id: "code", label: t("settings.sections.code.label"), Icon: BracesIcon, title: t("settings.sections.code.label"), intro: t("settings.sections.code.intro"), help: t("settings.sections.code.intro_help") },
     ],
   },
   {
     label: t("settings.groups.organization"),
     sections: [
-      { id: "spaces", label: t("settings.sections.spaces.label"), Icon: SharedIcon, title: t("settings.sections.spaces.label"), intro: t("settings.sections.spaces.intro") },
-      { id: "profiles", label: t("settings.sections.profiles.label"), Icon: CookieIcon, title: t("settings.sections.profiles.label"), intro: t("settings.sections.profiles.intro") },
-      { id: "favorites", label: t("settings.sections.favorites.label"), Icon: Pin, title: t("settings.sections.favorites.label"), intro: t("settings.sections.favorites.intro") },
-      { id: "bookmarks", label: t("settings.sections.bookmarks.label"), Icon: BookmarkIcon, title: t("settings.sections.bookmarks.label"), intro: t("settings.sections.bookmarks.intro") },
+      { id: "spaces", label: t("settings.sections.spaces.label"), Icon: SharedIcon, title: t("settings.sections.spaces.label"), intro: t("settings.sections.spaces.intro"), help: t("settings.sections.spaces.intro_help") },
+      { id: "profiles", label: t("settings.sections.profiles.label"), Icon: CookieIcon, title: t("settings.sections.profiles.label"), intro: t("settings.sections.profiles.intro"), help: t("settings.sections.profiles.intro_help") },
+      { id: "favorites", label: t("settings.sections.favorites.label"), Icon: Pin, title: t("settings.sections.favorites.label"), intro: t("settings.sections.favorites.intro"), help: t("settings.sections.favorites.intro_help") },
+      { id: "bookmarks", label: t("settings.sections.bookmarks.label"), Icon: BookmarkIcon, title: t("settings.sections.bookmarks.label"), intro: t("settings.sections.bookmarks.intro"), help: t("settings.sections.bookmarks.intro_help") },
       { id: "smart", label: t("settings.sections.smart.label"), Icon: SmartFolderIcon, title: t("settings.sections.smart.label"), intro: t("settings.sections.smart.intro") },
     ],
   },
@@ -239,7 +240,7 @@ export function SettingsPage() {
       {sectionId === "general" && (
         <>
           <Group title={t("settings.general.windows.title")}>
-          <Toggle label={t("settings.general.windows.several.label")} hint={t("settings.general.windows.several.hint")} checked={settings.several_windows} onChange={(v) => update({ several_windows: v })} />
+          <Toggle label={t("settings.general.windows.several.label")} hint={t("settings.general.windows.several.hint")} help={t("settings.general.windows.several.hint_help")} checked={settings.several_windows} onChange={(v) => update({ several_windows: v })} />
           {settings.several_windows && <Toggle label={t("settings.general.windows.private_window.label")} hint={t("settings.general.windows.private_window.hint")} checked={settings.private_window} onChange={(v) => update({ private_window: v })} />}
           <Toggle label={t("settings.general.windows.panel_autoclose.label")} hint={t("settings.general.windows.panel_autoclose.hint")} checked={settings.panel_autoclose} onChange={(v) => update({ panel_autoclose: v })} />
           <Toggle label={t("settings.general.windows.auto_pip.label")} hint={t("settings.general.windows.auto_pip.hint")} checked={settings.auto_pip} onChange={(v) => update({ auto_pip: v })} />
@@ -283,7 +284,7 @@ export function SettingsPage() {
               <option value="switch">{t("settings.links.pages.new_tab.switch")}</option>
             </select>
           </Field>
-          <Field side label={t("settings.links.pages.place.label")} hint={t("settings.links.pages.place.hint")}>
+          <Field side label={t("settings.links.pages.place.label")} hint={t("settings.links.pages.place.hint")} help={t("settings.links.pages.place.hint_help")}>
             <select className="field" value={settings.new_tab_place} onChange={(e) => update({ new_tab_place: e.target.value as Settings["new_tab_place"] })}>
               <option value="top">{t("settings.links.pages.place.top")}</option>
               <option value="below">{t("settings.links.pages.place.below")}</option>
@@ -291,7 +292,7 @@ export function SettingsPage() {
           </Field>
           </Group>
           <Group title={t("settings.links.trackers.title")}>
-          <Toggle label={t("settings.links.trackers.opened.label")} hint={t("settings.links.trackers.opened.hint")} checked={settings.strip_trackers_on_open} onChange={(v) => update({ strip_trackers_on_open: v })} />
+          <Toggle label={t("settings.links.trackers.opened.label")} hint={t("settings.links.trackers.opened.hint")} help={t("settings.links.trackers.opened.hint_help")} checked={settings.strip_trackers_on_open} onChange={(v) => update({ strip_trackers_on_open: v })} />
           <Toggle label={t("settings.links.trackers.copied.label")} hint={t("settings.links.trackers.copied.hint")} checked={settings.strip_trackers} onChange={(v) => update({ strip_trackers: v })} />
           </Group>
         </>
@@ -341,7 +342,7 @@ export function SettingsPage() {
               ))}
             </div>
           </Field>
-          <Field side label={t("settings.tabs.getting_around.ctrl_tab.label", { ctrl })} hint={t("settings.tabs.getting_around.ctrl_tab.hint", { ctrl })}>
+          <Field side label={t("settings.tabs.getting_around.ctrl_tab.label", { ctrl })} hint={t("settings.tabs.getting_around.ctrl_tab.hint")} help={t("settings.tabs.getting_around.ctrl_tab.hint_help", { ctrl })}>
             <div className="seg">
               {([["recent", t("settings.tabs.getting_around.ctrl_tab.recent")], ["sidebar", t("settings.tabs.getting_around.ctrl_tab.sidebar")]] as const).map(([order, label]) => (
                 <button key={order} data-on={settings.tab_order === order || undefined} aria-pressed={settings.tab_order === order} onClick={() => update({ tab_order: order })}>{label}</button>
@@ -408,7 +409,7 @@ export function SettingsPage() {
           <Toggle label={t("settings.extensions.inside_pages.chrome_toolbar.label")} hint={t("settings.extensions.inside_pages.chrome_toolbar.hint")} checked={settings.chrome_toolbar} onChange={(v) => update({ chrome_toolbar: v })} />
           </Group>
           <Group title={t("settings.extensions.unpacked.title")}>
-          <Toggle label={t("settings.extensions.unpacked.keep.label")} hint={t("settings.extensions.unpacked.keep.hint")} checked={settings.keep_unpacked_extensions} onChange={(v) => update({ keep_unpacked_extensions: v })} />
+          <Toggle label={t("settings.extensions.unpacked.keep.label")} hint={t("settings.extensions.unpacked.keep.hint")} help={t("settings.extensions.unpacked.keep.hint_help")} checked={settings.keep_unpacked_extensions} onChange={(v) => update({ keep_unpacked_extensions: v })} />
           </Group>
         </>
       )}
@@ -419,7 +420,8 @@ export function SettingsPage() {
           <Retention
             key={settings.history_days}
             label={t("settings.data.browsing.history.label")}
-            hint={t("settings.data.browsing.history.hint", { limit: 25_000 })}
+            hint={t("settings.data.browsing.history.hint")}
+            help={t("settings.data.browsing.history.hint_help", { limit: 25_000 })}
             presets={[7, 30, 90, 365]}
             special={t("settings.data.browsing.history.none")}
             days={settings.history_days}
@@ -440,7 +442,7 @@ export function SettingsPage() {
             <ThirdPartyCookiesToggle on={settings.block_third_party_cookies} update={update} reload={reload} />
           </Group>
           <Group title={t("settings.data.told.title")}>
-            <Toggle label={t("settings.data.told.gpc.label")} hint={t("settings.data.told.gpc.hint")} checked={settings.global_privacy_control} onChange={(v) => update({ global_privacy_control: v })} />
+            <Toggle label={t("settings.data.told.gpc.label")} hint={t("settings.data.told.gpc.hint")} help={t("settings.data.told.gpc.hint_help")} checked={settings.global_privacy_control} onChange={(v) => update({ global_privacy_control: v })} />
           </Group>
           <Group title={t("settings.data.talks.title")} hint={t("settings.data.talks.hint")}>
             <ul className="set-list set-talks">
@@ -468,7 +470,7 @@ export function SettingsPage() {
       {sectionId === "network" && (
         <Group title={t("settings.network.dns.title")}>
           <SystemDnsToggle on={settings.system_dns} update={update} reload={reload} />
-          <Field side label={t("settings.network.dns.clear.label")} hint={t("settings.network.dns.clear.hint")}>
+          <Field side label={t("settings.network.dns.clear.label")} hint={t("settings.network.dns.clear.hint")} help={t("settings.network.dns.clear.hint_help")}>
             <ClearDnsCache />
           </Field>
         </Group>
@@ -545,7 +547,7 @@ export function SettingsPage() {
                 )}
                 <div>
                   <h1 ref={heading} tabIndex={-1} className="text-[22px] font-semibold tracking-[-0.01em] outline-none">{ownSpace?.title ?? (ownFavorite ? favoriteName(ownFavorite) : ownProfile ? profileName(ownProfile) : section.title)}</h1>
-                  <p className="mt-1 max-w-[560px] text-[14px] leading-5 text-[var(--muted)]">{ownSpace ? t("settings.page.space_intro") : ownFavorite ? t("settings.page.favorite_intro") : ownProfile ? t("settings.page.profile_intro") : section.intro}</p>
+                  <Hint className="mt-1 max-w-[560px] text-[14px] leading-5 text-[var(--muted)]" hint={ownSpace ? t("settings.page.space_intro") : ownFavorite ? t("settings.page.favorite_intro") : ownProfile ? t("settings.page.profile_intro") : section.intro} help={ownSpace || ownFavorite || ownProfile ? undefined : section.help} />
                 </div>
               </header>
               {searching && (
@@ -603,9 +605,10 @@ const daysLabel = (days: number) => (days === 365 ? t("settings.times.years", { 
  * days. A typed number is saved on Enter or when the field is left, not
  * while typing: a shorter period deletes records within a minute.
  */
-function Retention({ label, hint, presets, special, days, save }: {
+function Retention({ label, hint, help, presets, special, days, save }: {
   label: string;
   hint: string;
+  help?: string;
   presets: number[];
   special: string;
   days: number;
@@ -620,7 +623,7 @@ function Retention({ label, hint, presets, special, days, save }: {
     if (valid && typed !== days) save(typed);
   };
   return (
-    <Field side label={label} hint={hint}>
+    <Field side label={label} hint={hint} help={help}>
       <div className="flex flex-wrap items-center gap-2">
         <select
           className="field"
@@ -683,7 +686,7 @@ function ThirdPartyCookiesToggle({ on, update, reload }: { on: boolean; update: 
       void reload();
     });
   };
-  return <Toggle label={t("settings.data.tracking.third_party_cookies.label")} hint={refused ? `${t("settings.data.tracking.third_party_cookies.refused")} ${hint}` : hint} checked={on} onChange={change} />;
+  return <Toggle label={t("settings.data.tracking.third_party_cookies.label")} hint={refused ? `${t("settings.data.tracking.third_party_cookies.refused")} ${hint}` : hint} help={t("settings.data.tracking.third_party_cookies.hint_help")} checked={on} onChange={change} />;
 }
 
 /** The switch for the system's DNS. Chromium can refuse the change; the app then keeps the setting as it was, and the hint says so until the next try. */
@@ -697,7 +700,7 @@ function SystemDnsToggle({ on, update, reload }: { on: boolean; update: (patch: 
       void reload();
     });
   };
-  return <Toggle label={t("settings.network.dns.system.label")} hint={refused ? `${t("settings.network.dns.system.refused")} ${hint}` : hint} checked={on} onChange={change} />;
+  return <Toggle label={t("settings.network.dns.system.label")} hint={refused ? `${t("settings.network.dns.system.refused")} ${hint}` : hint} help={t("settings.network.dns.system.hint_help")} checked={on} onChange={change} />;
 }
 
 /** Empties Chromium's cache of looked-up addresses, and says how that went until it loses focus. */
@@ -784,7 +787,7 @@ function ClearBrowsingData({ info, reload }: { info: Info; reload: () => Promise
     });
   };
   return (
-    <Field side label={t("settings.data.browsing.site_data.label")} hint={t("settings.data.browsing.site_data.hint")}>
+    <Field side label={t("settings.data.browsing.site_data.label")} hint={t("settings.data.browsing.site_data.hint")} help={t("settings.data.browsing.site_data.hint_help")}>
       <div className="flex flex-wrap gap-2">
         {logins.length > 1 && (
           <ProfilePick info={info} profiles={logins} value={profile} onChoose={setChosen} />
@@ -822,7 +825,7 @@ function WebLanguages({ saved, save }: { saved: string[]; save: (languages: stri
   const twice = (tag: string) => tag.toLowerCase().split("-").some((part, i, all) => part.length > 3 && all.indexOf(part) !== i);
   const wrong = typed.filter((tag) => !LANGUAGE_TAG.test(tag) || twice(tag));
   return (
-    <Field label={t("settings.general.languages.web.label")} hint={t("settings.general.languages.web.hint")}>
+    <Field label={t("settings.general.languages.web.label")} hint={t("settings.general.languages.web.hint")} help={t("settings.general.languages.web.hint_help")}>
       <input
         className="field mono"
         value={text}
@@ -902,7 +905,7 @@ function LinkRules({ saved, spaces, save }: { saved: LinkRule[]; spaces: Info["s
     return next;
   };
   return (
-    <Field label={t("settings.links.other_apps.rules.label")} hint={t("settings.links.other_apps.rules.hint")}>
+    <Field label={t("settings.links.other_apps.rules.label")} hint={t("settings.links.other_apps.rules.hint")} help={t("settings.links.other_apps.rules.hint_help")}>
       <div className="space-y-2">
         {rows.map((r, i) => {
           // A row just added says nothing until something is typed.

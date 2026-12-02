@@ -58,8 +58,8 @@ The command bar finds bookmarks too (`command-bar.md`).
 - Bookmarks of other browsers come in as bookmarks of the imported space,
   in their folders ("Bookmarks bar", "Other bookmarks" and so on,
   `import.md`).
-- A bookmarks file adds its bookmarks to the space chosen for it, the
-  current one unless another is chosen (`import.md`).
+- A bookmarks file adds its bookmarks to the space Settings → Bookmarks
+  shows (`import.md`).
 - **Settings → Bookmarks → Export bookmarks** writes the bookmarks of
   all spaces, or of the spaces ticked (one or several), to a file where
   downloads go
@@ -81,8 +81,8 @@ The command bar finds bookmarks too (`command-bar.md`).
 - Settings → Bookmarks shows the bookmarks of one space, the space in
   front until another is chosen from its list (`settings.md`). For that
   space's bookmarks it has:
-  - **Delete bookmarks…** (click again to confirm): all of them, folders
-    included.
+  - **Delete bookmarks → Delete…** (click again to confirm): all of them,
+    folders included.
   - **Add pinned tabs to bookmarks → Copy**: every pinned tab becomes a
     bookmark of its pinned page, in the folders it is pinned in; an
     address that is a bookmark already is left out, and so is a smart

@@ -1,7 +1,8 @@
 {
   "browsers": {
     "label": "Aus einem anderen Browser importieren",
-    "hint": "Magnetite legt für jeden Space oder Workspace dieses Browsers einen Space mit dessen Tabs, Tabgruppen und Lesezeichen an. Ein Profil ohne Spaces und Workspaces wird zu einem eigenen Space. Deine Seitenleiste bleibt unverändert. Passwörter, Cookies und Erweiterungen werden nicht übernommen, und nichts verlässt diesen Computer.",
+    "hint": "Legt für jeden Space, jeden Workspace oder jedes Profil dieses Browsers einen Space mit dessen Tabs, Tabgruppen und Lesezeichen an. Nichts verlässt diesen Computer.",
+    "hint_help": "Ein Profil wird nur dann zu einem Space, wenn es weder Spaces noch Workspaces hat. Deine Seitenleiste bleibt unverändert. Passwörter, Cookies und Erweiterungen werden nicht übernommen.",
     "none_found": "Auf diesem Computer wurde kein anderer Browser gefunden.",
     "importing": "{browser} wird importiert …",
     "added": "{browser}: {spaces} mit {tabs} hinzugefügt.",
@@ -22,21 +23,18 @@
   },
   "file": {
     "label": "Lesezeichendatei importieren",
-    "hint": "Die Datei, die ein Browser mit „Lesezeichen exportieren“ erstellt (Safari: Ablage → Exportieren → Lesezeichen …), oder eine unten exportierte JSON- oder CSV-Datei. Die Lesezeichen werden dem gewählten Space hinzugefügt; Adressen, die es dort schon gibt, werden übersprungen.",
-    "into": "In",
-    "space_label": "Space für die Lesezeichen",
+    "hint": "Eine HTML-Datei aus einem anderen Browser oder eine JSON- oder CSV-Datei aus Magnetite. Ihre Lesezeichen kommen in {space}.",
+    "hint_help": "Andere Browser erstellen die Datei mit „Lesezeichen exportieren“ (Safari: Ablage → Exportieren → Lesezeichen …). Adressen, die es in {space} schon gibt, werden übersprungen.",
     "importing": "Wird importiert …",
     "choose": "Datei auswählen …",
     "added_one": "{count} Lesezeichen zu {space} hinzugefügt.",
     "added_other": "{count} Lesezeichen zu {space} hinzugefügt.",
-    "added_current_one": "{count} Lesezeichen zum aktuellen Space hinzugefügt.",
-    "added_current_other": "{count} Lesezeichen zum aktuellen Space hinzugefügt.",
-    "none_added": "Alle Lesezeichen dieser Datei sind schon in {space}.",
-    "none_added_current": "Alle Lesezeichen dieser Datei sind schon im aktuellen Space."
+    "none_added": "Alle Lesezeichen dieser Datei sind schon in {space}."
   },
   "export": {
     "label": "Lesezeichen exportieren",
-    "hint": "Speichert die Lesezeichen aller deiner Spaces oder nur der ausgewählten als Datei. HTML kann jeder Browser importieren, JSON und CSV sind für den eigenen Gebrauch. Tabs und Favoriten sind keine Lesezeichen und daher nicht enthalten.",
+    "hint": "Alle deine Lesezeichen oder die der gewählten Spaces als eine Datei.",
+    "hint_help": "HTML kann jeder Browser importieren, JSON und CSV sind für den eigenen Gebrauch. Tabs und Favoriten sind keine Lesezeichen und daher nicht enthalten.",
     "all_spaces": "Alle Spaces",
     "spaces_label": "Zu exportierende Spaces",
     "format": "Format",

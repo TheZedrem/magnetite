@@ -23,7 +23,7 @@ const POLL_MS = 500;
  */
 function SpacesOnThisDevice({ info, reload }: { info: Info; reload: () => Promise<Info> }) {
   return (
-    <Field label={t("sync.spaces.label")} hint={t("sync.spaces.hint")}>
+    <Field label={t("sync.spaces.label")} hint={t("sync.spaces.hint")} help={t("sync.spaces.hint_help")}>
       <div className="iso-list">
         {info.spaces.map((sp) => (
           <label key={sp.id} className="iso-row" data-search-row>
@@ -149,7 +149,7 @@ export function SyncSection({ info, reload, job, setJob, spaces = true, only }: 
         <Group>
         {spaces && <SpacesOnThisDevice info={info} reload={reload} />}
 
-        <Field label={t("sync.code.label")} hint={t("sync.code.hint")}>
+        <Field label={t("sync.code.label")} hint={t("sync.code.hint")} help={t("sync.code.hint_help")}>
           {/* Found by the buttons that lead here, also once the code shows and they are gone. */}
           <span hidden data-search-name>{t("sync.code.show")} {t("sync.create.start")}</span>
           {code ? (

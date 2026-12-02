@@ -37,6 +37,11 @@ function freshProfileName(info: Info, name: string) {
   return fresh;
 }
 
+/** The name of a space inside a sentence, in the space's colour. */
+export function SpaceName({ space }: { space: Space }) {
+  return <span className="font-medium" style={{ color: accentCss(space.accent ?? undefined) }}>{space.title}</span>;
+}
+
 /** The spaces as choices, each with its icon and its colour. */
 export function spaceOptions(spaces: Space[]): PickOption[] {
   return spaces.map((sp) => ({ value: sp.id, label: sp.title, icon: <SpaceIcon space={sp} size={12} />, color: accentCss(sp.accent ?? undefined) }));
@@ -231,7 +236,7 @@ function SpaceList({ info, reload, open }: { info: Info; reload: () => Promise<u
   };
   const sorting = useSorting(landing, move);
   return (
-      <Group title={t("spaces.list.title")} hint={t("spaces.list.hint")}>
+      <Group title={t("spaces.list.title")} hint={t("spaces.list.hint")} help={t("spaces.list.hint_help")}>
         {info.spaces.map((sp, i) => {
           const profile = info.profiles.find((p) => p.id === sp.profile_id);
           return (
@@ -290,7 +295,7 @@ function SpaceList({ info, reload, open }: { info: Info; reload: () => Promise<u
           </div>
           );
         })}
-        <Field label={t("spaces.list.new.label")} hint={t("spaces.list.new.hint")}>
+        <Field label={t("spaces.list.new.label")} hint={t("spaces.list.new.hint")} help={t("spaces.list.new.hint_help")}>
           <div className="flex flex-wrap gap-2">
             {/* The name gives way to the profile, which shows its choice whole. */}
             <input className="field" style={{ flex: "1 1 160px", maxWidth: 280 }} value={name} placeholder={t("spaces.list.new.name")} maxLength={80} aria-label={t("spaces.list.new.name_label")} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
@@ -353,13 +358,13 @@ function ProfilePage({ info, profile: p, reload, open }: { info: Info; profile: 
             />
           )}
         </Field>
-        <Field label={t("spaces.profiles.page.colour")} hint={p.is_default ? t("spaces.profiles.page.colour_main_hint") : t("spaces.profiles.page.colour_hint")}>
+        <Field label={t("spaces.profiles.page.colour")} hint={p.is_default ? t("spaces.profiles.page.colour_main_hint") : t("spaces.profiles.page.colour_hint")} help={t("spaces.profiles.page.colour_hint_help")}>
           <div className="flex min-h-8 items-center" role="group" aria-label={t("spaces.profiles.colour_label", { name: profileName(p) })}>
             <ColourSwatches value={p.color} onPick={setColour} onNone={p.is_default ? () => setColour(null) : undefined} />
           </div>
         </Field>
       </Group>
-      <Group title={t("spaces.profiles.page.used_by")}>
+      <Group title={t("spaces.profiles.page.used_by")} help={t("spaces.profiles.page.used_by_help")}>
         <Field label={t("spaces.profiles.used_by_spaces")}>
           {spaces.length > 0 ? (
             <div className="set-profile-uses">
@@ -391,7 +396,7 @@ function ProfilePage({ info, profile: p, reload, open }: { info: Info; profile: 
       </Group>
       {!p.is_default && (
         <Group>
-          <Field side label={t("spaces.profiles.page.delete")} hint={used ? t("spaces.profiles.page.delete_used") : t("spaces.profiles.delete_title")}>
+          <Field side label={t("spaces.profiles.page.delete")} hint={used ? t("spaces.profiles.page.delete_used") : t("spaces.profiles.delete_title")} help={t("spaces.profiles.page.delete_help")}>
             <button
               className="btn"
               disabled={used}
@@ -432,7 +437,7 @@ function ProfileList({ info, reload, open }: { info: Info; reload: () => Promise
   const sorting = useSorting(landing, move);
   return (
     <>
-      <Group title={t("spaces.profiles.title")} hint={t("spaces.profiles.hint")}>
+      <Group title={t("spaces.profiles.title")} hint={t("spaces.profiles.hint")} help={t("spaces.profiles.hint_help")}>
         {kept.map((p, i) => {
           const { spaces, favorites } = usesOf(info, p.id);
           const name = profileName(p);
@@ -493,14 +498,14 @@ function ProfileList({ info, reload, open }: { info: Info; reload: () => Promise
             </div>
           );
         })}
-        <Field label={t("spaces.profiles.new.label")} hint={t("spaces.profiles.new.hint")}>
+        <Field label={t("spaces.profiles.new.label")} hint={t("spaces.profiles.new.hint")} help={t("spaces.profiles.new.hint_help")}>
           <div className="flex gap-2">
             <input className="field" style={{ maxWidth: 280 }} placeholder={t("spaces.profiles.new.name")} aria-label={t("spaces.profiles.new.name_label")} value={profile} onChange={(e) => setProfile(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addProfile()} />
             <button className="btn" disabled={!profile.trim()} onClick={addProfile}>{t("spaces.profiles.new.add")}</button>
           </div>
         </Field>
       </Group>
-      <Group title={t("spaces.profiles.for_favorites.title")} hint={t("spaces.profiles.for_favorites.hint")}>
+      <Group title={t("spaces.profiles.for_favorites.title")} hint={t("spaces.profiles.for_favorites.hint")} help={t("spaces.profiles.for_favorites.hint_help")}>
         <Field side label={t("spaces.profiles.for_favorites.label")} hint={t("spaces.profiles.for_favorites.label_hint")}>
           <button className="btn" onClick={() => open("favorites")}>{t("spaces.profiles.for_favorites.open")}</button>
         </Field>
@@ -728,7 +733,7 @@ function FavoriteList({ info, reload, open }: { info: Info; reload: () => Promis
     }
   };
   return (
-    <Group title={t("spaces.favorites.title")} hint={t("spaces.favorites.hint")}>
+    <Group title={t("spaces.favorites.title")} hint={t("spaces.favorites.hint")} help={t("spaces.favorites.hint_help")}>
       {/* What the two columns of a row are, as the list of profiles heads its own. */}
       {info.favorites.length > 0 && (
         <div className="set-row set-fav-cols" aria-hidden="true">
@@ -809,7 +814,7 @@ function FavoriteList({ info, reload, open }: { info: Info; reload: () => Promis
           </Fragment>
         );
       })}
-      <Field label={t("spaces.favorites.new.label")} hint={t("spaces.favorites.new.hint")}>
+      <Field label={t("spaces.favorites.new.label")} hint={t("spaces.favorites.new.hint")} help={t("spaces.favorites.new.hint_help")}>
         <div className="flex flex-wrap gap-2">
           <input className="field" style={{ flex: "1 1 200px", maxWidth: 360 }} placeholder="example.com" aria-label={t("spaces.favorites.new.address_label")} value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void add()} />
           <PickList options={profileOptions(info, "favorite")} chosen={[chosen]} label={t("spaces.favorites.new.profile_label")} width={190} onChoose={([to]) => to && setNewProfile(to)} />

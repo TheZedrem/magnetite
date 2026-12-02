@@ -70,7 +70,7 @@ export function ExtensionsSection({ info, reload }: { info: Info; reload: () => 
         )}
       </Field>
       {missing.length > 0 && (
-        <Field label={t("extensions.elsewhere.label")} hint={t("extensions.elsewhere.hint", { profile: name })}>
+        <Field label={t("extensions.elsewhere.label")} hint={t("extensions.elsewhere.hint", { profile: name })} help={t("extensions.elsewhere.hint_help", { profile: name })}>
           <div className="list">
             {missing.map(({ extension: e, inProfiles }) => (
               <div key={e.id} className="list-row" data-search-row>

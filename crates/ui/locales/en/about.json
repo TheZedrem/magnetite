@@ -37,7 +37,8 @@
     "how_to": "How to update",
     "check_now": "Check now",
     "auto": "Check for updates automatically",
-    "auto_hint": "At launch and every five hours while running, Magnetite looks for a new release on the project's GitHub page. Nothing that identifies you is sent beyond the connection itself, and every update must carry a valid signature from the project's release key before it is installed."
+    "auto_hint": "Looks for a new release at launch and every five hours while running.",
+    "auto_hint_help": "Magnetite asks the project's GitHub page. Nothing that identifies you is sent beyond the connection itself, and every update must carry a valid signature from the project's release key before it is installed."
   },
   "system_dialog": {
     "title": "Magnetite {version} is available",

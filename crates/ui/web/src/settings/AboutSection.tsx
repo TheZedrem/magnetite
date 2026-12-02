@@ -133,7 +133,7 @@ function Updates({ checkUpdates, update }: { checkUpdates: boolean; update: (pat
       {/* A system package asks only on "Check now": the switch would do nothing. */}
       {!u?.system && <Toggle
         label={t("about.updates.auto")}
-        hint={t("about.updates.auto_hint")}
+        hint={t("about.updates.auto_hint")} help={t("about.updates.auto_hint_help")}
         checked={checkUpdates}
         onChange={(v) => update({ check_updates: v })}
       />}

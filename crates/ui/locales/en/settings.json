@@ -62,7 +62,8 @@
     },
     "permissions": {
       "label": "Permissions",
-      "intro": "Which camera and microphone websites get first, and the websites that may, or may not, use your camera, microphone or location, send notifications, open pop-ups or read the clipboard. A website asks first; this is what you answered."
+      "intro": "Which camera and microphone websites get first, and what you answered when a website asked for access.",
+      "intro_help": "A website asks before it uses your camera, microphone or location, sends notifications, opens pop-ups or reads the clipboard. Your answers show here, to change or take back."
     },
     "autofill": {
       "label": "Passwords and autofill",
@@ -70,7 +71,8 @@
     },
     "code": {
       "label": "User scripts and styles",
-      "intro": "Change how a site looks or behaves with CSS and JavaScript of your own: hide a part of a page, change its fonts or colors, or run a small script on it. They are for web pages, not for Magnetite's own."
+      "intro": "Change how a site looks or behaves with CSS and JavaScript of your own.",
+      "intro_help": "Hide a part of a page, change its fonts or colors, or run a small script on it. The code is for web pages, not for Magnetite's own."
     },
     "spaces": {
       "label": "Spaces",
@@ -128,11 +130,12 @@
       "title": "Windows",
       "several": {
         "label": "Several windows",
-        "hint": "New Window opens another window on the same sidebar; choosing a tab in one window moves it there. Windows open again after a restart. New, and untested on macOS and Windows."
+        "hint": "New Window opens another window on the same sidebar. New, and untested on macOS and Windows.",
+        "hint_help": "Choosing a tab in one window moves it there. Windows open again after a restart."
       },
       "private_window": {
         "label": "Private space in its own window",
-        "hint": "The private space opens in a new window that shows it alone, instead of in the sidebar of the window you open it from. Closing that window closes the private space."
+        "hint": "The private space opens in a window of its own instead of in the sidebar. Closing that window closes the private space."
       },
       "panel_autoclose": {
         "label": "Web panels close by themselves",
@@ -164,7 +167,8 @@
       },
       "web": {
         "label": "Languages websites are asked for",
-        "hint": "In the order you prefer them, as language codes: de, en-US, en. A website with several languages can choose by them. Empty: the languages of your system. A change counts from the next start of Magnetite.",
+        "hint": "Language codes in the order you prefer them: de, en-US, en. Empty: the languages of your system.",
+        "hint_help": "A website with several languages can choose by them. A change counts from the next start of Magnetite.",
         "not_codes_one": "Not saved: {codes} is no language code.",
         "not_codes_other": "Not saved: {codes} are no language codes.",
         "over_max": "Not saved: no more than {max} languages.",
@@ -207,7 +211,8 @@
       },
       "rules": {
         "label": "Links to these sites open in their own space or tab",
-        "hint": "A link from another app to a site listed here opens in its space, in that space's profile, or as a new isolated tab. A rule for an isolated tab counts for the links you click in pages too, unless the page is on that site already. A site stands for its subdomains; github.com/acme is only that part of GitHub. The most exact rule counts.",
+        "hint": "A link from another app to a site listed here opens in its space, or as a new isolated tab.",
+        "hint_help": "The link uses that space's profile. A rule for an isolated tab counts for the links you click in pages too, unless the page is on that site already. A site stands for its subdomains; github.com/acme is only that part of GitHub. The most exact rule counts.",
         "site": "Site",
         "opens_in": "opens in",
         "choose_space": "a space…",
@@ -234,7 +239,8 @@
       },
       "place": {
         "label": "Where the new tab goes",
-        "hint": "Below keeps a tab next to the page that opened it; several links opened from one page follow in the order they were opened. Your own new tabs go where Tabs and archive says.",
+        "hint": "Below keeps a tab next to the page that opened it.",
+        "hint_help": "Several links opened from one page follow in the order they were opened. Your own new tabs go where Tabs and archive says.",
         "top": "with the other new tabs",
         "below": "below the tab it came from"
       }
@@ -243,7 +249,8 @@
       "title": "Trackers in links",
       "opened": {
         "label": "Remove trackers from links you open",
-        "hint": "A page loads without tracking parameters such as utm_source and fbclid, unless you came to it from its own site. Signed links and pages on this computer stay as they are."
+        "hint": "A page loads without tracking parameters such as utm_source and fbclid.",
+        "hint_help": "Not when you came to the page from its own site. Signed links and pages on this computer stay as they are."
       },
       "copied": {
         "label": "Remove trackers from copied links",
@@ -300,7 +307,8 @@
       },
       "ctrl_tab": {
         "label": "{ctrl}+Tab goes through the tabs",
-        "hint": "By last use: one press goes to the tab used before this one; hold {ctrl} and press Tab again to go further back. In sidebar order: down the sidebar, row by row.",
+        "hint": "By last use goes to the tab used before this one; in sidebar order goes down the sidebar, row by row.",
+        "hint_help": "By last use: hold {ctrl} and press Tab again to go further back.",
         "recent": "By last use",
         "sidebar": "In sidebar order"
       },
@@ -370,7 +378,8 @@
       "title": "Unpacked extensions",
       "keep": {
         "label": "Keep unpacked extensions on when Developer mode is off",
-        "hint": "Manifest V2 extensions can only be loaded unpacked, and Chromium switches unpacked extensions off while Developer mode is off. With this on, an extension another program put into your profile stays on too. Applies after Magnetite restarts."
+        "hint": "Unpacked extensions stay on while Developer mode is off, including one another program put into your profile. Applies after Magnetite restarts.",
+        "hint_help": "Manifest V2 extensions can only be loaded unpacked, and Chromium switches unpacked extensions off while Developer mode is off."
       }
     }
   },
@@ -384,7 +393,8 @@
     },
     "bar": {
       "label": "Developer bar for local pages",
-      "hint": "A page served from this computer (localhost, 127.0.0.1) gets a row under its address: its project, its console errors, and the console, element picker, network panel and a reset a click away."
+      "hint": "A page served from this computer (localhost, 127.0.0.1) gets a row of developer tools under its address.",
+      "hint_help": "The row shows its project and its console errors, with the console, element picker, network panel and a reset a click away."
     },
     "hosts": {
       "label": "Also local",
@@ -396,7 +406,8 @@
       "title": "Browsing data",
       "history": {
         "label": "Keep history for",
-        "hint": "The pages you visit, with title and time, to find them again: the newest {limit} at most. Kept on this computer only, never synced; private profiles leave none.",
+        "hint": "The pages you visit, with title and time, to find them again. Kept on this computer only, never synced.",
+        "hint_help": "The newest {limit} at most. Private profiles leave none.",
         "none": "Don't keep history"
       },
       "visited": {
@@ -408,7 +419,8 @@
       },
       "site_data": {
         "label": "Cookies, site data and cache",
-        "hint": "Delete what websites have stored on this computer, for the last hour or for all time. Deleting cookies signs you out of websites. The dialog is Chromium's own; the history it names is not the one above.",
+        "hint": "Delete what websites have stored on this computer. Deleting cookies signs you out of websites.",
+        "hint_help": "For the last hour or for all time. The dialog is Chromium's own; the history it names is not the one above.",
         "delete": "Delete…",
         "failed": "The dialog could not be opened for that profile. Choose again."
       }
@@ -426,7 +438,8 @@
       "hint": "Always on: what a site embedded in another stores, apart from its cookies, is kept separately for each website you visit, and so are the cache and the network connections.",
       "third_party_cookies": {
         "label": "Block third-party cookies",
-        "hint": "Ads, share buttons and other parts of a page that come from another site get no cookies they could share between websites, so they cannot recognize you from one website to the next; a cookie such a part keeps for this one website alone is allowed. Sites that only ever pass you on to others lose what they stored. An embedded sign-in or comment section may ask you for its cookies. Applies to every profile, not to pages shown in the system's own web engine.",
+        "hint": "Parts of a page that come from another site, such as ads and share buttons, get no cookies they could share between websites.",
+        "hint_help": "They cannot recognize you from one website to the next; a cookie such a part keeps for this one website alone is allowed. Sites that only ever pass you on to others lose what they stored. An embedded sign-in or comment section may ask you for its cookies. Applies to every profile, not to pages shown in the system's own web engine.",
         "refused": "Chromium did not take the change (an extension or a policy decides it), so the setting stays as it was."
       }
     },
@@ -434,7 +447,8 @@
       "title": "What websites are told",
       "gpc": {
         "label": "Tell websites not to sell or share my data",
-        "hint": "Global Privacy Control: every request to a website carries the signal, and a page can read it in its scripts. Some laws oblige a website to honor it; whether one does is up to the website."
+        "hint": "Global Privacy Control: every request to a website carries the signal.",
+        "hint_help": "A page can read it in its scripts too. Some laws oblige a website to honor it; whether one does is up to the website."
       }
     },
     "talks": {
@@ -484,12 +498,14 @@
       "title": "DNS",
       "system": {
         "label": "Use the system's DNS",
-        "hint": "By default Magnetite looks up website addresses with Chromium's own DNS client, and switches to encrypted DNS by itself where your DNS server offers it. With this on, every lookup goes to the system's resolver instead, as in other apps: its cache, your VPN, hosts file and DNS profiles apply. Magnetite still remembers an answer for up to a minute, and Encrypted Client Hello is off: it needs Chromium's own lookups.",
+        "hint": "Every lookup of a website's address goes to the system's resolver, as in other apps: its cache, your VPN, hosts file and DNS profiles apply.",
+        "hint_help": "By default Magnetite looks up addresses with Chromium's own DNS client, and switches to encrypted DNS by itself where your DNS server offers it. With this on, Magnetite still remembers an answer for up to a minute, and Encrypted Client Hello is off: it needs Chromium's own lookups.",
         "refused": "Chromium did not take the change, so the setting stays as it was."
       },
       "clear": {
         "label": "Clear DNS cache",
-        "hint": "Forget the addresses Magnetite has looked up, so every site is looked up again when it next connects. A connection that is still open, such as a download's, keeps its address until it closes.",
+        "hint": "Forget the addresses Magnetite has looked up, so every site is looked up again when it next connects.",
+        "hint_help": "A connection that is still open, such as a download's, keeps its address until it closes.",
         "button": "Clear now",
         "cleared": "Cleared",
         "failed": "Not cleared"
@@ -655,7 +671,8 @@
     },
     "conflict": {
       "label": "When a page uses the same keys",
-      "hint": "Each shortcut says who gets its keys first while a page is in focus. “Magnetite first”: the page never sees them. “Page first”: a web app may use them itself, and the shortcut runs only if it does not."
+      "hint": "Each shortcut says who gets its keys first while a page is in focus.",
+      "hint_help": "“Magnetite first”: the page never sees them. “Page first”: a web app may use them itself, and the shortcut runs only if it does not."
     },
     "first": {
       "label": "Who gets the keys of “{action}” first",
@@ -682,7 +699,8 @@
     "commands_other": "{count} commands",
     "sites": {
       "title": "Sites that get every shortcut's keys first",
-      "hint": "For a web app with many shortcuts of its own, such as an editor: each shortcut's own choice does not count there. Add a site here, or turn it on in the site panel (the button left of the address) for the page in front.",
+      "hint": "For a web app with many shortcuts of its own, such as an editor: each shortcut's own choice does not count there.",
+      "hint_help": "Add a site here, or turn it on in the site panel (the button left of the address) for the page in front.",
       "add_label": "Site to add",
       "add": "Add site",
       "remove_hint": "Each shortcut's own choice counts on this site again"
@@ -695,7 +713,8 @@
     },
     "reset_all": {
       "label": "Reset all shortcuts",
-      "hint": "Changed shortcuts sync to your other devices, a space's keys with the space. Reload, back, forward, zoom, the digits that choose a tab or a space, and the quick search from anywhere keep their keys.",
+      "hint": "Changed shortcuts sync to your other devices, a space's keys with the space.",
+      "hint_help": "Reload, back, forward, zoom, the digits that choose a tab or a space, and the quick search from anywhere keep their keys.",
       "title": "Every shortcut gets its default keys back and goes first to whom it did, on every site; the spaces have no keys of their own",
       "button": "Reset all"
     }

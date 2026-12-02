@@ -14,7 +14,8 @@
   },
   "elsewhere": {
     "label": "In your other profiles",
-    "hint": "Not installed in {profile}. An extension is installed profile by profile: “Add” opens its page in the Chrome Web Store, in a tab that runs in {profile}, where you confirm it.",
+    "hint": "Not installed in {profile}. “Add” opens the extension's page in the Chrome Web Store.",
+    "hint_help": "An extension is installed profile by profile. The page opens in a tab that runs in {profile}, where you confirm it.",
     "in": "In {profiles}",
     "add": "Add to {profile}",
     "not_from_store": "Not from the store"

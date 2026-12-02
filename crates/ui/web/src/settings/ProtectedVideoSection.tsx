@@ -52,16 +52,17 @@ export function ProtectedVideoSection({ info, update }: { info: Info; update: (p
         <Toggle
           label={t("protectedVideo.known.label", { engine: name })}
           hint={t("protectedVideo.known.hint", { services: known.join(", "), engine: name, about })}
+          help={t("protectedVideo.known.hint_help")}
           checked={engine.known}
           onChange={(on) => update({ system_engine: { ...engine, known: on } })}
         />
         <Toggle
           label={t("protectedVideo.auto.label", { engine: name })}
-          hint={t("protectedVideo.auto.hint", { engine: name })}
+          hint={t("protectedVideo.auto.hint", { engine: name })} help={t("protectedVideo.auto.hint_help")}
           checked={engine.auto}
           onChange={(on) => update({ system_engine: { ...engine, auto: on } })}
         />
-        <Field label={t("protectedVideo.other.label")} hint={t("protectedVideo.other.hint", { engine: name })}>
+        <Field label={t("protectedVideo.other.label")} hint={t("protectedVideo.other.hint", { engine: name })} help={t("protectedVideo.other.hint_help")}>
           <textarea className="field mono" rows={3} spellCheck={false} aria-label={t("protectedVideo.other.label")} placeholder={"tv.example.org"} value={sites} onChange={(e) => setSites(e.target.value)} onBlur={save} style={{ height: "auto", padding: "8px 10px", resize: "vertical" }} />
         </Field>
         {(engine.auto || engine.chromium.length > 0) && (
@@ -70,7 +71,7 @@ export function ProtectedVideoSection({ info, update }: { info: Info; update: (p
           </Field>
         )}
       </Group>
-      <Group title={t("protectedVideo.different.title", { engine: name })} hint={t("protectedVideo.different.hint")}>
+      <Group title={t("protectedVideo.different.title", { engine: name })} hint={t("protectedVideo.different.hint")} help={t("protectedVideo.different.hint_help")}>
         <div className="set-row flex items-center gap-3" data-search-row>
           <span className="min-w-0 flex-1" data-search-name>
             <span className="set-label block">{t("protectedVideo.data.label", { engine: name })}</span>

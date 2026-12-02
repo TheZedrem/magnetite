@@ -49,7 +49,7 @@ function DeviceList({ kind, rows: saved, save }: { kind: Kind; rows: Row[]; save
   const sorting = useSorting(landing, move);
   const sortable = rows.length > 1;
   return (
-    <Group title={t(`permissions.devices.${kind}.title`)} hint={t(`permissions.devices.${kind}.hint`)}>
+    <Group title={t(`permissions.devices.${kind}.title`)} hint={t(`permissions.devices.${kind}.hint`)} help={kind === "microphones" ? t("permissions.devices.microphones.hint_help") : undefined}>
       {rows.length === 0 && <p className="set-row set-hint">{t(`permissions.devices.${kind}.none`)}</p>}
       {rows.map((row, i) => (
         <div key={row.id} className="set-row set-device" data-search-row data-sortable={sortable || undefined} {...sorting.row(row.id)} {...sorting.handle(row.id, sortable)}>

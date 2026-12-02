@@ -1,7 +1,8 @@
 {
   "browsers": {
     "label": "Import from another browser",
-    "hint": "Adds a space for each space or workspace of that browser, or for each profile that has neither, with its tabs, tab groups and bookmarks. Your sidebar stays as it is. Passwords, cookies and extensions are not copied, and nothing leaves this computer.",
+    "hint": "Adds a space for each space, workspace or profile of that browser, with its tabs, tab groups and bookmarks. Nothing leaves this computer.",
+    "hint_help": "A profile becomes a space only if it has neither spaces nor workspaces. Your sidebar stays as it is. Passwords, cookies and extensions are not copied.",
     "none_found": "No other browser found on this computer.",
     "importing": "Importing {browser}…",
     "added": "{browser}: added {spaces} with {tabs}.",
@@ -22,21 +23,18 @@
   },
   "file": {
     "label": "Import a bookmarks file",
-    "hint": "The file a browser writes with “Export Bookmarks” (Safari: File → Export → Bookmarks…), or a JSON or CSV file exported below. Its bookmarks join those of the space chosen; addresses already there are skipped.",
-    "into": "Into",
-    "space_label": "Space the bookmarks go to",
+    "hint": "An HTML file from another browser, or a JSON or CSV file from Magnetite. Its bookmarks go to {space}.",
+    "hint_help": "Other browsers write the file with “Export Bookmarks” (Safari: File → Export → Bookmarks…). Addresses that {space} has already are skipped.",
     "importing": "Importing…",
     "choose": "Choose file…",
     "added_one": "Added {count} bookmark to {space}.",
     "added_other": "Added {count} bookmarks to {space}.",
-    "added_current_one": "Added {count} bookmark to the current space.",
-    "added_current_other": "Added {count} bookmarks to the current space.",
-    "none_added": "Every bookmark of that file is in {space} already.",
-    "none_added_current": "Every bookmark of that file is in the current space already."
+    "none_added": "Every bookmark of that file is in {space} already."
   },
   "export": {
     "label": "Export bookmarks",
-    "hint": "The bookmarks of all your spaces, or of the ones you tick, as a file: HTML is what every browser imports, JSON and CSV are for your own use. Tabs and favorites are not bookmarks and are not in it.",
+    "hint": "All your bookmarks, or those of the spaces you choose, as one file.",
+    "hint_help": "HTML is what every browser imports; JSON and CSV are for your own use. Tabs and favorites are not bookmarks and are not in the file.",
     "all_spaces": "All spaces",
     "spaces_label": "Spaces to export",
     "format": "Format",
