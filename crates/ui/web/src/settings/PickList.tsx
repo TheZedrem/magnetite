@@ -105,7 +105,8 @@ export function PickList({ options, chosen, several, none, label, width = 170, a
           ? tags.map((o) => (
               <span key={o.value} className="set-tag" style={{ ["--tag" as string]: o.color }}>
                 {o.icon}
-                <span>{o.label}</span>
+                <span className="set-tag-name">{o.label}</span>
+                {!several && o.hint && <span className="set-tag-hint">{o.hint}</span>}
               </span>
             ))
           : now.length > 0 && <span className="truncate">{names}</span>}

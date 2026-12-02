@@ -65,14 +65,14 @@ export function BookmarksSection({ info, reload, item }: { info: Info; reload: (
           {/* The list stays as it is when another space is chosen, and keeps the keyboard; the rows below start anew: what one said, what was to be confirmed. */}
           {info.spaces.length > 1 && (
             <Field side label={t("bookmarks.space.label")} hint={space.bookmarks === 0 ? t("bookmarks.none") : t("bookmarks.count", { count: space.bookmarks })} help={t("bookmarks.space.hint_help")}>
-              <PickList options={spaceOptions(info.spaces)} chosen={[space.id]} label={t("bookmarks.space.pick_label")} width={220} align="right" onChoose={([to]) => setChosen(to)} />
+              <PickList options={spaceOptions(info.spaces, info.profiles)} chosen={[space.id]} label={t("bookmarks.space.pick_label")} width={220} align="right" onChoose={([to]) => setChosen(to)} />
             </Field>
           )}
           <SpaceBookmarks key={space.id} space={space} reload={reload} />
         </Group>
       )}
       <Group>
-        <ExportBookmarks spaces={info.spaces} />
+        <ExportBookmarks spaces={info.spaces} profiles={info.profiles} />
       </Group>
     </>
   );

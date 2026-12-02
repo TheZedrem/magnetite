@@ -15,6 +15,8 @@
   "profile_label": "Profil",
   "profile_of": "Profil von {name}",
   "everything_about": "Alles zu {name}",
+  "delete_named": "{name} löschen",
+  "not_deleted": "{name}: {reason}",
   "sort": {
     "title": "Ziehen oder mit den Pfeiltasten nach oben und unten sortieren",
     "space": "{name} sortieren: Space {position} von {total}. Mit den Pfeiltasten nach oben und unten verschieben.",

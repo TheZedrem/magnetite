@@ -89,7 +89,9 @@ Four sections of the group Organization:
   handle focused, the up and down arrow keys move it. "A new space" adds
   one by name, after the others, without leaving Settings, in the profile
   chosen beside the name (the choices of "Choosing a profile" in
-  `spaces.md`); the choice stays for the next space.
+  `spaces.md`); the choice stays for the next space. "Delete" before the
+  arrow deletes the space as its page does ("Deleting from a list", below);
+  the last space has it greyed out.
 - **Profiles**: every lasting profile as a row like a space's: a handle to
   sort it, its colour as a dot, its name to change in place (the default
   profile keeps its name), how many spaces and favorites use it, and an arrow. The row or the arrow
@@ -97,15 +99,17 @@ Four sections of the group Organization:
   name, its colour (the space colours, or any other; the default profile
   may have none: `sidebar.md`, "Favorites"), the spaces and the favorites
   that use it, each a button to its own page, and its deletion (`spaces.md`), which is
-  greyed out and says why while something uses it. The list has no
-  "Delete": deleting a profile takes its logins with it and is rare, so
-  it is on the profile's page only, as a space's is. "A new profile" adds
+  greyed out and says why while something uses it. The list has it too,
+  as "Delete" before the arrow ("Deleting from a list", below), greyed
+  out in the same way; the default profile has none. If the app does not
+  delete the profile after all (a window still runs in it), a line under
+  the list says so, with the profile's name. "A new profile" adds
   an empty one by name, to give to a space or a favorite afterwards. The
   section says that a profile may be for favorites only, and what that
   means for logins and for the history.
 - **Favorites**: every favorite, to name, to sort inside the list of its
   profile (drag its handle, or the arrow keys on it), to show in every
-  space or in the spaces ticked (below), to give a profile, and to remove (its page
+  space or in the spaces ticked (below), to give a profile, and to remove with "Delete" in its row (its page
   is in the archive afterwards, unless it ran in a private profile: then
   nothing of it is kept, and its profile goes once nothing else uses it). The columns are headed "Name", "Shows
   in" and "Profile"; a narrow page has no room for columns, and none of
@@ -122,6 +126,18 @@ Four sections of the group Organization:
   pointer rests on it). A click opens a list of the spaces to tick, as
   many as wanted, which stays open meanwhile; "Every space" on top
   unticks them all, and so does unticking the last one.
+- **Deleting from a list** (Spaces, Profiles, Favorites): "Delete" says
+  what deleting does when the pointer rests on it. A click makes it ask
+  for the second click ("Click again to delete" for a space, "Confirm
+  deletion" for a profile or a favorite); it is "Delete" again after four
+  seconds. One that cannot be deleted (the last space, a profile in use)
+  is greyed out but stays in the Tab order: the pointer on it shows why,
+  and a click or a key press on it writes why under the list, with the
+  item's name. A screen reader hears the item's name with the button.
+- **A list of spaces to choose from** (Bookmarks, a favorite's "Shows
+  in", the export, the sites of Links) names each space's profile beside
+  it once the spaces use more than one, as "Move to space" in the sidebar
+  does; a list with one choice shows it on its button too.
 - **Bookmarks**: one card for the bookmarks of one space, chosen from a
   list that starts with the space in front
   (`magnetite://ui/settings#bookmarks=<id>` starts with that space): how

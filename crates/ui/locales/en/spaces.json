@@ -15,6 +15,8 @@
   "profile_label": "Profile",
   "profile_of": "Profile of {name}",
   "everything_about": "Details for {name}",
+  "delete_named": "Delete {name}",
+  "not_deleted": "{name}: {reason}",
   "sort": {
     "title": "Drag to sort, or press the up and down arrow keys",
     "space": "Sort {name}: space {position} of {total}. The up and down arrow keys move it.",

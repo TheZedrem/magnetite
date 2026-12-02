@@ -145,7 +145,7 @@ const FORMATS: readonly { format: BookmarkFormat; label: string; type: string }[
  * The bookmarks of the spaces chosen or of all, written to a file the browser
  * downloads like any other: it lands where downloads go.
  */
-export function ExportBookmarks({ spaces }: { spaces: Space[] }) {
+export function ExportBookmarks({ spaces, profiles }: { spaces: Space[]; profiles: Info["profiles"] }) {
   // The spaces to export; none chosen is all of them.
   const [chosen, setChosen] = useState<string[]>([]);
   const from = chosen.filter((id) => spaces.some((s) => s.id === id));
@@ -171,7 +171,7 @@ export function ExportBookmarks({ spaces }: { spaces: Space[] }) {
     <Field label={t("import.export.label")} hint={t("import.export.hint")} help={t("import.export.hint_help")}>
       <div className="flex flex-wrap items-center gap-2">
         {spaces.length > 1 && (
-          <PickList several none={t("import.export.all_spaces")} options={spaceOptions(spaces)} chosen={from} label={t("import.export.spaces_label")} width={200} onChoose={setChosen} />
+          <PickList several none={t("import.export.all_spaces")} options={spaceOptions(spaces, profiles)} chosen={from} label={t("import.export.spaces_label")} width={200} onChoose={setChosen} />
         )}
         <select className="field" style={{ width: 220 }} value={format} aria-label={t("import.export.format")} onChange={(e) => setFormat(e.target.value as BookmarkFormat)}>
           {FORMATS.map((f) => <option key={f.format} value={f.format}>{f.label}</option>)}

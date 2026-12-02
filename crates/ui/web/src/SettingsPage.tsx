@@ -274,7 +274,7 @@ export function SettingsPage() {
               {EXTERNAL_LINKS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </Field>
-          <LinkRules saved={settings.link_rules} spaces={info.spaces} save={(rules) => update({ link_rules: rules })} />
+          <LinkRules saved={settings.link_rules} spaces={info.spaces} profiles={info.profiles} save={(rules) => update({ link_rules: rules })} />
           </Group>
           <Group title={t("settings.links.pages.title")}>
           <Field side label={t("settings.links.pages.new_tab.label")} hint={t("settings.links.pages.new_tab.hint", { key: keyLabel("⌘") })}>
@@ -873,7 +873,7 @@ const ISOLATED = "isolated:";
  * when a field is left or a target chosen; a row that would not be kept
  * stays here, marked, and is left out until it is fixed.
  */
-function LinkRules({ saved, spaces, save }: { saved: LinkRule[]; spaces: Info["spaces"]; save: (rules: LinkRule[]) => void }) {
+function LinkRules({ saved, spaces, profiles, save }: { saved: LinkRule[]; spaces: Info["spaces"]; profiles: Info["profiles"]; save: (rules: LinkRule[]) => void }) {
   const [rows, setRows] = useState(saved);
   // What this editor knows to be saved. Saved rules that differ were changed
   // elsewhere (another Settings tab): they replace the rows, drafts included.
@@ -898,7 +898,7 @@ function LinkRules({ saved, spaces, save }: { saved: LinkRule[]; spaces: Info["s
     save(valid);
   };
   // A space, or a new isolated tab (Settings → Links, `LinkRule.isolated`).
-  const targets: PickOption[] = [{ value: ISOLATED, label: t("settings.links.other_apps.rules.isolated"), icon: <IsolatedIcon width={12} height={12} /> }, ...spaceOptions(spaces)];
+  const targets: PickOption[] = [{ value: ISOLATED, label: t("settings.links.other_apps.rules.isolated"), icon: <IsolatedIcon width={12} height={12} /> }, ...spaceOptions(spaces, profiles)];
   const change = (i: number, patch: Partial<LinkRule>) => {
     const next = rows.map((r, j) => (j === i ? { ...r, ...patch } : r));
     setRows(next);
