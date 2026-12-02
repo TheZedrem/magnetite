@@ -151,6 +151,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 /* Bookmarks view: a space's name over its folders and bookmarks. */
 .bm-space { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; margin-top: 10px; border-radius: 8px; color: var(--muted); cursor: default; outline: none; }
 .bm-space[role="button"]:hover, .bm-space:focus-visible, .bm-space[data-over] { background: var(--row-hover); color: var(--secondary); }
+/* The profile stands right after the name, the number at the end. */
+.bm-space-name:has(+ .space-profile) { flex: 0 1 auto; }
+.bm-space > .space-profile { flex: none; max-width: 50%; }
+.bm-space > .space-profile + .meta { margin-left: auto; }
 .bm-space-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
 .bm-chevron { flex: none; transition: rotate 120ms; }
 .bm-chevron[data-closed] { rotate: -90deg; }

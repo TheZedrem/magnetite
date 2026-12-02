@@ -46,19 +46,48 @@ pub fn bookmarks_html(snapshot: &SidebarSnapshot) -> String {
     out
 }
 
+/// The bookmarks of one space, under the name a file gives the space.
+pub struct SpaceBookmarks<'a> {
+    /// The space's name, or more where that alone would not tell it apart
+    /// (`named`).
+    pub name: std::borrow::Cow<'a, str>,
+    pub bookmarks: &'a [SidebarNode],
+}
+
+impl<'a> From<&'a Space> for SpaceBookmarks<'a> {
+    fn from(space: &'a Space) -> Self {
+        Self {
+            name: (&space.title).into(),
+            bookmarks: &space.bookmarks,
+        }
+    }
+}
+
+impl<'a> SpaceBookmarks<'a> {
+    /// The bookmarks of `space`, named with its profile as well: "Work
+    /// (Main)". For where spaces run in more than one profile, and two of
+    /// them may have one name.
+    pub fn named(space: &'a Space, profile: &str) -> Self {
+        Self {
+            name: format!("{} ({profile})", space.title).into(),
+            bookmarks: &space.bookmarks,
+        }
+    }
+}
+
 /// The bookmarks of `spaces` (what a space has saved, not its tabs) as
 /// Netscape bookmarks HTML. With more than one space each is a folder.
-pub fn space_bookmarks_html(spaces: &[&Space]) -> String {
+pub fn space_bookmarks_html(spaces: &[SpaceBookmarks]) -> String {
     let mut out = String::from(
         "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n",
     );
     for space in spaces {
         if spaces.len() > 1 {
-            folder_open(&mut out, 1, &space.title);
-            nodes(&mut out, 2, &space.bookmarks);
+            folder_open(&mut out, 1, &space.name);
+            nodes(&mut out, 2, space.bookmarks);
             folder_close(&mut out, 1);
         } else {
-            nodes(&mut out, 1, &space.bookmarks);
+            nodes(&mut out, 1, space.bookmarks);
         }
     }
     out.push_str("</DL><p>\n");
@@ -68,7 +97,7 @@ pub fn space_bookmarks_html(spaces: &[&Space]) -> String {
 /// The bookmarks of `spaces` as JSON: a list of spaces, each with its name
 /// and its bookmarks; a bookmark is `{"title", "url"}`, a folder
 /// `{"folder", "children"}`.
-pub fn space_bookmarks_json(spaces: &[&Space]) -> String {
+pub fn space_bookmarks_json(spaces: &[SpaceBookmarks]) -> String {
     fn tree(list: &[SidebarNode]) -> Vec<serde_json::Value> {
         list.iter()
             .filter_map(|node| match node {
@@ -82,7 +111,7 @@ pub fn space_bookmarks_json(spaces: &[&Space]) -> String {
     }
     let all: Vec<serde_json::Value> = spaces
         .iter()
-        .map(|s| serde_json::json!({ "space": plain(&s.title), "bookmarks": tree(&s.bookmarks) }))
+        .map(|s| serde_json::json!({ "space": plain(&s.name), "bookmarks": tree(s.bookmarks) }))
         .collect();
     let mut out = serde_json::to_string_pretty(&all).unwrap_or_else(|_| "[]".into());
     out.push('\n');
@@ -95,7 +124,7 @@ pub fn space_bookmarks_json(spaces: &[&Space]) -> String {
 /// would take for a formula (it starts with `=`, `+`, `-` or `@`) gets a
 /// `'` in front, titles come from web pages; and so does one that starts
 /// with `'` itself, which keeps the guard reversible.
-pub fn space_bookmarks_csv(spaces: &[&Space]) -> String {
+pub fn space_bookmarks_csv(spaces: &[SpaceBookmarks]) -> String {
     fn field(text: &str) -> String {
         let text = plain(text);
         // Also before a `'` of its own, so the import can take the guard
@@ -132,7 +161,7 @@ pub fn space_bookmarks_csv(spaces: &[&Space]) -> String {
     }
     let mut out = String::from("space,folder,title,url\r\n");
     for space in spaces {
-        rows(&mut out, &space.title, &[], &space.bookmarks);
+        rows(&mut out, &space.name, &[], space.bookmarks);
     }
     out
 }
@@ -266,10 +295,11 @@ mod tests {
             space_bookmarks_json,
             space_bookmarks_csv,
         ] {
-            let back = bookmarks_any(&write(&[&work, &home])).expect("our own file reads");
+            let back = bookmarks_any(&write(&[(&work).into(), (&home).into()]))
+                .expect("our own file reads");
             assert_eq!(shape(&back), both);
             // One space alone comes back without a folder around it.
-            let back = bookmarks_any(&write(&[&work])).expect("our own file reads");
+            let back = bookmarks_any(&write(&[(&work).into()])).expect("our own file reads");
             assert_eq!(shape(&back), one);
         }
         // Names that look like a path, a formula or a guard come back as they are.
@@ -295,7 +325,8 @@ mod tests {
             })],
         );
         let home = space("Home", vec![tab("News", "https://news.example/")]);
-        let back = bookmarks_any(&space_bookmarks_csv(&[&odd, &home])).expect("reads");
+        let back =
+            bookmarks_any(&space_bookmarks_csv(&[(&odd).into(), (&home).into()])).expect("reads");
         assert_eq!(
             shape(&back),
             "=Work[CI / CD[-a\\b['=1=https://one.example/] 'quoted'=https://two.example/]] \
@@ -310,7 +341,7 @@ mod tests {
     #[test]
     fn bookmarks_of_spaces_as_html_come_back_through_the_import() {
         let (work, home) = two();
-        let html = space_bookmarks_html(&[&work, &home]);
+        let html = space_bookmarks_html(&[(&work).into(), (&home).into()]);
         assert!(html.contains("<H3>Work</H3>") && html.contains("<H3>Home</H3>"));
         assert!(!html.contains("pinned.example") && !html.contains("javascript:"));
         let back = crate::bookmarks_file::bookmarks(&html).expect("our own file reads");
@@ -328,14 +359,39 @@ mod tests {
             ]
         );
         // One space: no folder for it.
-        assert!(!space_bookmarks_html(&[&home]).contains("<H3>"));
+        assert!(!space_bookmarks_html(&[(&home).into()]).contains("<H3>"));
+    }
+
+    #[test]
+    fn two_spaces_of_one_name_are_told_apart_by_their_profile() {
+        let (work, _) = two();
+        let other = space("Work", vec![tab("Mail", "https://mail.example/")]);
+        let spaces = || {
+            [
+                SpaceBookmarks::named(&work, "Main"),
+                SpaceBookmarks::named(&other, "Client & Co"),
+            ]
+        };
+        let html = space_bookmarks_html(&spaces());
+        assert!(html.contains("<H3>Work (Main)</H3>"));
+        assert!(html.contains("<H3>Work (Client &amp; Co)</H3>"));
+        let json: serde_json::Value =
+            serde_json::from_str(&space_bookmarks_json(&spaces())).expect("JSON");
+        assert_eq!(json[0]["space"], "Work (Main)");
+        assert_eq!(json[1]["space"], "Work (Client & Co)");
+        let csv = space_bookmarks_csv(&spaces());
+        assert!(csv.contains("\"Work (Client & Co)\",\"\",\"Mail\""));
+        // Read back, each is a folder of its own.
+        let back = crate::bookmarks_file::bookmarks_any(&csv).expect("reads");
+        assert_eq!(back.len(), 2);
     }
 
     #[test]
     fn bookmarks_of_spaces_as_json_keep_their_folders() {
         let (work, home) = two();
         let json: serde_json::Value =
-            serde_json::from_str(&space_bookmarks_json(&[&work, &home])).expect("JSON");
+            serde_json::from_str(&space_bookmarks_json(&[(&work).into(), (&home).into()]))
+                .expect("JSON");
         assert_eq!(json[0]["space"], "Work");
         assert_eq!(json[0]["bookmarks"][0]["url"], "https://docs.example/");
         assert_eq!(json[0]["bookmarks"][1]["folder"], "Read \"later\"");
@@ -349,7 +405,7 @@ mod tests {
     #[test]
     fn bookmarks_of_spaces_as_csv_are_quoted_and_no_formulas() {
         let (work, home) = two();
-        let csv = space_bookmarks_csv(&[&work, &home]);
+        let csv = space_bookmarks_csv(&[(&work).into(), (&home).into()]);
         let lines: Vec<&str> = csv.split("\r\n").collect();
         assert_eq!(lines[0], "space,folder,title,url");
         assert_eq!(lines[1], "\"Work\",\"\",\"Docs\",\"https://docs.example/\"");

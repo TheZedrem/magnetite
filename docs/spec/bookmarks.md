@@ -14,7 +14,10 @@ takes the sidebar's place; the arrow at its top goes back.
 - **One section per space**, in the order of the spaces, whatever space is
   in front. The space's name stands over it, in small capitals of a
   monospace type, with the number of its bookmarks. A click on the name
-  folds the section.
+  folds the section. With more than one profile the name is followed by
+  the space's profile, as a tag in the profile's colour, as beside the
+  space's name in the sidebar: two spaces in two profiles may share a
+  name.
 - Below it the space's **folders and bookmarks**, nested as deep as they
   go. A click on a folder opens or closes it; a closed one shows how many
   bookmarks it holds. Folders start closed.
@@ -92,6 +95,9 @@ The command bar finds bookmarks too (`command-bar.md`).
     was. A row names its folders, not which folder of that name: two
     folders with one name side by side come back as one. HTML and JSON
     keep them apart.
+  With more than one profile a space is named with its profile in the
+  file, in every format: "Work (Main)". Two spaces may share a name, and
+  the file would not tell them apart. Read back, it is the folder's name.
   The private space is never exported. Nothing is sent anywhere.
 - Settings → Bookmarks shows the bookmarks of one space, the space in
   front until another is chosen from its list (`settings.md`). For that

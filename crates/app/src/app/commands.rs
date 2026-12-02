@@ -3232,10 +3232,30 @@ impl MagnetiteApp {
                     if spaces.is_empty() {
                         return Err(if named.len() > 1 { t!("app.errors.spaces_gone") } else { t!("app.errors.space_gone") }.to_string());
                     }
+                    // Where there is more than one profile to tell apart,
+                    // each space is named with its own, as its heading in
+                    // the bookmarks view is: two spaces may share a name.
+                    let profiles = &s.sidebar.profiles;
+                    let several =
+                        profiles.iter().filter(|p| !p.ephemeral && !p.isolated).count() > 1;
+                    let profile_of = |sp: &Space| {
+                        let profile = profiles.iter().find(|p| p.id == sp.profile_id)?;
+                        Some(if profile.is_default {
+                            t!("spaces.profile_name.main").to_string()
+                        } else {
+                            profile.name.clone()
+                        })
+                    };
+                    let named: Vec<export::SpaceBookmarks> = (spaces.iter())
+                        .map(|sp| match profile_of(sp).filter(|_| several) {
+                            Some(profile) => export::SpaceBookmarks::named(sp, &profile),
+                            None => (*sp).into(),
+                        })
+                        .collect();
                     let (text, ending) = match format {
-                        BookmarkFormat::Html => (export::space_bookmarks_html(&spaces), "html"),
-                        BookmarkFormat::Json => (export::space_bookmarks_json(&spaces), "json"),
-                        BookmarkFormat::Csv => (export::space_bookmarks_csv(&spaces), "csv"),
+                        BookmarkFormat::Html => (export::space_bookmarks_html(&named), "html"),
+                        BookmarkFormat::Json => (export::space_bookmarks_json(&named), "json"),
+                        BookmarkFormat::Csv => (export::space_bookmarks_csv(&named), "csv"),
                     };
                     let count: usize = (spaces.iter())
                         .map(|sp| sp.bookmarks.iter().flat_map(magnetite_core::SidebarNode::tabs).count())
