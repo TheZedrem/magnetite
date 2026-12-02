@@ -75,3 +75,19 @@ pub(crate) fn state() -> AppState {
         path: dir.join("state.json"),
     }
 }
+
+/// `tab` as one more favorite of the default profile, last of all.
+pub fn favorite(s: &mut AppState, tab: TabItem) {
+    let profile_id = s.default_profile_id();
+    s.sidebar
+        .favorites
+        .push(magnetite_core::Favorite { profile_id, tab });
+}
+
+/// The favorites are `tabs`, all of the default profile.
+pub fn favorites(s: &mut AppState, tabs: Vec<TabItem>) {
+    s.sidebar.favorites.clear();
+    for tab in tabs {
+        favorite(s, tab);
+    }
+}

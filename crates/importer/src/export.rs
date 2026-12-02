@@ -11,12 +11,10 @@ pub fn bookmarks_html(snapshot: &SidebarSnapshot) -> String {
     let mut out = String::from(
         "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n",
     );
-    for favs in &snapshot.favorites {
-        if favs.items.is_empty() {
-            continue;
-        }
+    // A folder for the favorites of each profile that has some.
+    for profile in snapshot.favorite_profiles() {
         folder_open(&mut out, 1, "Favorites");
-        for t in &favs.items {
+        for t in snapshot.favorites_of(profile) {
             link(&mut out, 2, t);
         }
         folder_close(&mut out, 1);

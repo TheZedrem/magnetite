@@ -238,10 +238,6 @@ pub(super) fn move_tab(s: &mut AppState, id: &str, to: &Destination) {
     };
     let was_private = runs_private(s);
     let home = s.find_tab(id).and_then(|(_, t)| t.home_url.clone());
-    // The order the favorites show now, spelled out before the tab leaves
-    // it: one the order does not name stands behind its neighbor in its
-    // profile's list, which may be the favorite that moves.
-    s.sidebar.favorite_order = s.sidebar.favorite_ids_in_order();
     let Some((mut tab, _)) = s.take_tab(id) else {
         return;
     };
@@ -255,33 +251,21 @@ pub(super) fn move_tab(s: &mut AppState, id: &str, to: &Destination) {
             // A favorite runs in the profile of its list.
             tab.profile_id = None;
             let profile_id = list.unwrap_or_default();
-            let lists = &mut s.sidebar.favorites;
-            let at = lists
-                .iter()
-                .position(|f| f.profile_id == profile_id)
-                .unwrap_or_else(|| {
-                    lists.push(magnetite_core::FavoriteSet {
-                        profile_id,
-                        items: vec![],
-                        other: magnetite_core::Other::new(),
-                    });
-                    lists.len() - 1
-                });
-            // Its place is one among the favorites of all profiles
-            // (`favorite_order`). `index` counts the favorites this space
-            // shows: those of other spaces only are not among the tiles the
-            // tab was dropped on. Past the last of them: behind it.
-            let shown: Vec<Id> = (s.sidebar.favorites_in_order().into_iter())
-                .filter(|(_, t)| s.sidebar.favorite_shows(t, space_id))
-                .map(|(_, t)| t.id.clone())
+            // Its place is one among the favorites of all profiles. `index`
+            // counts the favorites this space shows: those of other spaces
+            // only are not among the tiles the tab was dropped on. Past the
+            // last of them: behind it.
+            let favorites = &s.sidebar.favorites;
+            let shown: Vec<usize> = (favorites.iter().enumerate())
+                .filter(|(_, f)| s.sidebar.favorite_shows(&f.tab, space_id))
+                .map(|(at, _)| at)
                 .collect();
-            let order = s.sidebar.favorite_ids_in_order();
-            let before = shown.get(index).cloned().or_else(|| {
-                let end = order.iter().position(|id| Some(id) == shown.last())?;
-                order.get(end + 1).cloned()
-            });
-            s.sidebar.favorites[at].items.push(tab);
-            s.sidebar.order_favorite(id, before.as_deref());
+            let to = match shown.get(index) {
+                Some(at) => *at,
+                None => shown.last().map_or(favorites.len(), |last| last + 1),
+            };
+            let favorite = magnetite_core::Favorite { profile_id, tab };
+            s.sidebar.favorites.insert(to, favorite);
         }
         Section::Pinned => {
             tab.home_url.get_or_insert_with(|| tab.url.clone());
@@ -1724,11 +1708,14 @@ mod tests {
         // One that names a profile of its own that is gone counts as
         // private, and stays so.
         let mut s = state();
-        s.sidebar.favorites[0].items.push(magnetite_core::TabItem {
-            profile_id: Some("gone".into()),
-            home_url: Some("https://example.org/f".into()),
-            ..tab("f")
-        });
+        crate::state::testing::favorite(
+            &mut s,
+            magnetite_core::TabItem {
+                profile_id: Some("gone".into()),
+                home_url: Some("https://example.org/f".into()),
+                ..tab("f")
+            },
+        );
         assert!(s.is_private_tab("f"));
         let space = s.active_space.clone();
         move_tab(
@@ -1842,7 +1829,7 @@ mod tests {
         };
         let split = s.split_group("a");
         move_tabs(&mut s, &split, &to);
-        assert_eq!(ids(&s.sidebar.favorites[0].items), ["a", "c"]);
+        assert_eq!(s.sidebar.favorite_ids_in_order(), ["a", "c"]);
         assert_eq!(s.kept_split("c"), Some(vec!["a".into(), "c".into()]));
     }
 
@@ -1850,8 +1837,8 @@ mod tests {
     fn a_tab_dropped_among_the_favorites_lands_there_whatever_their_profiles() {
         let mut s = state();
         let space = s.active_space.clone();
-        let own = s.sidebar.favorites[0].profile_id.clone();
-        s.sidebar.favorites[0].items = vec![tab("f1"), tab("f2")];
+        let own = s.default_profile_id();
+        crate::state::testing::favorites(&mut s, vec![tab("f1"), tab("f2")]);
         s.sidebar.profiles.push(magnetite_core::Profile {
             id: "work".into(),
             name: "Work".into(),
@@ -1861,10 +1848,9 @@ mod tests {
             color: None,
             other: magnetite_core::Other::new(),
         });
-        s.sidebar.favorites.push(magnetite_core::FavoriteSet {
+        s.sidebar.favorites.push(magnetite_core::Favorite {
             profile_id: "work".into(),
-            items: vec![tab("w1")],
-            other: magnetite_core::Other::new(),
+            tab: tab("w1"),
         });
         assert_eq!(s.sidebar.favorite_ids_in_order(), ["f1", "f2", "w1"]);
         let at = |index| Destination {
@@ -1886,25 +1872,5 @@ mod tests {
         move_tabs(&mut s, &["f1".to_owned()], &at(99));
         assert_eq!(s.sidebar.favorite_ids_in_order(), ["w1", "f2", "a", "f1"]);
         assert_eq!(s.profile_for_tab("f1"), Some(own));
-    }
-
-    #[test]
-    fn moving_a_favorite_leaves_one_the_order_does_not_name_where_it_shows() {
-        let mut s = state();
-        let space = s.active_space.clone();
-        // `d` was added to the list without a place in the order: it shows
-        // behind `a`, its neighbor in the list.
-        s.sidebar.favorites[0].items = vec![tab("a"), tab("d"), tab("b")];
-        s.sidebar.favorite_order = vec!["b".into(), "a".into()];
-        assert_eq!(s.sidebar.favorite_ids_in_order(), ["b", "a", "d"]);
-        let front = Destination {
-            space: &space,
-            section: Section::Favorites,
-            index: 0,
-            folder: None,
-            profile: None,
-        };
-        move_tabs(&mut s, &["a".to_owned()], &front);
-        assert_eq!(s.sidebar.favorite_ids_in_order(), ["a", "b", "d"]);
     }
 }

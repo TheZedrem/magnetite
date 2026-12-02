@@ -7,7 +7,7 @@ pub mod session;
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use magnetite_core::{FavoriteSet, Folder, Profile, SidebarNode, Space, TabItem};
+use magnetite_core::{Folder, Profile, SidebarNode, Space, TabItem};
 use serde::Deserialize;
 
 use crate::{Ids, ImportError, MAX_DEPTH, MAX_FILE_BYTES, SidebarSnapshot, importable, read_file};
@@ -49,11 +49,6 @@ pub fn import(root: &Path, name: &str) -> Result<SidebarSnapshot, ImportError> {
             ephemeral: false,
             isolated: false,
             color: None,
-            other: magnetite_core::Other::new(),
-        });
-        snap.favorites.push(FavoriteSet {
-            profile_id,
-            items: vec![],
             other: magnetite_core::Other::new(),
         });
         snap.spaces.push(space);

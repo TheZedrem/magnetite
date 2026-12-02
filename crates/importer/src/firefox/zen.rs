@@ -8,12 +8,12 @@
 
 use std::collections::HashMap;
 
-use magnetite_core::{Color, SidebarNode, SidebarSnapshot, TabItem};
+use magnetite_core::{Color, Favorite, SidebarNode, SidebarSnapshot, TabItem};
 use serde_json::Value;
 
 use super::session::{Theme, Window, ZenFolder};
 use super::{folder, new_space, sidebar_tab};
-use crate::{Ids, ImportError, MAX_DEPTH, default_profile_snapshot};
+use crate::{DEFAULT_PROFILE, Ids, ImportError, MAX_DEPTH, default_profile_snapshot};
 
 /// Each space with its pinned tree and unpinned tabs (Today), essentials as
 /// favorites, and the bookmark folders at the end of the first space.
@@ -76,7 +76,10 @@ pub fn snapshot(
             continue;
         };
         if tab.zen_essential {
-            snapshot.favorites[0].items.push(item);
+            snapshot.favorites.push(Favorite {
+                profile_id: DEFAULT_PROFILE.into(),
+                tab: item,
+            });
         } else if !pinned {
             snapshot.spaces[space].today.push(item);
         } else {

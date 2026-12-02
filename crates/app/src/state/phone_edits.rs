@@ -7,7 +7,7 @@
 //! space, a space kept on this device alone or what is in them, and of tabs
 //! only pinned ones and favorites.
 
-use magnetite_core::{FavoriteSet, SidebarNode, TabItem};
+use magnetite_core::{Favorite, SidebarNode, TabItem};
 use magnetite_engine::ContentId;
 
 use super::{AppState, now};
@@ -59,15 +59,10 @@ impl AppState {
                     return Made::default();
                 };
                 let tab = phone_tab(item, url, title);
-                let lists = &mut self.sidebar.favorites;
-                match lists.iter_mut().find(|f| f.profile_id == profile) {
-                    Some(list) => list.items.push(tab),
-                    None => lists.push(FavoriteSet {
-                        profile_id: profile,
-                        items: vec![tab],
-                        other: magnetite_core::Other::new(),
-                    }),
-                }
+                self.sidebar.favorites.push(Favorite {
+                    profile_id: profile,
+                    tab,
+                });
                 self.normalise_favorites();
                 changed(true)
             }
@@ -149,13 +144,10 @@ impl AppState {
             return self.syncs_space(&space.id);
         }
         let favorites = self.sidebar.favorites.iter();
-        favorites
-            .filter(|f| f.items.iter().any(|t| t.id == item))
-            .any(|f| {
-                !self.private_profiles.contains(&f.profile_id)
-                    && !self.unsynced_profiles().contains(&f.profile_id)
-            })
-            && !self.is_private_tab(item)
+        favorites.filter(|f| f.tab.id == item).any(|f| {
+            !self.private_profiles.contains(&f.profile_id)
+                && !self.unsynced_profiles().contains(&f.profile_id)
+        }) && !self.is_private_tab(item)
     }
 
     /// Neither the private space nor one kept on this device alone.
@@ -240,13 +232,7 @@ mod tests {
         );
         assert!(s.apply_phone_edit(&change).changed);
         let profile = s.active_space().profile_id.clone();
-        let list = s
-            .sidebar
-            .favorites
-            .iter()
-            .find(|f| f.profile_id == profile)
-            .unwrap();
-        assert!(list.items.iter().any(|t| t.id == "f9"));
+        assert!(s.sidebar.favorites_of(&profile).any(|t| t.id == "f9"));
     }
 
     #[test]

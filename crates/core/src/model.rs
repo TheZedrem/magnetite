@@ -222,7 +222,17 @@ pub struct Space {
     pub other: Other,
 }
 
-/// Favorites belong to a profile and are shared by all its spaces.
+/// A favorite: a page above the spaces, with the profile it runs in. Its
+/// cookies and logins are that profile's, whichever space is in front.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Favorite {
+    pub profile_id: Id,
+    /// Its `profile_id` is not set: the favorite's own says it.
+    pub tab: TabItem,
+}
+
+/// The favorites of one profile, as versions before the one list of
+/// favorites read and write them (`Written`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FavoriteSet {
     pub profile_id: Id,
@@ -238,36 +248,17 @@ pub struct FavoriteSet {
 /// It is written and read as `Written`, which holds the favorites twice:
 /// as one list in their order, and as the lists per profile that versions
 /// before the one list read.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(from = "Written", into = "Written")]
 pub struct SidebarSnapshot {
     pub format: String,
     pub version: u32,
     pub profiles: Vec<Profile>,
-    /// The favorites by the profile each runs in. Their order in the
-    /// sidebar is `favorite_order`, not that of these lists.
-    pub favorites: Vec<FavoriteSet>,
-    /// The favorites of all profiles in the order the sidebar shows them
-    /// (`favorites_in_order`, which also takes one this does not name yet,
-    /// and leaves out one that is gone).
-    pub favorite_order: Vec<Id>,
+    /// The favorites of all profiles, in the order the sidebar shows them.
+    pub favorites: Vec<Favorite>,
     /// In display order.
     pub spaces: Vec<Space>,
     pub other: Other,
-}
-
-/// The same sidebar: `favorite_order` counts as the order it gives
-/// (`favorite_ids_in_order`), however much of it is spelled out.
-impl PartialEq for SidebarSnapshot {
-    fn eq(&self, other: &Self) -> bool {
-        self.format == other.format
-            && self.version == other.version
-            && self.profiles == other.profiles
-            && self.favorites == other.favorites
-            && self.spaces == other.spaces
-            && self.other == other.other
-            && self.favorite_ids_in_order() == other.favorite_ids_in_order()
-    }
 }
 
 /// A `SidebarSnapshot` as it is written: to `state.json`, to the sync
@@ -299,55 +290,118 @@ struct Written {
     other: Other,
 }
 
+/// The favorites of the lists per profile `sets` in one order: that of
+/// `listed`, without what is in no list (any more), and each favorite
+/// `listed` does not name behind the one before it in its profile's list,
+/// else before the one after it there, else last. The lists are taken in
+/// the order of `profiles`, one of a profile that is gone last: with
+/// nothing `listed` that is list after list, as versions before the one
+/// list showed them.
+fn in_one_order(sets: Vec<FavoriteSet>, listed: &[Id], profiles: &[Profile]) -> Vec<Favorite> {
+    let is_favorite = |id: &Id| sets.iter().any(|f| f.items.iter().any(|t| t.id == *id));
+    let mut order: Vec<Id> = Vec::new();
+    for id in listed {
+        if is_favorite(id) && !order.contains(id) {
+            order.push(id.clone());
+        }
+    }
+    let place = |set: &&FavoriteSet| {
+        let at = profiles.iter().position(|p| p.id == set.profile_id);
+        at.unwrap_or(usize::MAX)
+    };
+    let mut by_profile: Vec<&FavoriteSet> = sets.iter().collect();
+    by_profile.sort_by_key(place);
+    for set in by_profile {
+        for (at, tab) in set.items.iter().enumerate() {
+            if order.contains(&tab.id) {
+                continue;
+            }
+            let found = |t: &TabItem| order.iter().position(|id| *id == t.id);
+            let behind = set.items[..at].iter().rev().find_map(found).map(|p| p + 1);
+            let before = || set.items[at + 1..].iter().find_map(found);
+            let to = behind.or_else(before).unwrap_or(order.len());
+            order.insert(to, tab.id.clone());
+        }
+    }
+    let mut all: Vec<Favorite> = (sets.into_iter())
+        .flat_map(|set| {
+            let profile = set.profile_id;
+            (set.items.into_iter()).map(move |tab| Favorite {
+                profile_id: profile.clone(),
+                tab,
+            })
+        })
+        .collect();
+    // The first of an id counts, as everywhere.
+    let mut seen: Vec<Id> = Vec::new();
+    all.retain(|f| {
+        !seen.contains(&f.tab.id) && {
+            seen.push(f.tab.id.clone());
+            true
+        }
+    });
+    all.sort_by_key(|f| order.iter().position(|id| *id == f.tab.id));
+    all
+}
+
 impl From<Written> for SidebarSnapshot {
     fn from(w: Written) -> Self {
         let listed = w.favorite_list.unwrap_or_default();
-        let favorites = w.favorites.unwrap_or_else(|| {
-            // The one list alone: each favorite goes to the list of its profile.
+        let favorites = if let Some(sets) = w.favorites {
+            let order: Vec<Id> = listed.into_iter().map(|t| t.id).collect();
+            in_one_order(sets, &order, &w.profiles)
+        } else {
+            // The one list alone says it all. One without a profile runs in the default one.
             let default = (w.profiles.iter().find(|p| p.is_default)).map(|p| p.id.clone());
-            let mut sets: Vec<FavoriteSet> = Vec::new();
-            for tab in &listed {
-                let Some(profile) = tab.profile_id.clone().or_else(|| default.clone()) else {
-                    continue;
-                };
-                let at = (sets.iter().position(|s| s.profile_id == profile)).unwrap_or_else(|| {
-                    sets.push(FavoriteSet {
-                        profile_id: profile,
-                        ..FavoriteSet::default()
-                    });
-                    sets.len() - 1
-                });
-                sets[at].items.push(tab.clone());
-            }
-            sets
-        });
-        let mut snap = Self {
+            (listed.into_iter())
+                .filter_map(|mut tab| {
+                    let profile_id = tab.profile_id.take().or_else(|| default.clone())?;
+                    Some(Favorite { profile_id, tab })
+                })
+                .collect()
+        };
+        Self {
             format: w.format,
             version: w.version,
             profiles: w.profiles,
             favorites,
-            favorite_order: listed.into_iter().map(|t| t.id).collect(),
             spaces: w.spaces,
             other: w.other,
-        };
-        snap.favorite_order = snap.favorite_ids_in_order();
-        snap
+        }
     }
 }
 
 impl From<SidebarSnapshot> for Written {
     fn from(s: SidebarSnapshot) -> Self {
-        let list = (s.favorites_in_order().into_iter())
-            .map(|(profile, tab)| TabItem {
-                profile_id: Some(profile.clone()),
-                ..tab.clone()
+        // The lists per profile, in the order of the profiles, as before.
+        let mut sets: Vec<FavoriteSet> = Vec::new();
+        for f in &s.favorites {
+            let at =
+                (sets.iter().position(|set| set.profile_id == f.profile_id)).unwrap_or_else(|| {
+                    sets.push(FavoriteSet {
+                        profile_id: f.profile_id.clone(),
+                        ..FavoriteSet::default()
+                    });
+                    sets.len() - 1
+                });
+            sets[at].items.push(f.tab.clone());
+        }
+        let place = |set: &FavoriteSet| {
+            let at = s.profiles.iter().position(|p| p.id == set.profile_id);
+            at.unwrap_or(usize::MAX)
+        };
+        sets.sort_by_key(place);
+        let list = (s.favorites.into_iter())
+            .map(|f| TabItem {
+                profile_id: Some(f.profile_id),
+                ..f.tab
             })
             .collect();
         Self {
             format: s.format,
             version: s.version,
             profiles: s.profiles,
-            favorites: Some(s.favorites),
+            favorites: Some(sets),
             favorite_list: Some(list),
             spaces: s.spaces,
             other: s.other,
@@ -365,62 +419,51 @@ impl SidebarSnapshot {
             version: Self::VERSION,
             profiles: Vec::new(),
             favorites: Vec::new(),
-            favorite_order: Vec::new(),
             spaces: Vec::new(),
             other: Other::new(),
         }
     }
 
-    /// The ids of the favorites of all profiles in the order of the
-    /// sidebar: `favorite_order` without what is no favorite (any more),
-    /// and each favorite it does not name behind the one before it in its
-    /// profile's list, else before the one after it there, else last. With
-    /// no order at all that is list after list in the order of the
-    /// profiles, as versions before the one list showed them.
-    pub fn favorite_ids_in_order(&self) -> Vec<Id> {
-        let is_favorite = |id: &Id| {
-            self.favorites
-                .iter()
-                .any(|f| f.items.iter().any(|t| t.id == *id))
-        };
-        let mut out: Vec<Id> = Vec::new();
-        for id in &self.favorite_order {
-            if is_favorite(id) && !out.contains(id) {
-                out.push(id.clone());
+    /// The favorites that run in profile `profile`, in the order of the sidebar.
+    pub fn favorites_of<'a>(&'a self, profile: &'a str) -> impl Iterator<Item = &'a TabItem> {
+        (self.favorites.iter())
+            .filter(move |f| f.profile_id == profile)
+            .map(|f| &f.tab)
+    }
+
+    /// The profiles that have favorites, in the order of the profiles; one
+    /// that is gone last.
+    pub fn favorite_profiles(&self) -> Vec<&Id> {
+        let mut out: Vec<&Id> = Vec::new();
+        for f in &self.favorites {
+            if !out.contains(&&f.profile_id) {
+                out.push(&f.profile_id);
             }
         }
-        // The lists in the order of their profiles; one of a profile that is gone last.
-        let place = |set: &&FavoriteSet| {
-            let at = self.profiles.iter().position(|p| p.id == set.profile_id);
+        let place = |id: &&Id| {
+            let at = self.profiles.iter().position(|p| p.id == **id);
             at.unwrap_or(usize::MAX)
         };
-        let mut sets: Vec<&FavoriteSet> = self.favorites.iter().collect();
-        sets.sort_by_key(place);
-        for set in sets {
-            for (at, tab) in set.items.iter().enumerate() {
-                if out.contains(&tab.id) {
-                    continue;
-                }
-                let found = |t: &TabItem| out.iter().position(|id| *id == t.id);
-                let behind = set.items[..at].iter().rev().find_map(found).map(|p| p + 1);
-                let before = || set.items[at + 1..].iter().find_map(found);
-                let to = behind.or_else(before).unwrap_or(out.len());
-                out.insert(to, tab.id.clone());
-            }
-        }
+        out.sort_by_key(place);
         out
     }
 
-    /// The favorites of all profiles in the order of the sidebar
-    /// (`favorite_ids_in_order`), each with the profile it runs in.
+    /// The profile favorite `id` runs in; none: no favorite.
+    pub fn favorite_profile(&self, id: &str) -> Option<&Id> {
+        let favorite = self.favorites.iter().find(|f| f.tab.id == id)?;
+        Some(&favorite.profile_id)
+    }
+
+    /// The ids of the favorites of all profiles in the order of the sidebar.
+    pub fn favorite_ids_in_order(&self) -> Vec<Id> {
+        self.favorites.iter().map(|f| f.tab.id.clone()).collect()
+    }
+
+    /// The favorites of all profiles in the order of the sidebar, each
+    /// with the profile it runs in.
     pub fn favorites_in_order(&self) -> Vec<(&Id, &TabItem)> {
-        let find = |id: &Id| {
-            (self.favorites.iter())
-                .find_map(|f| Some((&f.profile_id, f.items.iter().find(|t| t.id == *id)?)))
-        };
-        self.favorite_ids_in_order()
-            .iter()
-            .filter_map(find)
+        (self.favorites.iter())
+            .map(|f| (&f.profile_id, &f.tab))
             .collect()
     }
 
@@ -428,18 +471,16 @@ impl SidebarSnapshot {
     /// sidebar, or last without one (or with one that is no favorite). Its
     /// profile stays. False if `id` is no favorite or stands there already.
     pub fn order_favorite(&mut self, id: &str, before: Option<&str>) -> bool {
-        let was = self.favorite_ids_in_order();
-        let mut order: Vec<Id> = was.iter().filter(|x| *x != id).cloned().collect();
-        if order.len() == was.len() {
+        let Some(from) = self.favorites.iter().position(|f| f.tab.id == id) else {
             return false;
-        }
+        };
+        let was = self.favorite_ids_in_order();
+        let favorite = self.favorites.remove(from);
         let to = before
-            .and_then(|b| order.iter().position(|x| x == b))
-            .unwrap_or(order.len());
-        order.insert(to, id.to_owned());
-        let moved = order != was;
-        self.favorite_order = order;
-        moved
+            .and_then(|b| self.favorites.iter().position(|f| f.tab.id == b))
+            .unwrap_or(self.favorites.len());
+        self.favorites.insert(to, favorite);
+        self.favorite_ids_in_order() != was
     }
 
     /// Give every lasting profile but the default one a colour, if it has
@@ -479,9 +520,7 @@ impl SidebarSnapshot {
     /// more than once.
     pub fn profiles_in_use(&self) -> impl Iterator<Item = &Id> {
         let spaces = self.spaces.iter().map(|s| &s.profile_id);
-        let favorites = (self.favorites.iter())
-            .filter(|f| !f.items.is_empty())
-            .map(|f| &f.profile_id);
+        let favorites = self.favorites.iter().map(|f| &f.profile_id);
         let tabs = self.all_tabs().filter_map(|t| t.profile_id.as_ref());
         spaces.chain(favorites).chain(tabs)
     }
@@ -496,7 +535,7 @@ impl SidebarSnapshot {
     /// Every tab item in the snapshot, in sidebar order: favorites, then per
     /// space pinned (depth first) and Today.
     pub fn all_tabs(&self) -> impl Iterator<Item = &TabItem> {
-        let favs = self.favorites.iter().flat_map(|f| f.items.iter());
+        let favs = self.favorites.iter().map(|f| &f.tab);
         let spaces = self.spaces.iter().flat_map(|s| {
             s.pinned
                 .iter()
@@ -516,12 +555,8 @@ impl SidebarSnapshot {
                 }
             }
         }
-        for t in self
-            .favorites
-            .iter_mut()
-            .flat_map(|set| set.items.iter_mut())
-        {
-            f(t);
+        for favorite in &mut self.favorites {
+            f(&mut favorite.tab);
         }
         for space in &mut self.spaces {
             nodes(&mut space.pinned, f);
@@ -578,6 +613,11 @@ mod tests {
         let mut snap: SidebarSnapshot = serde_json::from_value(before_the_one_list()).unwrap();
         // As that version showed them: list after list in the order of the profiles.
         assert_eq!(snap.favorite_ids_in_order(), ["w1", "p1", "p2"]);
+        assert_eq!(snap.favorite_profile("w1").map(String::as_str), Some("w"));
+        assert!(
+            snap.favorites[0].tab.profile_id.is_none(),
+            "the favorite's own says it"
+        );
         assert!(snap.order_favorite("p2", Some("w1")));
         assert!(
             !snap.order_favorite("p2", Some("w1")),
@@ -590,7 +630,7 @@ mod tests {
             .map(|t| (t["id"].as_str().unwrap(), t["profile_id"].as_str().unwrap()))
             .collect();
         assert_eq!(list, [("p2", "p"), ("w1", "w"), ("p1", "p")]);
-        // The lists per profile are as they were, for a version that reads those.
+        // The lists per profile for a version that reads those, in the order of the profiles.
         let lists: Vec<(&str, Vec<&str>)> = (written["favorites"].as_array().unwrap().iter())
             .map(|set| {
                 let items = set["items"].as_array().unwrap().iter();
@@ -600,7 +640,7 @@ mod tests {
                 )
             })
             .collect();
-        assert_eq!(lists, [("p", vec!["p1", "p2"]), ("w", vec!["w1"])]);
+        assert_eq!(lists, [("w", vec!["w1"]), ("p", vec!["p2", "p1"])]);
         assert!(
             written["favorites"][0]["items"][0]
                 .get("profile_id")
@@ -646,13 +686,8 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(snap.favorite_ids_in_order(), ["w1", "p1", "w2"]);
-        let of = |profile: &str| -> Vec<&str> {
-            let set = snap
-                .favorites
-                .iter()
-                .find(|f| f.profile_id == profile)
-                .unwrap();
-            set.items.iter().map(|t| t.id.as_str()).collect()
+        let of = |profile: &'static str| -> Vec<&str> {
+            snap.favorites_of(profile).map(|t| t.id.as_str()).collect()
         };
         assert_eq!((of("w"), of("p")), (vec!["w1", "w2"], vec!["p1"]));
     }
@@ -660,10 +695,12 @@ mod tests {
     #[test]
     fn what_a_newer_version_wrote_is_kept_and_written_back() {
         // Every part of the sidebar with a field this version does not know.
+        // Not a list of favorites per profile: those are written for the versions
+        // before the one list, and no later one adds to them.
         let written = serde_json::json!({
             "format": "magnetite-sidebar", "version": 1, "mood": "calm",
             "profiles": [{"id": "p", "name": "Me", "is_default": true, "badge": {"shape": "dot"}}],
-            "favorites": [{"profile_id": "p", "shelf": 2, "items": [
+            "favorites": [{"profile_id": "p", "items": [
                 {"id": "f", "url": "https://example.org/", "title": "F", "custom_title": false,
                  "unread": false, "note": "read later"}
             ]}],

@@ -86,8 +86,7 @@ fn maps_pinned_tabs_groups_bookmarks_and_today() {
     let snap = import(&root, "Firefox", false).unwrap();
     assert_eq!(snap.profiles.len(), 1);
     assert!(snap.profiles[0].is_default);
-    assert_eq!(snap.favorites[0].profile_id, snap.profiles[0].id);
-    assert_eq!(snap.favorites[0].items.len(), 0);
+    assert_eq!(snap.favorites.len(), 0);
     let [space] = snap.spaces.as_slice() else {
         panic!("one space")
     };

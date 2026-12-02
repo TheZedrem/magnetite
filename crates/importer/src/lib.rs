@@ -17,8 +17,8 @@ pub mod firefox;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
+use magnetite_core::Profile;
 pub use magnetite_core::SidebarSnapshot;
-use magnetite_core::{FavoriteSet, Profile};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ImportError {
@@ -97,8 +97,7 @@ impl Ids {
     }
 }
 
-/// A snapshot with the default profile (`DEFAULT_PROFILE`) and its still
-/// empty favorites.
+/// A snapshot with the default profile (`DEFAULT_PROFILE`).
 pub(crate) fn default_profile_snapshot() -> SidebarSnapshot {
     SidebarSnapshot {
         profiles: vec![Profile {
@@ -108,11 +107,6 @@ pub(crate) fn default_profile_snapshot() -> SidebarSnapshot {
             ephemeral: false,
             isolated: false,
             color: None,
-            other: magnetite_core::Other::new(),
-        }],
-        favorites: vec![FavoriteSet {
-            profile_id: DEFAULT_PROFILE.into(),
-            items: Vec::new(),
             other: magnetite_core::Other::new(),
         }],
         ..SidebarSnapshot::new()

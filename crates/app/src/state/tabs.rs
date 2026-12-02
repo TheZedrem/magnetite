@@ -101,10 +101,8 @@ impl AppState {
 
     /// Find a tab anywhere (favorites, any space) with the space it belongs to.
     pub fn find_tab(&self, id: &str) -> Option<(Option<&Space>, &TabItem)> {
-        for f in &self.sidebar.favorites {
-            if let Some(t) = f.items.iter().find(|t| t.id == id) {
-                return Some((None, t));
-            }
+        if let Some(f) = self.sidebar.favorites.iter().find(|f| f.tab.id == id) {
+            return Some((None, &f.tab));
         }
         for s in &self.sidebar.spaces {
             if let Some(t) = s.find_tab(id) {
@@ -430,10 +428,9 @@ impl AppState {
     }
 
     pub fn find_tab_mut(&mut self, id: &str) -> Option<&mut TabItem> {
-        for f in &mut self.sidebar.favorites {
-            if let Some(t) = f.items.iter_mut().find(|t| t.id == id) {
-                return Some(t);
-            }
+        let favorites = &mut self.sidebar.favorites;
+        if let Some(at) = favorites.iter().position(|f| f.tab.id == id) {
+            return Some(&mut favorites[at].tab);
         }
         for s in &mut self.sidebar.spaces {
             if let Some(t) = s.today.iter_mut().find(|t| t.id == id) {
@@ -501,7 +498,7 @@ impl AppState {
         let space = self.active_space();
         // A web panel is no tab to switch to: it opens over one.
         let favorites = (self.sidebar.favorites.iter())
-            .flat_map(|f| f.items.iter())
+            .map(|f| &f.tab)
             .filter(|t| self.sidebar.favorite_shows(t, &space.id));
         let pinned = space.pinned.iter().flat_map(SidebarNode::tabs);
         let kept = favorites.chain(pinned).filter(|t| !t.panel);
@@ -567,10 +564,9 @@ impl AppState {
 
     /// Remove a tab from wherever it is. Returns it and its space (None for favorites).
     pub fn take_tab(&mut self, id: &str) -> Option<(TabItem, Option<Id>)> {
-        for f in &mut self.sidebar.favorites {
-            if let Some(pos) = f.items.iter().position(|t| t.id == id) {
-                return Some((f.items.remove(pos), None));
-            }
+        let favorites = &mut self.sidebar.favorites;
+        if let Some(pos) = favorites.iter().position(|f| f.tab.id == id) {
+            return Some((favorites.remove(pos).tab, None));
         }
         for s in &mut self.sidebar.spaces {
             if let Some(pos) = s.today.iter().position(|t| t.id == id) {
@@ -684,7 +680,7 @@ impl AppState {
     /// them this time.
     fn start_loads(&self) -> impl Iterator<Item = &TabItem> {
         let on = self.settings.load_pinned_at_start;
-        let favorites = (self.sidebar.favorites.iter()).flat_map(|f| f.items.iter());
+        let favorites = (self.sidebar.favorites.iter()).map(|f| &f.tab);
         let pinned = (self.sidebar.spaces.iter())
             .flat_map(|space| space.pinned.iter().flat_map(SidebarNode::tabs));
         favorites.chain(pinned).filter(move |t| {
@@ -1091,18 +1087,20 @@ mod tests {
     fn favorites_and_pinned_tabs_load_at_start_when_asked_but_not_panels_or_files() {
         let mut s = state();
         let profile = s.sidebar.spaces[0].profile_id.clone();
-        s.sidebar.favorites = vec![magnetite_core::FavoriteSet {
-            profile_id: profile,
-            items: vec![
-                tab("f"),
-                TabItem {
-                    panel: true,
-                    ..tab("w")
-                },
-                TabItem::new("l", "file:///home/me/notes.html", "l"),
-            ],
-            other: magnetite_core::Other::new(),
-        }];
+        s.sidebar.favorites = (vec![
+            tab("f"),
+            TabItem {
+                panel: true,
+                ..tab("w")
+            },
+            TabItem::new("l", "file:///home/me/notes.html", "l"),
+        ]
+        .into_iter())
+        .map(|tab| magnetite_core::Favorite {
+            profile_id: profile.clone(),
+            tab,
+        })
+        .collect();
         assert_eq!(s.tabs_to_load_at_start(), Vec::<Id>::new());
         s.settings.load_pinned_at_start = true;
         assert_eq!(s.tabs_to_load_at_start(), ["f", "p"]);
@@ -1118,7 +1116,7 @@ mod tests {
         let space = s.active_space.clone();
         s.active_tab.insert(space.clone(), "c".into());
         assert_eq!(s.cycle_tab(true).as_deref(), Some("p"), "wraps around");
-        s.sidebar.favorites[0].items.push(tab("fav"));
+        crate::state::testing::favorite(&mut s, tab("fav"));
         s.active_tab.insert(space, "fav".into());
         assert_eq!(s.cycle_tab(true).as_deref(), Some("p"));
         assert_eq!(s.cycle_tab(false).as_deref(), Some("c"));
@@ -1412,7 +1410,7 @@ mod tests {
             today: vec![tab("t")],
             ..s.sidebar.spaces[0].clone()
         });
-        s.sidebar.favorites[0].items.push(tab("fav"));
+        crate::state::testing::favorite(&mut s, tab("fav"));
         assert_eq!(s.tab_for_space("two").as_deref(), Some("t"), "first tab");
         s.active_tab.insert("two".into(), "fav".into());
         assert_eq!(s.tab_for_space("two").as_deref(), Some("fav"));
@@ -1646,10 +1644,13 @@ mod tests {
         assert_eq!(s.stale_today_tabs(now(), &active), ["c"]);
         s.runtime.get_mut("a").unwrap().shared = false;
         // Favorites and pinned tabs stay loaded without being asked to.
-        s.sidebar.favorites[0].items.push(TabItem {
-            last_active_at: Some(long_ago),
-            ..tab("fav")
-        });
+        crate::state::testing::favorite(
+            &mut s,
+            TabItem {
+                last_active_at: Some(long_ago),
+                ..tab("fav")
+            },
+        );
         s.sidebar.spaces[0].pinned.push(SidebarNode::Tab(TabItem {
             last_active_at: Some(long_ago),
             ..tab("pin")

@@ -75,7 +75,7 @@ impl AppState {
                 });
             }
         }
-        for t in self.sidebar.favorites.iter().flat_map(|f| f.items.iter()) {
+        for t in self.sidebar.favorites.iter().map(|f| &f.tab) {
             if hit(&t.title, &t.url) {
                 results.push(row(
                     ResultKind::Tab,

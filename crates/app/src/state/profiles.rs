@@ -69,15 +69,10 @@ impl AppState {
             created_at: Some(now()),
             ..TabItem::new(id.clone(), url, host)
         };
-        let lists = &mut self.sidebar.favorites;
-        match lists.iter_mut().find(|f| f.profile_id == profile_id) {
-            Some(list) => list.items.push(favorite),
-            None => lists.push(magnetite_core::FavoriteSet {
-                profile_id: profile_id.clone(),
-                items: vec![favorite],
-                other: magnetite_core::Other::new(),
-            }),
-        }
+        self.sidebar.favorites.push(magnetite_core::Favorite {
+            profile_id: profile_id.clone(),
+            tab: favorite,
+        });
         self.normalise_favorites();
         Ok((id, profile_id))
     }
@@ -87,7 +82,7 @@ impl AppState {
     /// its page says what it is called. False if `id` is no favorite.
     pub fn set_favorite_address(&mut self, id: &str, url: &str, host: &str) -> bool {
         let favorites = self.sidebar.favorites.iter_mut();
-        let Some(tab) = (favorites.flat_map(|f| f.items.iter_mut())).find(|t| t.id == id) else {
+        let Some(tab) = (favorites.map(|f| &mut f.tab)).find(|t| t.id == id) else {
             return false;
         };
         tab.home_url = Some(url.into());
@@ -117,20 +112,14 @@ impl AppState {
             .clone()
             .filter(exists)
             .or_else(|| space.map(|s| s.profile_id.clone()))
-            // A favorite runs in the profile of the list it is in.
-            .or_else(|| {
-                let lists = &self.sidebar.favorites;
-                let list = lists.iter().find(|f| f.items.iter().any(|t| t.id == id))?;
-                Some(list.profile_id.clone()).filter(exists)
-            })
+            // A favorite runs in the profile it names.
+            .or_else(|| self.sidebar.favorite_profile(id).cloned().filter(exists))
     }
 
-    /// Put the favorites in order: one list per profile, in the order of the
-    /// profiles, each favorite in the list of the profile it runs in. Only
-    /// the default profile's list stays while empty. Favorites that still
-    /// name a profile of their own (saved by an earlier version, or just
-    /// given one) move to that profile's list; lists of profiles that are
-    /// gone join the default profile's. Profiles without a colour get one
+    /// Put the favorites' profiles in order. A favorite whose tab still
+    /// names a profile of its own (saved by an earlier version, or just
+    /// given one) runs in that profile from now on; one of a profile that
+    /// is gone runs in the default one. Profiles without a colour get one
     /// (`SidebarSnapshot::color_profiles`).
     pub fn normalise_favorites(&mut self) {
         // The profiles' own order first: one saved by an earlier version, or
@@ -138,42 +127,16 @@ impl AppState {
         self.sidebar.color_profiles();
         let default = self.default_profile_id();
         let profiles: Vec<Id> = self.sidebar.profiles.iter().map(|p| p.id.clone()).collect();
-        let mut lists: Vec<magnetite_core::FavoriteSet> = profiles
-            .iter()
-            .map(|id| magnetite_core::FavoriteSet {
-                profile_id: id.clone(),
-                items: vec![],
-                other: magnetite_core::Other::new(),
-            })
-            .collect();
-        for set in std::mem::take(&mut self.sidebar.favorites) {
-            // What a newer version wrote on the list stays with it.
-            if let Some(list) = lists.iter_mut().find(|l| l.profile_id == set.profile_id) {
-                list.other.extend(set.other);
+        for favorite in &mut self.sidebar.favorites {
+            // An unknown profile of its own stays with the tab, which then
+            // counts as private (`is_private_tab`).
+            if let Some(own) = favorite.tab.profile_id.take_if(|p| profiles.contains(p)) {
+                favorite.profile_id = own;
             }
-            for mut tab in set.items {
-                let own = tab.profile_id.clone();
-                let wanted = match &own {
-                    // An unknown profile of its own stays with the tab, which
-                    // then counts as private (`is_private_tab`).
-                    Some(p) if profiles.contains(p) => {
-                        tab.profile_id = None;
-                        p
-                    }
-                    _ => &set.profile_id,
-                };
-                let target = if profiles.contains(wanted) {
-                    wanted
-                } else {
-                    &default
-                };
-                if let Some(list) = lists.iter_mut().find(|l| &l.profile_id == target) {
-                    list.items.push(tab);
-                }
+            if !profiles.contains(&favorite.profile_id) {
+                favorite.profile_id.clone_from(&default);
             }
         }
-        lists.retain(|l| !l.items.is_empty() || l.profile_id == default);
-        self.sidebar.favorites = lists;
         self.settle_panels();
     }
 
@@ -249,8 +212,8 @@ impl AppState {
 
     /// Put profile `id` at place `index` of the lasting profiles, counted
     /// without it (past the end: last of them). Private profiles are not
-    /// sorted: they are on no list. The lists of favorites follow, which
-    /// stand in the order of the profiles.
+    /// sorted: they are on no list. The favorites have an order of their
+    /// own and stay as they stand.
     pub fn move_profile(&mut self, id: &str, index: usize) {
         let profiles = &mut self.sidebar.profiles;
         let Some(from) = profiles.iter().position(|p| p.id == id && !p.ephemeral) else {
@@ -462,14 +425,20 @@ mod tests {
             color: None,
             other: magnetite_core::Other::new(),
         });
-        s.sidebar.favorites[0].items.push(TabItem {
-            profile_id: Some("work".into()),
-            ..tab("fav")
-        });
-        s.sidebar.favorites[0].items.push(TabItem {
-            profile_id: Some("gone".into()),
-            ..tab("stale")
-        });
+        crate::state::testing::favorite(
+            &mut s,
+            TabItem {
+                profile_id: Some("work".into()),
+                ..tab("fav")
+            },
+        );
+        crate::state::testing::favorite(
+            &mut s,
+            TabItem {
+                profile_id: Some("gone".into()),
+                ..tab("stale")
+            },
+        );
         let space_profile = s.sidebar.spaces[0].profile_id.clone();
         assert_eq!(s.profile_for_tab("fav").as_deref(), Some("work"));
         // A favorite naming a profile that is gone runs in the profile of its list.
@@ -493,10 +462,9 @@ mod tests {
         let journal = s.new_space("Journal", None, None).unwrap();
         s.space_mut(&journal).unwrap().profile_id = "secret".into();
         // A favorite added from it, which shares its logins.
-        s.sidebar.favorites.push(magnetite_core::FavoriteSet {
+        s.sidebar.favorites.push(magnetite_core::Favorite {
             profile_id: "secret".into(),
-            items: vec![tab("fav")],
-            other: magnetite_core::Other::new(),
+            tab: tab("fav"),
         });
         // The private space keeps its private profile.
         let private = s.open_private_space(false);
@@ -641,10 +609,13 @@ mod tests {
         };
         s.sidebar.profiles.push(private("used"));
         s.sidebar.profiles.push(private("orphan"));
-        s.sidebar.favorites[0].items.push(TabItem {
-            profile_id: Some("used".into()),
-            ..tab("fav")
-        });
+        crate::state::testing::favorite(
+            &mut s,
+            TabItem {
+                profile_id: Some("used".into()),
+                ..tab("fav")
+            },
+        );
         // Shared = the global context, private = an in-memory one.
         assert_eq!(s.context(Some(&default_id)), None);
         assert_eq!(
@@ -765,40 +736,33 @@ mod tests {
             color: None,
             other: magnetite_core::Other::new(),
         });
-        // Saved by an earlier version: one list, a favorite naming its own
-        // profile, and a second list for a profile that is gone.
-        s.sidebar.favorites[0].items = vec![
-            tab("mail"),
-            TabItem {
-                profile_id: Some("work".into()),
-                ..tab("chat")
-            },
-        ];
-        s.sidebar.favorites.push(magnetite_core::FavoriteSet {
+        // Saved by an earlier version: a favorite naming its own profile,
+        // and one of a profile that is gone.
+        crate::state::testing::favorites(
+            &mut s,
+            vec![
+                tab("mail"),
+                TabItem {
+                    profile_id: Some("work".into()),
+                    ..tab("chat")
+                },
+            ],
+        );
+        s.sidebar.favorites.push(magnetite_core::Favorite {
             profile_id: "gone".into(),
-            items: vec![tab("news")],
-            other: magnetite_core::Other::new(),
+            tab: tab("news"),
         });
-        // Written by a newer version.
-        (s.sidebar.favorites[0].other).insert("shelf".into(), 2.into());
         s.normalise_favorites();
-        assert_eq!(s.sidebar.favorites[0].other["shelf"], 2);
-        let lists: Vec<(&str, Vec<&str>)> = s
-            .sidebar
-            .favorites
-            .iter()
-            .map(|f| {
-                (
-                    f.profile_id.as_str(),
-                    f.items.iter().map(|t| t.id.as_str()).collect(),
-                )
-            })
+        let runs_in: Vec<(&str, &str)> = (s.sidebar.favorites.iter())
+            .map(|f| (f.tab.id.as_str(), f.profile_id.as_str()))
             .collect();
+        // Each where it stood, in the profile it runs in.
         assert_eq!(
-            lists,
+            runs_in,
             [
-                (default.as_str(), vec!["mail", "news"]),
-                ("work", vec!["chat"])
+                ("mail", default.as_str()),
+                ("chat", "work"),
+                ("news", default.as_str())
             ]
         );
         // A favorite runs in the profile of its list and names none itself.
@@ -808,7 +772,7 @@ mod tests {
     }
 
     #[test]
-    fn profiles_are_sorted_among_the_lasting_ones_and_the_favorites_follow() {
+    fn profiles_are_sorted_among_the_lasting_ones_and_the_favorites_keep_their_order() {
         let mut s = state();
         let default = s.default_profile_id();
         let profile = |id: &str, ephemeral| Profile {
@@ -823,11 +787,14 @@ mod tests {
         s.sidebar.profiles.push(profile("secret", true));
         s.sidebar.profiles.push(profile("work", false));
         s.sidebar.profiles.push(profile("club", false));
-        s.sidebar.favorites[0].items.push(tab("mail"));
-        s.sidebar.favorites[0].items.push(TabItem {
-            profile_id: Some("club".into()),
-            ..tab("chat")
-        });
+        crate::state::testing::favorite(&mut s, tab("mail"));
+        crate::state::testing::favorite(
+            &mut s,
+            TabItem {
+                profile_id: Some("club".into()),
+                ..tab("chat")
+            },
+        );
         s.normalise_favorites();
         let lasting = |s: &crate::state::AppState| -> Vec<String> {
             let profiles = s.sidebar.profiles.iter().filter(|p| !p.ephemeral);
@@ -836,10 +803,14 @@ mod tests {
         // Places count the lasting profiles only, without the one that moves.
         s.move_profile("club", 0);
         assert_eq!(lasting(&s), ["club", default.as_str(), "work"]);
-        let lists: Vec<&str> = (s.sidebar.favorites.iter())
+        let favorites: Vec<&str> = (s.sidebar.favorites.iter())
             .map(|f| f.profile_id.as_str())
             .collect();
-        assert_eq!(lists, ["club", default.as_str()], "the lists follow");
+        assert_eq!(
+            favorites,
+            [default.as_str(), "club"],
+            "an order of their own"
+        );
         s.move_profile(&default, 9);
         assert_eq!(lasting(&s), ["club", "work", default.as_str()]);
         assert_eq!(s.default_profile_id(), default, "still the default one");
@@ -865,7 +836,7 @@ mod tests {
             other: magnetite_core::Other::new(),
         });
         s.sidebar.spaces[0].profile_id = "work".into();
-        s.sidebar.favorites[0].items.push(tab("fav"));
+        crate::state::testing::favorite(&mut s, tab("fav"));
         let space = s.active_space.clone();
         // A tab of the space runs in the space's profile.
         assert_eq!(s.front_context().map(|c| c.id).as_deref(), Some("work"));

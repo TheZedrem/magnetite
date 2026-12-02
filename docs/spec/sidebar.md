@@ -636,7 +636,8 @@ which favorites there are, what each holds and which profile it runs in,
 and `favorite_list` says their order; a favorite it does not name stands
 behind the one before it in its profile's list. Without `favorite_list`
 the order is list after list in the order of the profiles, as it was;
-without `favorites`, the one list says it all. The lists per profile go
+without `favorites`, the one list says it all. Each list per profile is
+written in the order its favorites have in the one list. The lists per profile go
 once such versions are gone (`SidebarSnapshot`, `Written` in
 `crates/core/src/model.rs`).
 

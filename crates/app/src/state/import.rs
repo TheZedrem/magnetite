@@ -55,7 +55,7 @@ const MAX_ICON_NAME: usize = 40;
 /// Magnetite would not open do not count.
 pub fn preview(snap: SidebarSnapshot) -> (Vec<SpacePreview>, usize) {
     let snap = fresh_import(snap);
-    let favorites = snap.favorites.iter().map(|f| f.items.len()).sum();
+    let favorites = snap.favorites.len();
     let spaces = (snap.spaces.iter())
         .map(|s| SpacePreview {
             title: s.title.clone(),
@@ -246,27 +246,16 @@ impl AppState {
             };
             fresh.profiles.insert(p.id, id);
         }
-        for set in snap.favorites {
-            let profile = fresh.profile(&set.profile_id);
-            let found = self
-                .sidebar
-                .favorites
-                .iter()
-                .position(|f| f.profile_id == profile);
-            let at = found.unwrap_or_else(|| {
-                self.sidebar.favorites.push(magnetite_core::FavoriteSet {
+        for favorite in snap.favorites {
+            let profile = fresh.profile(&favorite.profile_id);
+            // An address that is a favorite of that profile already is skipped.
+            let known = (self.sidebar.favorites_of(&profile)).any(|t| t.url == favorite.tab.url);
+            if !known {
+                let tab = fresh.tab(favorite.tab);
+                self.sidebar.favorites.push(magnetite_core::Favorite {
                     profile_id: profile,
-                    items: vec![],
-                    other: magnetite_core::Other::new(),
+                    tab,
                 });
-                self.sidebar.favorites.len() - 1
-            });
-            for item in set.items {
-                let known = &self.sidebar.favorites[at].items;
-                if !known.iter().any(|t| t.url == item.url) {
-                    let item = fresh.tab(item);
-                    self.sidebar.favorites[at].items.push(item);
-                }
             }
         }
         let count = snap.spaces.len();
@@ -397,7 +386,7 @@ mod tests {
     fn an_import_adds_spaces_next_to_ours_with_fresh_ids() {
         let mut s = state();
         let ours = s.sidebar.profiles[0].id.clone();
-        s.sidebar.favorites[0].items.push(tab("dup"));
+        crate::state::testing::favorite(&mut s, tab("dup"));
         let before = s.sidebar.spaces.len();
         let mut snap = SidebarSnapshot::new();
         snap.profiles = vec![
@@ -420,11 +409,12 @@ mod tests {
                 other: magnetite_core::Other::new(),
             },
         ];
-        snap.favorites = vec![magnetite_core::FavoriteSet {
-            profile_id: "p0".into(),
-            items: vec![tab("fav"), tab("dup")],
-            other: magnetite_core::Other::new(),
-        }];
+        snap.favorites = (vec![tab("fav"), tab("dup")].into_iter())
+            .map(|tab| magnetite_core::Favorite {
+                profile_id: "p0".into(),
+                tab,
+            })
+            .collect();
         let space = |id: &str, profile: &str| Space {
             id: id.into(),
             title: id.into(),
@@ -506,10 +496,8 @@ mod tests {
         let numbered = format!("{} 2", s.sidebar.spaces[0].title);
         assert_eq!(added[1].title, numbered, "same name numbered");
         assert_eq!(added[0].today.len(), 1, "unsafe address dropped");
-        let favs: Vec<_> = s.sidebar.favorites[0]
-            .items
-            .iter()
-            .map(|t| t.title.as_str())
+        let favs: Vec<_> = (s.sidebar.favorites.iter())
+            .map(|f| f.tab.title.as_str())
             .collect();
         assert_eq!(favs, ["dup", "fav"], "known address not added twice");
         let mut ids: Vec<_> = s.sidebar.all_tabs().map(|t| t.id.clone()).collect();
@@ -615,10 +603,9 @@ mod tests {
             color: None,
             other: magnetite_core::Other::new(),
         });
-        snap.favorites.push(magnetite_core::FavoriteSet {
+        snap.favorites.push(magnetite_core::Favorite {
             profile_id: "work".into(),
-            items: vec![tab("fav")],
-            other: magnetite_core::Other::new(),
+            tab: tab("fav"),
         });
         let choice = |index, from: &str| SpaceChoice {
             index,

@@ -78,11 +78,9 @@ fn maps_spaces_essentials_folders_and_today() {
     );
 
     let snap = import(&root, "Zen", true).unwrap();
-    assert_eq!(titles(&snap.favorites[0].items), "Mail, Calendar");
-    assert_eq!(
-        snap.favorites[0].items[0].home_url.as_deref(),
-        Some("https://mail.test/")
-    );
+    let favorites: Vec<_> = snap.favorites.iter().map(|f| f.tab.clone()).collect();
+    assert_eq!(titles(&favorites), "Mail, Calendar");
+    assert_eq!(favorites[0].home_url.as_deref(), Some("https://mail.test/"));
     let [work, code] = snap.spaces.as_slice() else {
         panic!("two spaces")
     };
@@ -164,7 +162,8 @@ fn folder_cycles_and_unknown_parents_are_imported_once() {
 fn imports_a_real_profile() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/zen");
     let snap = import(&root, "Zen", true).unwrap();
-    assert_eq!(titles(&snap.favorites[0].items), "Page ess-1, Page ess-2");
+    let favorites: Vec<_> = snap.favorites.iter().map(|f| f.tab.clone()).collect();
+    assert_eq!(titles(&favorites), "Page ess-1, Page ess-2");
     let [work, code] = snap.spaces.as_slice() else {
         panic!("two spaces")
     };

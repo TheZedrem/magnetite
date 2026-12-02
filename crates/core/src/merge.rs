@@ -24,9 +24,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::model::{
-    FavoriteSet, Folder, Id, Profile, SidebarNode, SidebarSnapshot, Space, TabItem,
-};
+use crate::model::{Favorite, Folder, Id, Profile, SidebarNode, SidebarSnapshot, Space, TabItem};
 use crate::smart::item_key;
 
 /// Where a tab or folder is.
@@ -69,11 +67,9 @@ struct Flat {
 impl Flat {
     fn of(snap: &SidebarSnapshot) -> Self {
         let mut flat = Self::default();
-        for set in &snap.favorites {
-            let place = Place::Favorites(set.profile_id.clone());
-            for t in &set.items {
-                flat.add(Item::Tab(t.clone()), &place);
-            }
+        for f in &snap.favorites {
+            let place = Place::Favorites(f.profile_id.clone());
+            flat.add(Item::Tab(f.tab.clone()), &place);
         }
         for space in &snap.spaces {
             flat.nodes(&space.pinned, &Place::Pinned(space.id.clone()));
@@ -483,42 +479,31 @@ pub fn merge(
         space.today = build.tabs(&Place::Today(space.id.clone()));
         space.bookmarks = build.nodes(&Place::Bookmarks(space.id.clone()));
     }
-    // What a newer version wrote on a favorites list, merged like a field.
-    let list_other = |snap: &SidebarSnapshot, profile: &Id| {
-        (snap.favorites.iter().find(|f| f.profile_id == *profile))
-            .map(|f| f.other.clone())
-            .unwrap_or_default()
-    };
-    let mut favorites: Vec<FavoriteSet> = Vec::new();
-    for set in remote.favorites.iter().chain(&local.favorites) {
-        let id = &set.profile_id;
-        if favorites.iter().all(|f| f.profile_id != *id) {
-            favorites.push(FavoriteSet {
+    // A favorite's profile is its place (`Place::Favorites`), merged like any
+    // place; the favorites' order in the sidebar is one across the
+    // profiles, merged like the order of any list.
+    let mut favorites: Vec<Favorite> = Vec::new();
+    for f in remote.favorites.iter().chain(&local.favorites) {
+        let id = &f.profile_id;
+        if favorites.iter().all(|kept| kept.profile_id != *id) {
+            let place = Place::Favorites(id.clone());
+            favorites.extend(build.tabs(&place).into_iter().map(|tab| Favorite {
                 profile_id: id.clone(),
-                items: build.tabs(&Place::Favorites(id.clone())),
-                other: fields(
-                    &list_other(base, id),
-                    &list_other(local, id),
-                    &list_other(remote, id),
-                ),
-            });
+                tab,
+            }));
         }
     }
-    // The favorites' order in the sidebar, across their profiles, merged
-    // like the order of any list.
-    let favorite_ids: HashSet<Id> = (favorites.iter())
-        .flat_map(|f| f.items.iter().map(|t| t.id.clone()))
-        .collect();
-    let favorite_order = order(
+    let members: HashSet<Id> = favorites.iter().map(|f| f.tab.id.clone()).collect();
+    let in_order = order(
         &base.favorite_ids_in_order(),
         &local.favorite_ids_in_order(),
         &remote.favorite_ids_in_order(),
-        &favorite_ids,
+        &members,
     );
+    favorites.sort_by_key(|f| in_order.iter().position(|id| *id == f.tab.id));
     // Written in this version's format, whichever version wrote the sides.
     let mut merged = SidebarSnapshot {
         favorites,
-        favorite_order,
         spaces,
         other: fields(&base.other, &local.other, &remote.other),
         ..SidebarSnapshot::new()
@@ -543,6 +528,13 @@ mod tests {
 
     fn tab(id: &str) -> TabItem {
         TabItem::new(id, format!("https://example.org/{id}"), id)
+    }
+
+    fn fav(profile: &str, id: &str) -> Favorite {
+        Favorite {
+            profile_id: profile.into(),
+            tab: tab(id),
+        }
     }
 
     fn pinned(id: &str) -> SidebarNode {
@@ -590,11 +582,7 @@ mod tests {
                 color: None,
                 other: crate::Other::new(),
             }],
-            favorites: vec![FavoriteSet {
-                profile_id: "p".into(),
-                items: vec![tab("fav")],
-                other: crate::Other::new(),
-            }],
+            favorites: vec![fav("p", "fav")],
             spaces,
             ..SidebarSnapshot::new()
         }
@@ -635,7 +623,7 @@ mod tests {
                 SidebarNode::Folder(f) => among(&mut f.children, id),
             })
         }
-        let favorites = snap.favorites.iter_mut().flat_map(|f| f.items.iter_mut());
+        let favorites = snap.favorites.iter_mut().map(|f| &mut f.tab);
         if let Some(t) = favorites.into_iter().find(|t| t.id == id) {
             return t;
         }
@@ -914,23 +902,17 @@ mod tests {
     fn the_order_of_the_favorites_across_profiles_merges_like_a_list() {
         let ids = |s: &SidebarSnapshot| s.favorite_ids_in_order();
         let mut base = sidebar(vec![space("s", vec![], &[])]);
-        base.favorites.push(FavoriteSet {
-            profile_id: "w".into(),
-            items: vec![tab("wfav"), tab("wfav2")],
-            other: crate::Other::new(),
-        });
-        assert_eq!(ids(&base), ["fav", "wfav", "wfav2"], "list after list");
+        base.favorites.extend([fav("w", "wfav"), fav("w", "wfav2")]);
         // Here a favorite of the other profile goes to the front; there one is added.
         let mut local = base.clone();
         assert!(local.order_favorite("wfav2", Some("fav")));
         let mut remote = base.clone();
-        remote.favorites[0].items.push(tab("fav2"));
+        remote.favorites.insert(1, fav("p", "fav2"));
         let merged = merge(&base, &local, &remote);
         assert_eq!(ids(&merged), ["wfav2", "fav", "fav2", "wfav"]);
-        assert_eq!(
-            merged.favorites[1].profile_id, "w",
-            "each stays in its profile"
-        );
+        let profiles: Vec<&str> =
+            (merged.favorites.iter().map(|f| f.profile_id.as_str())).collect();
+        assert_eq!(profiles, ["w", "p", "p", "w"], "each stays in its profile");
     }
 
     #[test]
@@ -938,22 +920,22 @@ mod tests {
         let mut base = start();
         base.spaces[0].bookmarks = vec![folder("bf", vec![SidebarNode::Tab(tab("b1"))])];
         let (mut local, mut remote) = (base.clone(), base.clone());
-        local.favorites[0].items.push(tab("fav2"));
+        local.favorites.push(fav("p", "fav2"));
         local.spaces[0].bookmarks.push(SidebarNode::Tab(tab("b2")));
-        remote.favorites[0].items.insert(0, tab("fav0"));
-        remote.favorites.push(FavoriteSet {
-            profile_id: "work".into(),
-            items: vec![tab("wfav")],
-            other: crate::Other::new(),
-        });
+        remote.favorites.insert(0, fav("p", "fav0"));
+        remote.favorites.push(fav("work", "wfav"));
         let SidebarNode::Folder(f) = &mut remote.spaces[0].bookmarks[0] else {
             panic!("folder expected")
         };
         f.children.clear();
         let merged = merge(&base, &local, &remote);
-        let ids = |set: &FavoriteSet| set.items.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
-        assert_eq!(ids(&merged.favorites[0]), ["fav0", "fav", "fav2"]);
-        assert_eq!(ids(&merged.favorites[1]), ["wfav"]);
+        let shown: Vec<(&str, &str)> = (merged.favorites.iter())
+            .map(|f| (f.tab.id.as_str(), f.profile_id.as_str()))
+            .collect();
+        assert_eq!(
+            shown,
+            [("fav0", "p"), ("fav", "p"), ("wfav", "work"), ("fav2", "p")]
+        );
         assert_eq!(tree(&merged.spaces[0].bookmarks), "bf[] b2");
     }
 
@@ -1042,7 +1024,6 @@ mod tests {
             panic!("folder expected")
         };
         f.other.insert("stripe".into(), "red".into());
-        remote.favorites[0].other.insert("shelf".into(), 2.into());
         remote.other.insert("mood".into(), "calm".into());
         find_mut(&mut local, "t1").title = "Named".into();
         let merged = merge(&base, &local, &remote);
@@ -1056,7 +1037,6 @@ mod tests {
             panic!("folder expected")
         };
         assert_eq!(f.other["stripe"], "red");
-        assert_eq!(merged.favorites[0].other["shelf"], 2);
         assert_eq!(merged.other["mood"], "calm");
     }
 

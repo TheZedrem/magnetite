@@ -96,11 +96,6 @@ pub(super) fn default_sidebar() -> SidebarSnapshot {
         color: None,
         other: magnetite_core::Other::new(),
     });
-    snap.favorites.push(magnetite_core::FavoriteSet {
-        profile_id: "default".into(),
-        items: vec![],
-        other: magnetite_core::Other::new(),
-    });
     snap.spaces.push(Space {
         id: new_id(),
         title: magnetite_ui::t!("app.names.first_space").into(),
@@ -753,10 +748,9 @@ mod tests {
         };
         s.sidebar.profiles.push(favorite.clone());
         agreed.profiles.push(favorite);
-        agreed.favorites.push(magnetite_core::FavoriteSet {
+        agreed.favorites.push(magnetite_core::Favorite {
             profile_id: "fav".into(),
-            items: vec![TabItem::new("f", "https://fav.example/", "f")],
-            other: magnetite_core::Other::new(),
+            tab: TabItem::new("f", "https://fav.example/", "f"),
         });
         s.synced_sidebar = Some(agreed.clone());
         s.persist();

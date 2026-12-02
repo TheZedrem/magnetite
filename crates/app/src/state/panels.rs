@@ -61,7 +61,7 @@ impl AppState {
     /// that became a panel while it was (here, or on another device)
     /// leaves them.
     pub fn settle_panels(&mut self) {
-        let favorites = self.sidebar.favorites.iter().flat_map(|f| f.items.iter());
+        let favorites = self.sidebar.favorites.iter().map(|f| &f.tab);
         let pinned = (self.sidebar.spaces.iter())
             .flat_map(|s| s.pinned.iter())
             .flat_map(SidebarNode::tabs);
@@ -89,13 +89,13 @@ mod tests {
     #[test]
     fn a_favorite_for_other_spaces_is_not_this_spaces() {
         let mut s = state();
-        s.sidebar.favorites[0].items = vec![tab("f")];
+        crate::state::testing::favorites(&mut s, vec![tab("f")]);
         let here = s.active_space.clone();
         let shows = |s: &crate::state::AppState| s.tabs_by_last_use().contains(&"f".to_string());
         assert!(shows(&s), "for every space");
 
         // A space that is gone does not count: better everywhere than nowhere.
-        s.sidebar.favorites[0].items[0].only_in = vec!["gone".into()];
+        s.sidebar.favorites[0].tab.only_in = vec!["gone".into()];
         assert!(shows(&s));
 
         let mut other = s.active_space().clone();
@@ -103,19 +103,19 @@ mod tests {
         other.pinned.clear();
         other.today.clear();
         s.sidebar.spaces.push(other);
-        s.sidebar.favorites[0].items[0].only_in = vec!["other".into()];
+        s.sidebar.favorites[0].tab.only_in = vec!["other".into()];
         assert!(!shows(&s), "for the other space alone");
-        s.sidebar.favorites[0].items[0].panel = true;
+        s.sidebar.favorites[0].tab.panel = true;
         assert_eq!(s.latest_web_panel(), None);
-        s.sidebar.favorites[0].items[0].panel = false;
+        s.sidebar.favorites[0].tab.panel = false;
 
-        s.sidebar.favorites[0].items[0].only_in = vec!["other".into(), here.clone()];
+        s.sidebar.favorites[0].tab.only_in = vec!["other".into(), here.clone()];
         assert!(shows(&s), "for both");
 
         // In front, but not this space's any more: Ctrl+Tab goes on to the
         // tab used before it, and one such tab is enough for a round.
         s.active_tab.insert(here, "f".into());
-        s.sidebar.favorites[0].items[0].only_in = vec!["other".into()];
+        s.sidebar.favorites[0].tab.only_in = vec!["other".into()];
         let first = s.tabs_by_last_use().first().cloned();
         assert!(first.is_some() && first.as_deref() != Some("f"));
         assert!(s.switch_tab(true));
@@ -125,7 +125,7 @@ mod tests {
     #[test]
     fn a_favorite_that_becomes_a_panel_leaves_the_page_area() {
         let mut s = state();
-        s.sidebar.favorites[0].items = vec![tab("f")];
+        crate::state::testing::favorites(&mut s, vec![tab("f")]);
         let space = s.active_space.clone();
         assert!(s.split_insert(Some("b"), "f", Side::Right));
         assert_eq!(s.visible_panes(), ["b", "f"]);
@@ -153,7 +153,7 @@ mod tests {
     fn the_key_opens_the_panel_used_last() {
         let mut s = state();
         assert_eq!(s.latest_web_panel(), None);
-        s.sidebar.favorites[0].items = vec![tab("f"), tab("g")];
+        crate::state::testing::favorites(&mut s, vec![tab("f"), tab("g")]);
         for id in ["f", "g", "p"] {
             assert!(s.set_web_panel(id, true));
         }

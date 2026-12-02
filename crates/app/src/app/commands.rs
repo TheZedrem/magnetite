@@ -2199,16 +2199,18 @@ impl MagnetiteApp {
             }
             UiCommand::DuplicateFavorite { id } => {
                 self.with_state(|s| {
-                    for set in &mut s.sidebar.favorites {
-                        if let Some(i) = set.items.iter().position(|t| t.id == id) {
-                            let copy = TabItem {
+                    // Behind the favorite it is a copy of, in its profile.
+                    let favorites = &mut s.sidebar.favorites;
+                    if let Some(i) = favorites.iter().position(|f| f.tab.id == id) {
+                        let copy = magnetite_core::Favorite {
+                            profile_id: favorites[i].profile_id.clone(),
+                            tab: TabItem {
                                 id: new_id(),
                                 profile_id: None,
-                                ..set.items[i].clone()
-                            };
-                            set.items.insert(i + 1, copy);
-                            return;
-                        }
+                                ..favorites[i].tab.clone()
+                            },
+                        };
+                        favorites.insert(i + 1, copy);
                     }
                 });
                 self.push_state(engine);
@@ -2344,10 +2346,7 @@ impl MagnetiteApp {
                         .filter(|sp| s.space(sp).is_some() && !s.is_private_space(sp))
                         .collect();
                     let favorites = s.sidebar.favorites.iter_mut();
-                    if let Some(t) = favorites
-                        .flat_map(|f| f.items.iter_mut())
-                        .find(|t| t.id == id)
-                    {
+                    if let Some(t) = favorites.map(|f| &mut f.tab).find(|t| t.id == id) {
                         t.only_in = spaces;
                     }
                 });

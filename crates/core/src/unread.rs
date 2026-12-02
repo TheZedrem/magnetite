@@ -76,7 +76,7 @@ pub fn strip_counts(snap: &mut SidebarSnapshot) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::FavoriteSet;
+    use crate::Favorite;
 
     fn found(count: u32, rest: &str) -> (Option<u32>, Cow<'_, str>) {
         (Some(count), Cow::Borrowed(rest))
@@ -159,14 +159,15 @@ mod tests {
             custom_title: true,
             ..TabItem::new("r", "https://example.org/r", "(2) My chat")
         };
-        snap.favorites.push(FavoriteSet {
-            profile_id: "p".into(),
-            items: vec![
-                TabItem::new("a", "https://example.org/a", "(7) Chat"),
-                renamed,
-            ],
-            other: crate::Other::new(),
-        });
+        for tab in [
+            TabItem::new("a", "https://example.org/a", "(7) Chat"),
+            renamed,
+        ] {
+            snap.favorites.push(Favorite {
+                profile_id: "p".into(),
+                tab,
+            });
+        }
         strip_counts(&mut snap);
         let titles: Vec<&str> = snap.all_tabs().map(|t| t.title.as_str()).collect();
         assert_eq!(titles, ["Chat", "(2) My chat"]);

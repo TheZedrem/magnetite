@@ -2,7 +2,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use magnetite_core::{Color, Folder, Profile, SidebarNode, SidebarSnapshot, Space, TabItem};
+use magnetite_core::{
+    Color, Favorite, Folder, Profile, SidebarNode, SidebarSnapshot, Space, TabItem,
+};
 use serde_json::Value;
 
 use super::apple_to_unix;
@@ -33,9 +35,13 @@ pub fn to_snapshot(file: &raw::SidebarFile) -> Result<SidebarSnapshot, ImportErr
     // Favorites ("top apps"): the string entry of topAppsContainerIDs is the
     // container item whose children are the favorites.
     for id in string_ids(&container.top_apps_container_ids) {
-        snapshot.favorites[0]
-            .items
-            .extend(walk.tabs_under(&id, true)?);
+        let tabs = walk.tabs_under(&id, true)?;
+        snapshot
+            .favorites
+            .extend(tabs.into_iter().map(|tab| Favorite {
+                profile_id: DEFAULT_PROFILE.into(),
+                tab,
+            }));
     }
 
     let mut profiles = ProfileIds::default();

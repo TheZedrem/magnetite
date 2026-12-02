@@ -10,8 +10,8 @@ fn imports_spaces_favorites_pinned_and_today() {
     let snap = magnetite_importer::import_str(FIXTURE).expect("parses");
     assert_eq!(snap.format, "magnetite-sidebar");
     assert_eq!(snap.spaces.len(), 2);
-    assert_eq!(snap.favorites.len(), 1);
-    assert_eq!(snap.favorites[0].items.len(), 5);
+    assert_eq!(snap.favorite_profiles().len(), 1);
+    assert_eq!(snap.favorites.len(), 5);
 
     let s1 = &snap.spaces[0];
     assert_eq!(s1.title, "Space 89");
@@ -80,7 +80,7 @@ fn tolerates_unknown_fields_and_missing_sections() {
     }]}}"#;
     let snap = magnetite_importer::import_str(minimal).unwrap();
     assert_eq!(snap.spaces.len(), 1);
-    assert_eq!(snap.favorites[0].items, vec![]);
+    assert_eq!(snap.favorites, vec![]);
     let tab = snap.spaces[0]
         .pinned
         .iter()
