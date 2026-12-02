@@ -835,7 +835,7 @@ export type Command =
   | { cmd: "open_engine_page"; page: "passwords" | "addresses" | "cards" | "clear_data" | "extensions" | "web_store"; profile?: Id }
   | { cmd: "open_extension_store"; id: string; profile: Id }
   | { cmd: "show_bookmarks" }
-  /** Save a tab's page to the bookmarks of its space; without `id`, the active tab's. */
+  /** Save a tab's page to the bookmarks of its space; without `id`, the active tab's. A pinned folder `id`: with what it holds. */
   | { cmd: "add_bookmark"; id?: Id }
   /** Pinned tab or folder `id` becomes a bookmark of its space and leaves Pinned; a folder with what it holds. */
   | { cmd: "move_to_bookmarks"; id: Id }

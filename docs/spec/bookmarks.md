@@ -41,6 +41,11 @@ The command bar finds bookmarks too (`command-bar.md`).
   front) and the command "Bookmark this page" save a tab's page to the
   bookmarks of the tab's space, at the top. A favorite belongs to no space:
   the space in front takes it. The sidebar says where it went.
+- **Add to bookmarks** in a pinned folder's menu saves the folder as a
+  bookmark folder of its space, at the top, with the folders and tabs it
+  holds, each tab at its pinned page. The folder stays pinned. Left out
+  is what "Move to bookmarks" leaves out (below), and an address that is
+  a bookmark already. A smart folder does not have the row.
 - An address is saved once per space. Magnetite's own pages and local files
   are not saved.
 - **Move to bookmarks** in the menu of a pinned tab or a pinned folder

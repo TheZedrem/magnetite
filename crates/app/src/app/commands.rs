@@ -1190,7 +1190,9 @@ pub(super) enum UiCommand {
     /// Show the bookmarks in the sidebar.
     ShowBookmarks,
     /// Save a tab's page to the bookmarks of its space; without `id`, the
-    /// active tab's. The sidebar says what happened.
+    /// active tab's. A pinned folder `id` is saved as a bookmark folder
+    /// with the folders and tabs it holds (`pinned_item_to_bookmarks`).
+    /// The sidebar says what happened.
     AddBookmark {
         #[serde(default)]
         id: Option<String>,
@@ -3017,6 +3019,13 @@ impl MagnetiteApp {
                     // The private space's bookmarks would go with it.
                     if s.in_private_space(&tab) {
                         return None;
+                    }
+                    // A pinned folder: a bookmark folder with what it holds.
+                    // The folder stays pinned.
+                    if s.folder_mut(&tab).is_some() {
+                        let copied = s.pinned_item_to_bookmarks(&tab)?;
+                        let space = s.space(&copied.space)?.title.clone();
+                        return (copied.added > 0).then_some(space);
                     }
                     let bookmark = s.add_bookmark(&tab)?;
                     s.bookmark(&bookmark).map(|(space, _)| space.title.clone())

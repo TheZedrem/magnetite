@@ -901,7 +901,8 @@ export function FolderRow({ ctx, folder, index, depth, parentId, onDropAt }: { c
     ],
     // To the top of Pinned there.
     place: [
-      // A bookmark folder in its place, with what it holds. A smart folder fills itself.
+      // A bookmark folder beside it or in its place, with what it holds. A smart folder fills itself.
+      !smart && { label: t("sidebar.folder_menu.add_to_bookmarks"), onClick: () => send({ cmd: "add_bookmark", id: folder.id }) },
       !smart && { label: t("sidebar.folder_menu.move_to_bookmarks"), onClick: () => send({ cmd: "move_to_bookmarks", id: folder.id }) },
       moveRow(ctx, (sp) => send({ cmd: "move_folder", id: folder.id, space: sp.id, index: 0 })),
     ],

@@ -563,6 +563,8 @@ mod tests {
             (2, vec!["d1".into(), "d2".into()])
         );
         assert_eq!(outline(&s, 0), "Dev[d1, Inner[d2]], p");
+        // Only a copy so far: the folder is pinned as it was.
+        assert_eq!(s.plain_pinned(&space), ["p", "d1", "d2", "own"]);
 
         // Not pinned, a smart folder, what stands in one, or nothing at all.
         for id in ["a", "Smart", "s1", "nothing"] {

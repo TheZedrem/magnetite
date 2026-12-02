@@ -410,9 +410,10 @@ Code: `crates/engine/src/tabshare.rs`, `tabshare_hook.js`;
   or a list as on a tab ("Tab rows"). A tab inside loads again only when
   it lands in another profile. When the tab in front goes along, the
   current space shows another of its tabs, if it has one.
-- "Move to bookmarks" in the context menu makes the folder a bookmark
-  folder of its space, with the folders and tabs inside it, and takes it
-  out of Pinned (`bookmarks.md`). A smart folder does not have it.
+- "Add to bookmarks" in the context menu saves the folder as a bookmark
+  folder of its space, with the folders and tabs inside it; "Move to
+  bookmarks" does the same and takes it out of Pinned (`bookmarks.md`).
+  A smart folder has neither.
 - "Delete folder (keep tabs)" in the context menu removes the folder; its
   tabs stay where it was. A smart folder is deleted with the items it
   listed.
