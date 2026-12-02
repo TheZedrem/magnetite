@@ -204,6 +204,52 @@ the row turns the icon into a back arrow that takes the page back.
   typing narrows the list. A menu taller than the window starts at the
   window's top and scrolls.
 
+## Choosing several tabs
+
+- A click on a row with Ctrl (⌘ on a Mac, where Ctrl and a click open the
+  menu) chooses the row instead of opening it, and takes a chosen one out
+  again. A click with Shift chooses every row from the one chosen last
+  (else the tab in front) to this one, as the sidebar shows them: across
+  the pinned tabs and Today, but not what a closed folder or the hidden
+  pinned tabs hold. Chosen rows are framed in the space's colour.
+- A row is a pinned or Today tab, a page of a split (each page by
+  itself; not a favorite that shares the split), or a folder, which stands for all the tabs in it, those of its
+  folders too. Favorites are not chosen, nor a smart folder or what it got
+  from its source. Only rows of the space in front.
+- A plain click, Esc, a right-click on a row that is not chosen, and
+  another tab or space coming to the front let go of what is chosen. A
+  tab or folder that is gone is chosen no longer.
+- A right-click on one of several chosen rows opens the menu of them all,
+  in the groups of a tab's menu, each row with the number of tabs it acts
+  on: Reload (the loaded ones), Copy links (one per line); Pin and Unpin,
+  Add to favorites, Add to bookmarks, "New folder with N tabs", Move to
+  space; Archive (Close in the private space; pinned tabs are unloaded
+  and stay, as when closed one by one), "Remove N tabs from pinned tabs"
+  and, with folders among the chosen, "Delete N folders, keep their
+  tabs". Pin and Unpin take the pages of a tab's split that stand with
+  it, chosen or not, as they do for one tab, and count them. A row that
+  fits none of the chosen is left out. With one row
+  chosen the menu is that row's own.
+- "New folder with N tabs" makes a folder at the top of the pinned tabs
+  with the chosen tabs in it, in their order, and opens it for naming.
+  Today tabs are pinned by it. Not with a folder among the chosen.
+- The key that closes a tab (Cmd+W) closes the chosen tabs while any are
+  chosen, each as closing it alone would. None of them comes to the
+  front after the one that was there: a pinned tab stays in its list when
+  closed, and would load again. Nothing is chosen afterwards.
+- Dragging one of the chosen tabs moves them all, in the order of the
+  sidebar: to another place among the pinned tabs or in Today, or into a
+  folder. A chosen folder stays where it is, with its tabs. Several tabs
+  do not go to the favorites and do not open a split.
+- The menu of one Today tab has "Archive more" ("Close more" in the
+  private space) after Archive: a list with "All other tabs", "Tabs
+  above" and "Tabs below", the Today tabs of the space by where they
+  stand to this one; a row with no such tab is greyed out.
+
+Code: `crates/ui/web/src/selection.ts`, `menus.tsx` (`selectionMenu`),
+`dnd.ts` (`dropTab`); `crates/app/src/app/tabs.rs` (`close_tabs`),
+`commands.rs` (`CloseTabs`, `SelectTabs`, `MoveTabs`, `NewFolder`).
+
 ## Shared tabs
 
 While a page shares a tab's picture (screen sharing in a meeting, "Tab" in
@@ -265,7 +311,7 @@ Code: `crates/engine/src/tabshare.rs`, `tabshare_hook.js`;
 ## Moving tabs
 
 - Drag a tab to reorder it, or to a favorites list, Pinned, a folder or
-  Today. Dropped on the middle of another tab's row or on the page area, it
+  Today (several chosen tabs at once: "Choosing several tabs"). Dropped on the middle of another tab's row or on the page area, it
   opens in split view (`split-view.md`).
 - Over the favorites the tiles stay where they are. On a tile, the
   dragged tab or favorite joins it in a split (`split-view.md`). Between two

@@ -102,6 +102,9 @@ pub struct MagnetiteApp {
     private_engines: Mutex<crate::state::SystemEngine>,
     /// The pinned tabs loading at start, a few at a time (`load_pinned`).
     start_loads: Mutex<tabs::StartLoads>,
+    /// The tabs chosen together in the sidebar that last said so
+    /// (`UiCommand::SelectTabs`): the key that closes a tab closes them.
+    selected_tabs: Mutex<Vec<String>>,
     /// The cameras and microphones the main UI page last reported.
     media_devices: Mutex<MediaDevices>,
     /// The menu the menu window shows (`UiCommand::MenuWindow`), as the
@@ -306,6 +309,7 @@ impl MagnetiteApp {
                 ..Default::default()
             }),
             start_loads: Mutex::default(),
+            selected_tabs: Mutex::default(),
             media_devices: Mutex::default(),
             menu_window: Mutex::default(),
         }

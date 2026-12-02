@@ -604,6 +604,10 @@ export type Command =
   | { cmd: "ready" }
   | { cmd: "activate_tab"; id: Id }
   | { cmd: "close_tab"; id: Id }
+  /** Close several tabs as `close_tab` closes one; the one in front last, so that a tab that stays follows it. */
+  | { cmd: "close_tabs"; ids: Id[] }
+  /** The tabs chosen together in this sidebar (`selection.ts`): the key that closes a tab closes them. */
+  | { cmd: "select_tabs"; ids: Id[] }
   | { cmd: "new_tab"; url: string; background?: boolean; split?: boolean; side?: Side }
   | { cmd: "navigate"; url: string }
   | { cmd: "go_back" }
@@ -678,7 +682,8 @@ export type Command =
   | { cmd: "rename_space"; id: Id; title?: string; icon?: string }
   | { cmd: "delete_space"; id: Id }
   | { cmd: "move_space"; id: Id; index: number }
-  | { cmd: "new_folder"; title: string; parent?: Id }
+  /** `tabs`: the tabs the new folder starts with, in their order; they are pinned there. */
+  | { cmd: "new_folder"; title: string; parent?: Id; tabs?: Id[] }
   | { cmd: "rename_folder"; id: Id; title: string }
   | { cmd: "set_folder_open"; id: Id; open: boolean }
   | { cmd: "share_folder"; id: Id }
@@ -686,6 +691,8 @@ export type Command =
   | { cmd: "add_shared"; url: string }
   | { cmd: "delete_folder"; id: Id }
   | { cmd: "move_tab"; id: Id; space: Id; section: "favorites" | "pinned" | "today"; index: number; folder?: Id; profile?: Id; split?: boolean }
+  /** Several tabs to one place, one after the other in their order; `index` counts the list without them. */
+  | { cmd: "move_tabs"; ids: Id[]; space: Id; section: "pinned" | "today"; index: number; folder?: Id }
   /** Into `space` (default: the active one), with all it holds. */
   | { cmd: "move_folder"; id: Id; space?: Id; index: number; folder?: Id }
   | { cmd: "add_split"; id: Id; side?: Side }
@@ -998,6 +1005,7 @@ interface Replies {
   /** The recorded page's next picture (a JPEG, base64), or the end. */
   dev_record_frame: { frame?: string; done?: boolean };
   new_profile: { id: Id };
+  new_folder: { id: Id };
   add_favorite: { id: Id; profile: Id };
   copy_data_dir: { ok: boolean };
   export_bookmarks: { text: string; name: string; bookmarks: number };
@@ -1057,6 +1065,8 @@ declare global {
       openSitePanel: () => void;
       siteDataCleared: (r: ClearReport) => void;
       openArchive: () => void;
+      /** The app closed the chosen tabs (`close_tabs`): nothing is chosen any more. */
+      clearSelection: () => void;
       openDownloads: () => void;
       openBookmarks: () => void;
       openHistory: () => void;
@@ -1238,6 +1248,7 @@ const copies = signal<CopyResult>();
 const sitePanelOpens = signal();
 const clearReports = signal<ClearReport>();
 const archiveOpens = signal();
+const selectionClears = signal();
 const downloadsOpens = signal();
 const bookmarksOpens = signal();
 const historyOpens = signal();
@@ -1288,6 +1299,7 @@ window.__magnetite = {
   openSitePanel: sitePanelOpens.emit,
   siteDataCleared: clearReports.emit,
   openArchive: archiveOpens.emit,
+  clearSelection: selectionClears.emit,
   openDownloads: downloadsOpens.emit,
   openBookmarks: bookmarksOpens.emit,
   openHistory: historyOpens.emit,
@@ -1343,6 +1355,8 @@ export const onOpenBookmarks = bookmarksOpens.on;
 export const onOpenHistory = historyOpens.on;
 /** "Open archive" chosen in the palette window. */
 export const onOpenArchive = archiveOpens.on;
+/** The app closed the chosen tabs: the sidebar lets go of them (`selection.ts`). */
+export const onClearSelection = selectionClears.on;
 /** Results of the capture tool, for the sidebar toast. */
 export const onCapture = captures.on;
 export const onSiteDataCleared = clearReports.on;

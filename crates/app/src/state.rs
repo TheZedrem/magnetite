@@ -248,6 +248,14 @@ pub struct AppState {
     /// not a tab closed on another device that synced in later
     /// (`reopen_closed_here`). Saved.
     pub closed_here: Vec<magnetite_core::archive::Key>,
+    /// The records of `closed_here` that were archived in one go (several
+    /// tabs chosen in the sidebar, Clear), each run in the order its tabs
+    /// stood in: "Reopen closed tab" brings such a run back whole. The last
+    /// `CLOSED_TOGETHER_KEPT` runs, for this run of the app only.
+    pub closed_together: Vec<Vec<magnetite_core::archive::Key>>,
+    /// The records archived since `begin_closing_together`, until
+    /// `end_closing_together` makes a run of them.
+    pub closing_together: Option<Vec<magnetite_core::archive::Key>>,
     /// Pages visited on this device (`history.json`, saved apart).
     pub history: History,
     /// Split views: which tabs tile the page area together, and how. A tab

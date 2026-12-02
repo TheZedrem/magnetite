@@ -63,6 +63,10 @@ pub struct TabSwitch {
 /// tab" (`AppState::closed_here`).
 pub(super) const CLOSED_HERE_KEPT: usize = 100;
 
+/// How many runs of tabs closed in one go are remembered as runs
+/// (`AppState::closed_together`).
+const CLOSED_TOGETHER_KEPT: usize = 20;
+
 impl AppState {
     /// The tab to show on switching to space `id`: the one last used there if
     /// it is still in that space or a favorite, else the space's first tab.
@@ -782,24 +786,68 @@ impl AppState {
                 other: magnetite_core::Other::new(),
             });
             self.closed_here.push((id.to_string(), archived_at));
+            if let Some(run) = &mut self.closing_together {
+                run.push((id.to_string(), archived_at));
+            }
             let over = self.closed_here.len().saturating_sub(CLOSED_HERE_KEPT);
             self.closed_here.drain(..over);
         }
         self.forget_tab(id)
     }
 
+    /// The tabs archived from now until `end_closing_together` are closed
+    /// in one go: "Reopen closed tab" brings them back together.
+    pub fn begin_closing_together(&mut self) {
+        self.closing_together = Some(Vec::new());
+    }
+
+    /// The end of `begin_closing_together`. `order`: the tabs as they stood
+    /// in the sidebar, whatever the order they were closed in; they come
+    /// back in it. One tab alone is no run.
+    pub fn end_closing_together(&mut self, order: &[Id]) {
+        let Some(mut run) = self.closing_together.take() else {
+            return;
+        };
+        if run.len() < 2 {
+            return;
+        }
+        let place = |key: &magnetite_core::archive::Key| order.iter().position(|id| *id == key.0);
+        run.sort_by_key(place);
+        self.closed_together.push(run);
+        let over = (self.closed_together.len()).saturating_sub(CLOSED_TOGETHER_KEPT);
+        self.closed_together.drain(..over);
+    }
+
     /// "Reopen closed tab": restore the record this device archived last
-    /// that is still in the archive (`closed_here`). A tab closed on another
-    /// device comes back from the archive view or the command bar only,
-    /// also when this device closed it once before. Returns its id.
-    pub fn reopen_closed_here(&mut self) -> Option<Id> {
-        while let Some((id, at)) = self.closed_here.pop() {
-            let record = |a: &ArchivedTab| a.tab.id == id && a.archived_at == at;
-            if let Some(pos) = self.archive.iter().rposition(record) {
-                return self.restore_archived(pos);
+    /// that is still in the archive (`closed_here`), and with it the others
+    /// it was closed in one go with (`closed_together`), in the order they
+    /// stood in. A tab closed on another device comes back from the archive
+    /// view or the command bar only, also when this device closed it once
+    /// before. Returns the restored tabs, the one closed last first.
+    pub fn reopen_closed_here(&mut self) -> Vec<Id> {
+        while let Some(last) = self.closed_here.pop() {
+            let run = (self.closed_together.iter())
+                .rposition(|run| run.contains(&last))
+                .map(|at| self.closed_together.remove(at));
+            // Each lands on top of Today: the lowest one first.
+            let keys =
+                run.map_or_else(|| vec![last.clone()], |run| run.into_iter().rev().collect());
+            let mut restored = Vec::new();
+            for key in &keys {
+                self.closed_here.retain(|k| k != key);
+                let record = |a: &ArchivedTab| a.key() == *key;
+                let pos = self.archive.iter().rposition(record);
+                if let Some(id) = pos.and_then(|pos| self.restore_archived(pos)) {
+                    restored.push(id);
+                }
+            }
+            if !restored.is_empty() {
+                // The one to bring to the front: the one closed last.
+                restored.sort_by_key(|id| *id != last.0);
+                return restored;
             }
         }
-        None
+        Vec::new()
     }
 
     /// Archive pinned tab `id` (`remove_pinned`) at the page it was pinned
@@ -1778,9 +1826,49 @@ mod tests {
                 other: magnetite_core::Other::new(),
             });
         }
-        assert_eq!(s.reopen_closed_here().as_deref(), Some("a"));
-        assert_eq!(s.reopen_closed_here(), None, "nothing else closed here");
+        assert_eq!(s.reopen_closed_here(), ["a"]);
+        assert_eq!(
+            s.reopen_closed_here(),
+            Vec::<Id>::new(),
+            "nothing else closed here"
+        );
         assert_eq!(s.archive.len(), 2);
+    }
+
+    #[test]
+    fn tabs_closed_in_one_go_come_back_together_in_their_order() {
+        let mut s = state();
+        let space = s.active_space.clone();
+        let today = |s: &AppState| -> Vec<Id> {
+            let sp = s.space(&s.active_space).unwrap();
+            sp.today.iter().map(|t| t.id.clone()).collect()
+        };
+        let ids: Vec<Id> = [
+            "https://one.example/",
+            "https://two.example/",
+            "https://three.example/",
+        ]
+        .iter()
+        .map(|url| s.new_today_tab(&space, url, ""))
+        .collect();
+        let before = today(&s);
+        // One closed alone first, then the three in one go, the middle one last.
+        s.archive_tab("a");
+        let alone = today(&s);
+        s.begin_closing_together();
+        for at in [0, 2, 1] {
+            s.archive_tab(&ids[at]);
+        }
+        s.end_closing_together(&before);
+        assert!(ids.iter().all(|id| s.find_tab(id).is_none()));
+
+        let back = s.reopen_closed_here();
+        assert_eq!(back.len(), 3);
+        assert_eq!(back[0], ids[1], "the one closed last comes to the front");
+        assert_eq!(today(&s), alone, "all three, where and as they stood");
+        // The run is used up: the next one is the tab closed alone.
+        assert_eq!(s.reopen_closed_here(), ["a"]);
+        assert_eq!(s.reopen_closed_here(), Vec::<Id>::new());
     }
 
     #[test]

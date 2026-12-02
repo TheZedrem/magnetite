@@ -263,6 +263,14 @@ pub(super) enum UiCommand {
     CloseTab {
         id: String,
     },
+    /// Close several tabs, each as `CloseTab` would (`App::close_tabs`).
+    CloseTabs {
+        ids: Vec<String>,
+    },
+    /// The tabs chosen together in the sidebar, none once nothing is chosen.
+    SelectTabs {
+        ids: Vec<String>,
+    },
     NewTab {
         url: String,
         #[serde(default)]
@@ -433,10 +441,14 @@ pub(super) enum UiCommand {
         index: usize,
     },
     /// A new folder inside folder `parent`, else at the top of Pinned.
+    /// A new folder, with the tabs `tabs` in it in their order: pinned
+    /// there, wherever they stood.
     NewFolder {
         title: String,
         #[serde(default)]
         parent: Option<String>,
+        #[serde(default)]
+        tabs: Vec<String>,
     },
     RenameFolder {
         id: String,
@@ -469,6 +481,16 @@ pub(super) enum UiCommand {
         id: String,
         #[serde(default)]
         icon: Option<String>,
+    },
+    /// Several tabs to one place, one after the other in their order;
+    /// `index` counts the list without them.
+    MoveTabs {
+        ids: Vec<String>,
+        space: String,
+        section: Section,
+        index: usize,
+        #[serde(default)]
+        folder: Option<String>,
     },
     MoveTab {
         id: String,
@@ -1429,6 +1451,8 @@ impl MagnetiteApp {
             }
             UiCommand::ActivateTab { id } => self.activate_tab(engine, &id),
             UiCommand::CloseTab { id } => self.close_tab(engine, &id),
+            UiCommand::CloseTabs { ids } => self.close_tabs(engine, &ids),
+            UiCommand::SelectTabs { ids } => *lock(&self.selected_tabs) = ids,
             UiCommand::NewTab {
                 url,
                 split: true,
@@ -1623,9 +1647,30 @@ impl MagnetiteApp {
                 self.push_state(engine);
                 self.tell_settings_pages(engine);
             }
-            UiCommand::NewFolder { title, parent } => {
-                self.with_state(|s| s.new_folder(&title, parent.as_deref()));
-                self.push_state(engine);
+            UiCommand::NewFolder {
+                title,
+                parent,
+                tabs,
+            } => {
+                let (id, stale) = self.with_state(|s| {
+                    let id = s.new_folder(&title, parent.as_deref());
+                    let space = s.active_space.clone();
+                    let to = Destination {
+                        space: &space,
+                        section: Section::Pinned,
+                        index: 0,
+                        folder: Some(&id),
+                        profile: None,
+                    };
+                    let ((), stale) = moving(s, &tabs, |s| move_tabs(s, &tabs, &to));
+                    (id, stale)
+                });
+                if tabs.is_empty() {
+                    self.push_state(engine);
+                } else {
+                    self.show_moved(engine, &tabs, stale);
+                }
+                return Ok(json!({ "id": id }));
             }
             UiCommand::SetFolderOpen { id, open } => {
                 self.with_state(|s| {
@@ -1705,6 +1750,31 @@ impl MagnetiteApp {
                     };
                     let ((), stale) = moving(s, &ids, |s| move_tabs(s, &ids, &to));
                     (ids, stale)
+                });
+                self.show_moved(engine, &ids, stale);
+            }
+            UiCommand::MoveTabs {
+                ids,
+                space,
+                section,
+                index,
+                folder,
+            } => {
+                let stale = self.with_state(|s| {
+                    // One that is gone meanwhile (a sync, another window) is left out.
+                    let ids: Vec<String> = (ids.iter())
+                        .filter(|id| s.find_tab(id).is_some())
+                        .cloned()
+                        .collect();
+                    let to = Destination {
+                        space: &space,
+                        section,
+                        index,
+                        folder: folder.as_deref(),
+                        profile: None,
+                    };
+                    let ((), stale) = moving(s, &ids, |s| move_tabs(s, &ids, &to));
+                    stale
                 });
                 self.show_moved(engine, &ids, stale);
             }
@@ -1813,9 +1883,13 @@ impl MagnetiteApp {
             UiCommand::ArchiveToday { keep } => {
                 let contents = self.with_state(|s| {
                     let ids = s.today_to_clear(&s.active_space, keep.as_deref());
-                    ids.iter()
+                    // In one go: "Reopen closed tab" brings them all back.
+                    s.begin_closing_together();
+                    let contents = (ids.iter())
                         .filter_map(|id| s.archive_tab(id))
-                        .collect::<Vec<_>>()
+                        .collect::<Vec<_>>();
+                    s.end_closing_together(&ids);
+                    contents
                 });
                 for c in contents {
                     engine.close_content(c);

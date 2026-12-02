@@ -20,9 +20,10 @@ import { windowBackground } from "./backgrounds";
 import { IS_LINUX, IS_MAC, SLIM_ICON_PX, accentCss, applyAppearance, dockedSide, favoriteShows, keyLabel, lookOf, findTab, findTabInSpace, hostOf, onNotice, onOpenArchive, onOpenBookmarks, onOpenDownloads, onOpenHistory, onRecord, send, splitIds, subscribe, type LibraryView, type SidebarNode, type Space, type SplitNode, type TabItem, type UiState } from "./bridge";
 import { IconPicker, SpaceIcon } from "./Glyphs";
 import { SpaceSwitcher } from "./SpaceSwitcher";
-import { dragging, endDrag, indexAfterTaking, movedIds } from "./dnd";
+import { dragging, dropTab, endDrag, indexAfterTaking, movedIds } from "./dnd";
 import { useSpaceSwipe } from "./useSpaceSwipe";
 import { keysHint, keysLabel } from "./settings/shortcutKeys";
+import { useSelection } from "./selection";
 import { useSidebarShortcuts } from "./useSidebarShortcuts";
 import { t } from "./i18n";
 import { reportMediaDevices } from "./mediaDevices";
@@ -95,7 +96,11 @@ export function App() {
     window.addEventListener("pointerdown", pressed, true);
     return () => window.removeEventListener("pointerdown", pressed, true);
   }, []);
-  useSidebarShortcuts(FLOAT, closePanel);
+  // The tabs chosen together (`selection.ts`); Esc lets them go.
+  const selection = useSelection(state);
+  const { clear: clearSelection } = selection;
+  const onEscape = useCallback(() => { closePanel(); clearSelection(); }, [closePanel, clearSelection]);
+  useSidebarShortcuts(FLOAT, onEscape);
   // Text size and density of this page, set before it paints.
   const textScale = state?.settings.appearance.text_scale;
   const density = state?.settings.appearance.density;
@@ -149,7 +154,7 @@ export function App() {
   // Today. One of favorites only is a tile in their list.
   const isFavorite = (id: string) => favoriteLists.some((f) => f.items.some((t) => t.id === id));
   const looseSplit = state.split && !splitIds(state.split).some((id) => splitAt.has(id)) && !splitIds(state.split).every(isFavorite) ? state.split : null;
-  const ctx: RowContext = { state, spaceId: space.id, openMenu, renaming, setRenaming, newProfileFor, splitAt, inSplit, pickIcon, slim: slimView };
+  const ctx: RowContext = { state, spaceId: space.id, openMenu, renaming, setRenaming, newProfileFor, splitAt, inSplit, pickIcon, slim: slimView, selection };
   // The space's profile shows beside its name once there is more than one to tell apart.
   const spaceProfile = state.sidebar.profiles.filter((p) => !p.ephemeral && !p.isolated).length > 1 ? state.sidebar.profiles.find((p) => p.id === space.profile_id) : undefined;
   // The pinned tabs can be hidden, space by space. The tab in front stays: its row (a split's: the row of the split) is the one left, at its own place for what is dropped on it.
@@ -236,7 +241,7 @@ export function App() {
 
   const dropToday = (index: number) => {
     const d = dragging();
-    if (d?.kind === "tab") send({ cmd: "move_tab", id: d.id, space: space.id, section: "today", index: indexAfterTaking(space.today, movedIds(d), index), split: d.pair });
+    if (d?.kind === "tab") dropTab(d, { space: space.id, section: "today", index: indexAfterTaking(space.today, movedIds(d), index) });
   };
 
   // Options for `target` (the active space unless right-clicked in the footer).
@@ -330,7 +335,7 @@ export function App() {
 
         <div className="scroll flex-1 min-h-0 px-2 pb-2" onContextMenu={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); spaceMenu(e.clientX, e.clientY); } }}>
           {/* Pinned tabs and folders, then one divider, then Today. No labels: position says it. The private space has only Today. */}
-          {!isPrivate && <div onDragOver={(e) => dragging() && e.preventDefault()} onDrop={(e) => { if ((e.target as HTMLElement).closest(".row")) return; e.preventDefault(); const d = dragging(); if (d?.kind === "tab") send({ cmd: "move_tab", id: d.id, space: space.id, section: "pinned", index: indexAfterTaking(space.pinned, movedIds(d), space.pinned.length), split: d.pair }); else if (d) send({ cmd: "move_folder", id: d.id, index: indexAfterTaking(space.pinned, movedIds(d), space.pinned.length) }); endDrag(); }}>
+          {!isPrivate && <div onDragOver={(e) => dragging() && e.preventDefault()} onDrop={(e) => { if ((e.target as HTMLElement).closest(".row")) return; e.preventDefault(); const d = dragging(); if (d?.kind === "tab") dropTab(d, { space: space.id, section: "pinned", index: indexAfterTaking(space.pinned, movedIds(d), space.pinned.length) }); else if (d) send({ cmd: "move_folder", id: d.id, index: indexAfterTaking(space.pinned, movedIds(d), space.pinned.length) }); endDrag(); }}>
             {pinnedOpen ? <NodeList ctx={ctx} nodes={space.pinned} depth={0} /> : frontPinned && <TabRow ctx={ctx} tab={frontPinned.tab} section="pinned" index={frontPinned.index} folderId={frontPinned.folderId} onDropAt={(index) => dropAmongPinned(space.id, frontPinned.among, frontPinned.folderId, index)} />}
           </div>}
 

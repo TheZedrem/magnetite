@@ -1,4 +1,4 @@
-import { send } from "./bridge";
+import { send, type Id } from "./bridge";
 
 // Minimal drag-and-drop state shared between rows. HTML5 DnD with a custom
 // payload so drops can be computed per list.
@@ -12,11 +12,14 @@ export interface DragPayload {
   group?: string[];
   /** The page of that split row the drag started on: it can move inside the split. */
   cell?: string;
+  /** Tabs chosen together (`selection.ts`), carried by one of them (`id`): `group` holds them all, in the order of the sidebar. */
+  several?: boolean;
 }
 
 /** The tab a drag can put into, or move inside, a split. */
 function splitTab(d: DragPayload | null): string | null {
-  return d?.kind === "tab" ? (d.pair ? d.cell ?? null : d.id) : null;
+  if (d?.kind !== "tab" || d.several) return null;
+  return d.pair ? d.cell ?? null : d.id;
 }
 
 let current: DragPayload | null = null;
@@ -35,9 +38,15 @@ export function endDrag() {
   current = null;
 }
 
-/** A single tab, which can join a split when dropped (a moved split row cannot). */
+/** A single tab, which can join a split when dropped (a moved split row cannot, nor can several tabs). */
 export function splittable(d: DragPayload | null): d is DragPayload {
-  return d?.kind === "tab" && !d.pair;
+  return d?.kind === "tab" && !d.pair && !d.several;
+}
+
+/** Put the dragged tab at `to`, with the pages of its split, or all the tabs chosen with it, in their order. */
+export function dropTab(d: DragPayload, to: { space: Id; section: "pinned" | "today"; index: number; folder?: Id }) {
+  if (d.several) void send({ cmd: "move_tabs", ids: movedIds(d), ...to });
+  else void send({ cmd: "move_tab", id: d.id, ...to, split: d.pair });
 }
 
 /** Which half of `el` the pointer is over: the side a dropped tab opens on. */

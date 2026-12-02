@@ -291,6 +291,9 @@ impl MagnetiteApp {
                 } else if engine.web_panel_focused() {
                     // The keyboard is in the web panel: the key is for it.
                     self.close_web_panel(engine);
+                } else if let Some(chosen) = self.chosen_tabs() {
+                    // Tabs are chosen in the sidebar: the key is for them.
+                    self.close_tabs(engine, &chosen);
                 } else if let Some(id) = self.with_state(|s| s.active_tab_id().map(str::to_owned)) {
                     self.close_tab(engine, &id);
                 }

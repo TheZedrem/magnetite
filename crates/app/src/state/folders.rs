@@ -121,14 +121,15 @@ impl AppState {
 
     /// A new, empty folder at the top of folder `parent`, else at the top of
     /// the active space's pinned tabs (also when `parent` is gone or already
-    /// `MAX_DEPTH` deep). An empty `title` gives "Untitled".
-    pub fn new_folder(&mut self, title: &str, parent: Option<&str>) {
+    /// `MAX_DEPTH` deep). An empty `title` gives "Untitled". Returns its id.
+    pub fn new_folder(&mut self, title: &str, parent: Option<&str>) -> Id {
         let title = match title.trim() {
             "" => magnetite_ui::t!("common.untitled"),
             title => title,
         };
+        let id = new_id();
         let folder = SidebarNode::Folder(Folder {
-            id: new_id(),
+            id: id.clone(),
             title: title.into(),
             icon: None,
             children: vec![],
@@ -149,6 +150,7 @@ impl AppState {
                 sp.pinned.insert(0, folder);
             }
         }
+        id
     }
 
     /// Move folder `id`, with all it holds, to place `index` of folder

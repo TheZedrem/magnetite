@@ -248,6 +248,8 @@ impl AppState {
             content_to_tab: HashMap::new(),
             archive,
             closed_here,
+            closed_together: Vec::new(),
+            closing_together: None,
             history: super::History::load(data_dir),
             splits,
             peeks: HashMap::new(),
