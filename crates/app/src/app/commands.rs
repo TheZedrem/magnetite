@@ -1192,6 +1192,13 @@ pub(super) enum UiCommand {
         #[serde(default)]
         id: Option<String>,
     },
+    /// Pinned tab or folder `id` becomes a bookmark of its space and leaves
+    /// Pinned (its tabs closed, into the archive): for one item what
+    /// `PinnedToBookmarks` with `remove` is for all. The sidebar says what
+    /// happened.
+    MoveToBookmarks {
+        id: String,
+    },
     /// Open a bookmark as a new tab of the space it belongs to, which
     /// comes to the front.
     OpenBookmark {
@@ -3011,6 +3018,38 @@ impl MagnetiteApp {
                 }
                 Self::ui_call(engine, "notice", &json!({ "text": text }));
                 return Ok(json!({ "saved": saved.is_some() }));
+            }
+            UiCommand::MoveToBookmarks { id } => {
+                let moved = self.with_state(|s| {
+                    let moved = s.pinned_item_to_bookmarks(&id)?;
+                    let space = s.space(&moved.space)?.title.clone();
+                    Some((moved, space))
+                });
+                let Some((moved, space)) = moved.filter(|(m, _)| !m.tabs.is_empty()) else {
+                    let text = t!("app.notices.bookmark_not_moved");
+                    Self::ui_call(engine, "notice", &json!({ "text": text }));
+                    return Ok(json!({ "moved": 0 }));
+                };
+                // Each leaves as "Remove from pinned tabs" takes it: it is
+                // in the archive, should the bookmark not be enough.
+                for tab in &moved.tabs {
+                    self.remove_pinned(engine, tab);
+                }
+                // A folder goes with its tabs. What could not be a bookmark
+                // keeps it.
+                let left = self.with_state(|s| {
+                    s.remove_emptied_folder(&id);
+                    s.folder_mut(&id).is_some()
+                });
+                self.push_state(engine);
+                self.tell_settings_pages(engine);
+                let text = if left {
+                    t!("app.notices.bookmarks_moved_some", space = space)
+                } else {
+                    t!("app.notices.bookmark_moved", space = space)
+                };
+                Self::ui_call(engine, "notice", &json!({ "text": text }));
+                return Ok(json!({ "moved": moved.tabs.len() }));
             }
             UiCommand::OpenBookmark { id, background } => {
                 self.open_bookmark(engine, &id, background);

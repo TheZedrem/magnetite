@@ -70,6 +70,7 @@
     "add_to_favorites": "Zu Favoriten hinzufügen",
     "remove_from_favorites": "Aus Favoriten entfernen",
     "add_to_bookmarks": "Zu Lesezeichen hinzufügen",
+    "move_to_bookmarks": "In Lesezeichen verschieben",
     "keep_active": "Aktiv halten",
     "preserve_data": "Daten behalten",
     "preserve_data_hint": "Anmeldungen und Website-Daten dieses isolierten Tabs bleiben nach dem Schließen und nach einem Neustart erhalten. Aus: Sie werden mit dem Tab gelöscht.",
@@ -185,6 +186,7 @@
     "delete_with_items": "Ordner samt Inhalt löschen",
     "new_folder_inside": "Neuer Unterordner",
     "make_smart": "In smarten Ordner umwandeln …",
+    "move_to_bookmarks": "In Lesezeichen verschieben",
     "delete_keep_tabs": "Ordner löschen (Tabs behalten)"
   },
   "folder_row": {

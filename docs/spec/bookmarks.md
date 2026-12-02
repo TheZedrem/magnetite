@@ -40,6 +40,21 @@ The command bar finds bookmarks too (`command-bar.md`).
   the space in front takes it. The sidebar says where it went.
 - An address is saved once per space. Magnetite's own pages and local files
   are not saved.
+- **Move to bookmarks** in the menu of a pinned tab or a pinned folder
+  makes it a bookmark of its space, at the top, and takes it out of
+  Pinned: for one item what "Add pinned tabs to bookmarks → Move…" in
+  Settings is for all of them (below).
+  - A tab becomes a bookmark of its pinned page and is closed: it is in
+    the archive (`archive.md`), should the bookmark not be enough. Where
+    that address is a bookmark already, none is added and the tab leaves
+    all the same.
+  - A folder becomes a bookmark folder with the folders and tabs it
+    holds, and goes with them.
+  - What cannot be a bookmark stays pinned: a tab at one of Magnetite's
+    own pages or a local file, and a smart folder inside the folder, which
+    fills itself. The folder then stays with those, and the sidebar says
+    so. A smart folder and its items do not have the row.
+  - The sidebar says where it went.
 - **Folders**: "New folder" in a space name's menu, "New folder inside" in a
   folder's menu. The new folder asks for its name at once.
 - **Rename** and **Remove** are in the menu of a bookmark or a folder.
@@ -105,5 +120,5 @@ bookmark keeps its address, its name and when it was saved.
 - Sorting.
 
 Code: `crates/app/src/state/bookmarks.rs`, `crates/app/src/app/tabs.rs`
-(`open_bookmark`), `crates/ui/web/src/BookmarksView.tsx`,
+(`open_bookmark`), `crates/app/src/app/commands.rs` (`MoveToBookmarks`), `crates/ui/web/src/BookmarksView.tsx`,
 `crates/ui/web/src/LibraryButton.tsx`.

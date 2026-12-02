@@ -20,7 +20,9 @@ share the archive (below, "On other devices").
 - Removing a pinned tab: the minus on its row or a middle click (a tab
   without a loaded page, at its pinned page, and not a smart folder's own
   item), or "Remove from pinned tabs" in its menu (`sidebar.md`). It is
-  archived at its pinned page and comes back as a Today tab.
+  archived at its pinned page and comes back as a Today tab. "Move to
+  bookmarks" in its menu, or in the menu of its folder, archives it the
+  same way (`bookmarks.md`).
 - Removing a favorite in Settings → Favorites (`settings.md`): archived at
   its address, and it comes back as a Today tab.
 

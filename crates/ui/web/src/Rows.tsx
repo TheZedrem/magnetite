@@ -892,7 +892,11 @@ export function FolderRow({ ctx, folder, index, depth, parentId, onDropAt }: { c
       { label: t("sidebar.folder_menu.copy_share_link"), onClick: () => send({ cmd: "share_folder", id: folder.id }) },
     ],
     // To the top of Pinned there.
-    place: [moveRow(ctx, (sp) => send({ cmd: "move_folder", id: folder.id, space: sp.id, index: 0 }))],
+    place: [
+      // A bookmark folder in its place, with what it holds. A smart folder fills itself.
+      !smart && { label: t("sidebar.folder_menu.move_to_bookmarks"), onClick: () => send({ cmd: "move_to_bookmarks", id: folder.id }) },
+      moveRow(ctx, (sp) => send({ cmd: "move_folder", id: folder.id, space: sp.id, index: 0 })),
+    ],
     view: [{ label: open ? t("sidebar.folder_menu.collapse") : t("sidebar.folder_menu.expand"), onClick: toggle }],
     edit: [
       { label: t("sidebar.folder_menu.rename"), onClick: () => ctx.setRenaming(folder.id) },

@@ -835,6 +835,8 @@ export type Command =
   | { cmd: "show_bookmarks" }
   /** Save a tab's page to the bookmarks of its space; without `id`, the active tab's. */
   | { cmd: "add_bookmark"; id?: Id }
+  /** Pinned tab or folder `id` becomes a bookmark of its space and leaves Pinned; a folder with what it holds. */
+  | { cmd: "move_to_bookmarks"; id: Id }
   /** Open a bookmark as a new tab of its space, which comes to the front. */
   | { cmd: "open_bookmark"; id: Id; background?: boolean }
   /** A bookmark, or a bookmark folder with all it holds. */
@@ -1026,6 +1028,7 @@ interface Replies {
   import_from: { spaces: number; tabs: number; bookmarks: number } | ImportBlocked;
   import_bookmarks: { bookmarks: number };
   add_bookmark: { saved: boolean };
+  move_to_bookmarks: { moved: number };
   new_bookmark_folder: { id: Id | null };
   /** `failed`: browsers that could not be read (`blocked`: by macOS); then nothing was imported and the page stays. */
   finish_welcome: { failed?: { key: string; name: string; error: string; blocked: boolean }[] };

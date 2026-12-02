@@ -26,6 +26,60 @@ fn node_mut<'a>(nodes: &'a mut [SidebarNode], id: &str) -> Option<&'a mut Sideba
     None
 }
 
+/// What `AppState::pinned_item_to_bookmarks` did.
+#[derive(Debug, PartialEq)]
+pub struct ToBookmarks {
+    /// The space the item is pinned in, whose bookmarks took it.
+    pub space: Id,
+    /// How many bookmarks came in.
+    pub added: usize,
+    /// The pinned tabs that are bookmarks now.
+    pub tabs: Vec<Id>,
+}
+
+/// Pinned `nodes` as bookmarks to add: each tab at its pinned page, the
+/// folders as they are nested, without the smart folders.
+fn as_bookmarks(nodes: &[SidebarNode]) -> Vec<SidebarNode> {
+    let one = |node: &SidebarNode| match node {
+        SidebarNode::Tab(t) => Some(SidebarNode::Tab(TabItem {
+            custom_title: t.custom_title,
+            ..TabItem::new("", t.home_url.as_deref().unwrap_or(&t.url), &t.title)
+        })),
+        SidebarNode::Folder(f) if f.smart.is_none() => Some(SidebarNode::Folder(Folder {
+            id: String::new(),
+            title: f.title.clone(),
+            icon: None,
+            children: as_bookmarks(&f.children),
+            smart: None,
+            other: magnetite_core::Other::new(),
+        })),
+        SidebarNode::Folder(_) => None,
+    };
+    nodes.iter().filter_map(one).collect()
+}
+
+/// The ids of the tabs in pinned `nodes`, without the items of smart folders.
+fn plain_tabs(nodes: &[SidebarNode], out: &mut Vec<Id>) {
+    for node in nodes {
+        match node {
+            SidebarNode::Tab(t) => out.push(t.id.clone()),
+            SidebarNode::Folder(f) if f.smart.is_none() => plain_tabs(&f.children, out),
+            SidebarNode::Folder(_) => {}
+        }
+    }
+}
+
+/// The tab or folder `id` in pinned `nodes`, unless it is a smart folder
+/// or stands in one.
+fn plain_node<'a>(nodes: &'a [SidebarNode], id: &str) -> Option<&'a SidebarNode> {
+    nodes.iter().find_map(|node| match node {
+        SidebarNode::Folder(f) if f.smart.is_some() => None,
+        node if node.id() == id => Some(node),
+        SidebarNode::Folder(f) => plain_node(&f.children, id),
+        SidebarNode::Tab(_) => None,
+    })
+}
+
 impl AppState {
     /// Bookmark `id` and the space it belongs to.
     pub fn bookmark(&self, id: &str) -> Option<(&Space, &TabItem)> {
@@ -119,25 +173,7 @@ impl AppState {
     /// is left out. Returns how many bookmarks came in (`add_bookmarks`:
     /// none for an address that is a bookmark already).
     pub fn pinned_to_bookmarks(&mut self, space: &str) -> usize {
-        fn copy(nodes: &[SidebarNode]) -> Vec<SidebarNode> {
-            let one = |node: &SidebarNode| match node {
-                SidebarNode::Tab(t) => Some(SidebarNode::Tab(TabItem {
-                    custom_title: t.custom_title,
-                    ..TabItem::new("", t.home_url.as_deref().unwrap_or(&t.url), &t.title)
-                })),
-                SidebarNode::Folder(f) if f.smart.is_none() => Some(SidebarNode::Folder(Folder {
-                    id: String::new(),
-                    title: f.title.clone(),
-                    icon: None,
-                    children: copy(&f.children),
-                    smart: None,
-                    other: magnetite_core::Other::new(),
-                })),
-                SidebarNode::Folder(_) => None,
-            };
-            nodes.iter().filter_map(one).collect()
-        }
-        let Some(pinned) = self.space(space).map(|sp| copy(&sp.pinned)) else {
+        let Some(pinned) = self.space(space).map(|sp| as_bookmarks(&sp.pinned)) else {
             return 0;
         };
         self.add_bookmarks(space, pinned)
@@ -146,20 +182,62 @@ impl AppState {
     /// The ids of the pinned tabs of space `space` that `pinned_to_bookmarks`
     /// takes: all but the items of smart folders, wherever those stand.
     pub fn plain_pinned(&self, space: &str) -> Vec<Id> {
-        fn walk(nodes: &[SidebarNode], out: &mut Vec<Id>) {
-            for node in nodes {
-                match node {
-                    SidebarNode::Tab(t) => out.push(t.id.clone()),
-                    SidebarNode::Folder(f) if f.smart.is_none() => walk(&f.children, out),
-                    SidebarNode::Folder(_) => {}
+        let mut out = Vec::new();
+        if let Some(sp) = self.space(space) {
+            plain_tabs(&sp.pinned, &mut out);
+        }
+        out
+    }
+
+    /// Pinned tab or folder `id` as a bookmark of its space: a tab at its
+    /// pinned page, a folder with the folders and tabs it holds, as
+    /// `pinned_to_bookmarks` does for all of them. `None` for what is not
+    /// pinned, for a smart folder and for what stands in one: a smart
+    /// folder fills itself.
+    ///
+    /// `tabs` are the pinned tabs that are bookmarks of the space now, new
+    /// or from before: those can leave Pinned. A tab at an address that is
+    /// never saved (`add_bookmark`) is not among them.
+    pub fn pinned_item_to_bookmarks(&mut self, id: &str) -> Option<ToBookmarks> {
+        let (space, node) = (self.sidebar.spaces.iter())
+            .find_map(|sp| plain_node(&sp.pinned, id).map(|node| (sp.id.clone(), node)))?;
+        let mut tabs = Vec::new();
+        plain_tabs(std::slice::from_ref(node), &mut tabs);
+        let copy = as_bookmarks(std::slice::from_ref(node));
+        let added = self.add_bookmarks(&space, copy);
+        let saved: HashSet<&str> = (self.space(&space)?.bookmarks.iter())
+            .flat_map(SidebarNode::tabs)
+            .map(|b| b.url.as_str())
+            .collect();
+        tabs.retain(|tab| {
+            (self.find_tab(tab))
+                .is_some_and(|(_, t)| saved.contains(t.home_url.as_deref().unwrap_or(&t.url)))
+        });
+        Some(ToBookmarks { space, added, tabs })
+    }
+
+    /// Remove pinned folder `id` if nothing is left in it, with the empty
+    /// folders inside it: what `pinned_item_to_bookmarks` moved has left.
+    /// A folder that still holds a tab or a smart folder stays, with those.
+    pub fn remove_emptied_folder(&mut self, id: &str) {
+        /// Take the empty folders out of `folder`; whether it is empty then.
+        fn emptied(folder: &mut Folder) -> bool {
+            folder.children.retain_mut(|node| match node {
+                SidebarNode::Folder(f) if f.smart.is_none() => !emptied(f),
+                _ => true,
+            });
+            folder.children.is_empty()
+        }
+        let Some(folder) = self.folder_mut(id).filter(|f| f.smart.is_none()) else {
+            return;
+        };
+        if emptied(folder) {
+            for space in &mut self.sidebar.spaces {
+                if remove_from_tree(&mut space.pinned, id).is_some() {
+                    break;
                 }
             }
         }
-        let mut out = Vec::new();
-        if let Some(sp) = self.space(space) {
-            walk(&sp.pinned, &mut out);
-        }
-        out
     }
 
     /// Remove every bookmark of space `space`; returns how many there were.
@@ -424,5 +502,100 @@ mod tests {
             (outline(&s, 0), outline(&s, 1)),
             (String::new(), String::new())
         );
+    }
+
+    #[test]
+    fn one_pinned_tab_or_folder_becomes_a_bookmark_and_can_leave() {
+        use crate::state::testing::tab;
+        use magnetite_core::smart::{ReviewShow, SmartFolder, SmartSource};
+        let folder = |id: &str, children, smart| {
+            SidebarNode::Folder(Folder {
+                id: id.into(),
+                title: id.into(),
+                icon: None,
+                children,
+                smart,
+                other: magnetite_core::Other::new(),
+            })
+        };
+        let source = SmartSource::GitHub {
+            host: "github.com".into(),
+            show: ReviewShow::PullRequests,
+            filter: String::new(),
+        };
+        let mut s = state();
+        let space = s.sidebar.spaces[0].id.clone();
+        // Away from its pinned page: the bookmark is the pinned page.
+        s.find_tab_mut("p").unwrap().url = "https://example.org/elsewhere".into();
+        let own_page = SidebarNode::Tab(TabItem {
+            url: "magnetite://ui/settings".into(),
+            ..tab("own")
+        });
+        s.sidebar.spaces[0].pinned.push(folder(
+            "Dev",
+            vec![
+                SidebarNode::Tab(tab("d1")),
+                folder("Inner", vec![SidebarNode::Tab(tab("d2"))], None),
+                folder(
+                    "Smart",
+                    vec![SidebarNode::Tab(tab("s1"))],
+                    Some(SmartFolder::new(source)),
+                ),
+                own_page,
+            ],
+            None,
+        ));
+
+        let moved = s.pinned_item_to_bookmarks("p").expect("pinned");
+        assert_eq!((moved.space.as_str(), moved.added), (space.as_str(), 1));
+        assert_eq!(moved.tabs, ["p"]);
+        let saved = &s.sidebar.spaces[0].bookmarks[0];
+        assert_eq!(saved.tabs().next().unwrap().url, "https://example.org/p");
+        // A bookmark already: nothing comes in, and the tab can leave all the same.
+        let again = s.pinned_item_to_bookmarks("p").unwrap();
+        assert_eq!((again.added, again.tabs), (0, vec!["p".to_string()]));
+
+        // A folder with its folders; not the smart folder in it, and not
+        // the tab at an address that is never saved.
+        let moved = s.pinned_item_to_bookmarks("Dev").unwrap();
+        assert_eq!(
+            (moved.added, moved.tabs),
+            (2, vec!["d1".into(), "d2".into()])
+        );
+        assert_eq!(outline(&s, 0), "Dev[d1, Inner[d2]], p");
+
+        // Not pinned, a smart folder, what stands in one, or nothing at all.
+        for id in ["a", "Smart", "s1", "nothing"] {
+            assert_eq!(s.pinned_item_to_bookmarks(id), None, "{id}");
+        }
+        assert_eq!(outline(&s, 0), "Dev[d1, Inner[d2]], p");
+
+        // The folder stays while something is left in it, without its
+        // empty folders; with nothing left it goes.
+        let pinned = |s: &AppState| {
+            let ids = |f: &Folder| {
+                f.children
+                    .iter()
+                    .map(SidebarNode::id)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            match s.sidebar.spaces[0].pinned.last() {
+                Some(SidebarNode::Folder(f)) => ids(f),
+                _ => "gone".into(),
+            }
+        };
+        for id in ["d1", "d2"] {
+            remove_from_tree(&mut s.sidebar.spaces[0].pinned, id);
+        }
+        s.remove_emptied_folder("Dev");
+        assert_eq!(pinned(&s), "Smart own");
+        for id in ["Smart", "own"] {
+            remove_from_tree(&mut s.sidebar.spaces[0].pinned, id);
+        }
+        s.remove_emptied_folder("Smart");
+        s.remove_emptied_folder("Dev");
+        assert_eq!(pinned(&s), "gone");
+        assert!(s.find_tab("p").is_some(), "the other pinned items stay");
     }
 }
