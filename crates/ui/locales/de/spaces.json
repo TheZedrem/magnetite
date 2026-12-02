@@ -21,7 +21,7 @@
     "title": "Ziehen oder mit den Pfeiltasten nach oben und unten sortieren",
     "space": "{name} sortieren: Space {position} von {total}. Mit den Pfeiltasten nach oben und unten verschieben.",
     "favorite": "{name} sortieren: Favorit {position} von {total}. Mit den Pfeiltasten nach oben und unten verschieben.",
-    "favorite_alone": "Der einzige Favorit in seinem Profil – es gibt nichts zu sortieren",
+    "favorite_alone": "Der einzige Favorit – es gibt nichts zu sortieren",
     "profile": "{name} sortieren: Profil {position} von {total}. Mit den Pfeiltasten nach oben und unten verschieben.",
     "profile_alone": "Das einzige Profil – es gibt nichts zu sortieren"
   },
@@ -151,8 +151,10 @@
     "remove_confirm": "Erneut klicken",
     "new": {
       "label": "Neuer Favorit",
-      "hint": "Gib die Adresse der Website oder Seite an und das Profil für ihre Daten – oder „Privat“ für einen Favoriten, der beim Beenden von Magnetite samt seinen Daten wieder weg ist.",
+      "hint": "Gib die Adresse der Website oder Seite an, wenn du magst einen Namen, und das Profil für ihre Daten – oder „Privat“ für einen Favoriten, der beim Beenden von Magnetite samt seinen Daten wieder weg ist.",
       "hint_help": "Ein neuer Favorit kommt ans Ende der Liste, die seinen Platz in der Seitenleiste bestimmt; sortiere die Liste um, um ihn zu ändern. Zunächst heißt er nach der Domain der Website und erscheint in jedem Space; beides lässt sich danach ändern. Das gewählte Profil bestimmt, auf welche Daten – auch gespeicherte Anmeldungen – die Website oder Seite zugreifen kann. Mit „Privat“ als Profil wird sein Verlauf nicht aufgezeichnet, und der Favorit bleibt nur auf diesem Gerät: Beim Beenden von Magnetite ist er samt Anmeldungen, Cookies und Websitedaten wieder weg.",
+      "name": "Name (optional)",
+      "name_label": "Name des neuen Favoriten; ohne Namen heißt er wie seine Website",
       "address_label": "Adresse des neuen Favoriten",
       "add": "Favorit hinzufügen",
       "profile_label": "Profil des neuen Favoriten"
@@ -176,7 +178,8 @@
     },
     "columns": {
       "name": "Name",
-      "address": "Adresse"
+      "address": "Adresse",
+      "profile": "Profil"
     }
   }
 }

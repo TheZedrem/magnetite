@@ -133,22 +133,26 @@ interface FavJoin {
 
 /**
  * The favorites above the space list, the same in every space: one grid of
- * tiles, profile after profile. A tile carries its profile's colour
+ * tiles in the favorites' one order, profiles mixed (`lists` is that one
+ * list). A tile carries its profile's colour
  * (`profileColor`); with favorites of more than one profile, or of another
  * than the default one, its label names the profile too.
  *
  * The grid takes the drags, gaps and edges included (a list has no box of its
  * own). A tab dragged over a tile joins it in a split, or goes between two
- * tiles, where a line marks its place; it takes the profile of that tile's
- * list. Off the tiles the place stays where the last tile said, or is after
+ * tiles, where a line marks its place; it keeps the profile it runs in.
+ * Off the tiles the place stays where the last tile said, or is after
  * the last tile when the tab was over none yet.
  */
 export function FavoriteLists({ ctx, lists }: { ctx: RowContext; lists: FavoriteList[] }) {
   const { state } = ctx;
   const { profiles } = state.sidebar;
-  const profile = (id: string) => profiles.find((p) => p.id === id);
-  const mixed = lists.length > 1 || lists.some((l) => !profile(l.profile_id)?.is_default);
-  const grid = lists.map((list) => ({ list, tiles: favoriteTiles(state, list) }));
+  const profile = (id: string | undefined) => profiles.find((p) => p.id === id);
+  // The profile a favorite runs in: that of the list it is kept in.
+  const profileOf = (tab: TabItem) => state.sidebar.favorites.find((f) => f.items.some((t) => t.id === tab.id))?.profile_id;
+  const shown = lists.flatMap((l) => l.items.map(profileOf));
+  const mixed = new Set(shown).size > 1 || shown.some((id) => !profile(id)?.is_default);
+  const grid = lists.map((list) => ({ list, tiles: favoriteTiles(state, list, profileOf) }));
   const listOf = (id: string | undefined) => grid.find((g) => g.list.profile_id === id);
   const [place, setPlace] = useState<FavPlace | null>(null);
   const [join, setJoin] = useState<FavJoin | null>(null);
@@ -250,7 +254,7 @@ export function FavoriteLists({ ctx, lists }: { ctx: RowContext; lists: Favorite
           // Beside the page it joins, in that list, then into a split with it.
           const items = joined.items.filter((t) => t.id !== d.id);
           const at = items.findIndex((t) => t.id === join.cell) + (join.side === "right" ? 1 : 0);
-          send({ cmd: "move_tab", id: d.id, space: ctx.spaceId, section: "favorites", index: at, profile: joined.profile_id });
+          send({ cmd: "move_tab", id: d.id, space: ctx.spaceId, section: "favorites", index: at });
           send({ cmd: "split_insert", target: join.cell, tab: d.id, side: join.side });
         } else if (takes(d)) {
           // The index counts the list without what moves, as the app takes it
@@ -262,7 +266,7 @@ export function FavoriteLists({ ctx, lists }: { ctx: RowContext; lists: Favorite
             const moved = movedIds(d);
             const items = into.list.items.filter((t) => !moved.includes(t.id));
             const tile = to?.list === into.list.profile_id ? without(into.tiles, moved)[to.index] : undefined;
-            send({ cmd: "move_tab", id: d.id, space: ctx.spaceId, section: "favorites", index: tile ? items.findIndex((t) => tile.includes(t)) : items.length, profile: into.list.profile_id, split: d.pair });
+            send({ cmd: "move_tab", id: d.id, space: ctx.spaceId, section: "favorites", index: tile ? items.findIndex((t) => tile.includes(t)) : items.length, split: d.pair });
           }
         }
         leave();
@@ -280,8 +284,8 @@ export function FavoriteLists({ ctx, lists }: { ctx: RowContext; lists: Favorite
           flow={flow}
           before={before?.list === list.profile_id ? before.index : null}
           joining={joining?.list === list.profile_id ? joining : null}
-          color={profileColor(profiles, list.profile_id)}
-          profile={mixed ? (profileName(profile(list.profile_id)) ?? t("sidebar.profile.fallback")) : undefined}
+          color={(tab) => profileColor(profiles, profileOf(tab) ?? "")}
+          profile={(tab) => (mixed ? (profileName(profile(profileOf(tab))) ?? t("sidebar.profile.fallback")) : undefined)}
         />
       ))}
       {tipped && (
@@ -324,11 +328,12 @@ function asTile(tabs: TabItem[]): Tile[] {
 }
 
 /** The tiles of `list`: the favorites of one split are one tile, where the first of them stands, with its pages in reading order. */
-function favoriteTiles(state: UiState, list: FavoriteList): Tile[] {
+function favoriteTiles(state: UiState, list: FavoriteList, profileOf: (tab: TabItem) => string | undefined): Tile[] {
   return list.items.flatMap((t) => {
     const split = state.splits.find((s) => splitIds(s).includes(t.id));
     if (!split) return asTile([t]);
-    const pages = splitIds(split).flatMap((id) => list.items.find((x) => x.id === id) ?? []);
+    // Only favorites of one profile are one item of a split (`split_group` in the app).
+    const pages = splitIds(split).flatMap((id) => list.items.find((x) => x.id === id && profileOf(x) === profileOf(t)) ?? []);
     return list.items.find((x) => pages.includes(x)) === t ? asTile(pages) : [];
   });
 }
@@ -339,13 +344,13 @@ function without(tiles: Tile[], moved: string[]): Tile[] {
 }
 
 /**
- * The favorites of one profile: an icon per favorite, in the grid all
- * profiles share (`FavoriteLists`, which takes the drags). `before` is the
+ * The tiles of the favorites: an icon per favorite, in the one grid
+ * (`FavoriteLists`, which takes the drags). `before` is the
  * place a line marks for what is carried, before tile `before` of the
  * others, `joining` the tile it would join. `profile` is the profile's name
  * where the tiles say which one they are of, `color` its colour on each tile.
  */
-function Favorites({ ctx, list, tiles, flow, before, joining, profile, color }: { ctx: RowContext; list: FavoriteList; tiles: Tile[]; flow: FavFlow; before: number | null; joining: FavJoin | null; profile?: string; color?: string }) {
+function Favorites({ ctx, list, tiles, flow, before, joining, profile: profileOf, color: colorOf }: { ctx: RowContext; list: FavoriteList; tiles: Tile[]; flow: FavFlow; before: number | null; joining: FavJoin | null; profile: (tab: TabItem) => string | undefined; color: (tab: TabItem) => string | undefined }) {
   const { state } = ctx;
   const d = dragging();
   const moved = d ? movedIds(d) : [];
@@ -358,6 +363,8 @@ function Favorites({ ctx, list, tiles, flow, before, joining, profile, color }: 
   return (<>
     {tiles.map((tile) => {
       const page = (fav: TabItem) => {
+        const profile = profileOf(fav);
+        const color = colorOf(fav);
         const rt = state.runtime[fav.id];
         const unread = rt?.unread_count;
         const notes = [fav.panel && t("sidebar.favorites.panel"), rt?.shared && t("sidebar.favorites.shared"), unread && t("sidebar.tab_row.unread", { count: unread })].filter((note): note is string => !!note);
@@ -377,6 +384,7 @@ function Favorites({ ctx, list, tiles, flow, before, joining, profile, color }: 
         };
       };
       const [lead] = tile;
+      const color = colorOf(lead);
       const drag = {
         "data-profile": color ? true : undefined,
         style: color ? { ["--profile" as string]: color } : undefined,

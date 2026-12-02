@@ -111,15 +111,19 @@ Four sections of the group Organization:
   profile (drag its handle, or the arrow keys on it), to show in every
   space or in the spaces ticked (below), to give a profile, and to remove with "Delete" in its row (its page
   is in the archive afterwards, unless it ran in a private profile: then
-  nothing of it is kept, and its profile goes once nothing else uses it). The columns are headed "Name", "Shows
-  in" and "Profile"; a narrow page has no room for columns, and none of
-  the heads. "A new favorite" adds one by its address (`sidebar.md`), in
+  nothing of it is kept, and its profile goes once nothing else uses it). The columns are headed "Name",
+  "Address" and, with more than one profile to tell apart, "Profile"; a narrow page has no room for columns, and none of
+  the heads. "A new favorite" adds one by its address (`sidebar.md`), last
+  of all, with the name typed before the address (none: its site's), in
   the profile chosen beside the address (the choices of "Choosing a
   profile" in `spaces.md`; a new profile is named after the site); the
   choice stays for the next favorite.
-  With favorites in more than one profile, each profile's list is
-  headed by the profile's name, in the order of the profiles. The handle
-  of a profile's only favorite is greyed out and says why.
+  The favorites of all profiles are one list, in the order of the
+  sidebar, and a favorite is sorted among them all. With more than one
+  profile to tell apart, each row names its profile in a column of its
+  own, as a tag in the profile's colour, and a screen reader hears the
+  profile with each control of the row. The handle of the only favorite is greyed out
+  and says why.
   Where a favorite shows is a button with its spaces as tags, each with
   the space's icon in the space's colour: "Every space", or as many tags
   as have room and then how many more ("+3"; all their names when the

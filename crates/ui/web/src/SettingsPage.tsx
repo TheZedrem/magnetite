@@ -2,7 +2,7 @@
 import { DeveloperSection } from "./settings/DeveloperSection";
 import { ProtectedVideoSection } from "./settings/ProtectedVideoSection";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AdblockIcon, Archive, Back, BookmarkIcon, BracesIcon, CameraIcon, Close, CodeIcon, CookieIcon, DevicesIcon, InfoIcon, IsolatedIcon, NetworkIcon, PaletteIcon, Pin, PrivacyIcon, PuzzleIcon, Search, SettingsIcon, SharedIcon, SmartFolderIcon, type IconComponent, KeyIcon, KeyboardIcon, LinkIcon, VideoIcon } from "./Icons";
+import { AdblockIcon, Archive, Back, BookmarkIcon, BracesIcon, CameraIcon, Close, CodeIcon, CookieIcon, DevicesIcon, InfoIcon, IsolatedIcon, NetworkIcon, PaletteIcon, PrivacyIcon, PuzzleIcon, Search, SettingsIcon, SharedIcon, SmartFolderIcon, StarIcon, type IconComponent, KeyIcon, KeyboardIcon, LinkIcon, VideoIcon } from "./Icons";
 import { SEARCH_ENGINES } from "./settings/searchEngines";
 import { EXTERNAL_LINKS } from "./settings/externalLinks";
 import { ARCHIVE_AFTER, UNLOAD_AFTER } from "./settings/tabTimes";
@@ -62,7 +62,7 @@ const GROUPS: { label: string; sections: Section[] }[] = [
     sections: [
       { id: "spaces", label: t("settings.sections.spaces.label"), Icon: SharedIcon, title: t("settings.sections.spaces.label"), intro: t("settings.sections.spaces.intro"), help: t("settings.sections.spaces.intro_help") },
       { id: "profiles", label: t("settings.sections.profiles.label"), Icon: CookieIcon, title: t("settings.sections.profiles.label"), intro: t("settings.sections.profiles.intro"), help: t("settings.sections.profiles.intro_help") },
-      { id: "favorites", label: t("settings.sections.favorites.label"), Icon: Pin, title: t("settings.sections.favorites.label"), intro: t("settings.sections.favorites.intro"), help: t("settings.sections.favorites.intro_help") },
+      { id: "favorites", label: t("settings.sections.favorites.label"), Icon: StarIcon, title: t("settings.sections.favorites.label"), intro: t("settings.sections.favorites.intro"), help: t("settings.sections.favorites.intro_help") },
       { id: "bookmarks", label: t("settings.sections.bookmarks.label"), Icon: BookmarkIcon, title: t("settings.sections.bookmarks.label"), intro: t("settings.sections.bookmarks.intro"), help: t("settings.sections.bookmarks.intro_help") },
       { id: "smart", label: t("settings.sections.smart.label"), Icon: SmartFolderIcon, title: t("settings.sections.smart.label"), intro: t("settings.sections.smart.intro") },
     ],

@@ -961,7 +961,13 @@ html[data-sorting], html[data-sorting] * { cursor: grabbing !important; user-sel
 .set-fav-cols { display: flex; gap: 10px; padding-top: 10px; padding-bottom: 2px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
 .set-fav-cols-lead { flex: none; width: 54px; }
 .set-fav-cols > .set-space-name { padding-left: 9px; }
-.set-fav-cols > :last-child { padding-left: 4px; }
+.set-fav-cols > .flex-1 { padding-left: 4px; }
+/* The profile of a favorite: a column of its own, under its head. */
+.set-fav-profile { flex: none; width: 112px; min-width: 0; display: flex; }
+.set-fav-profile > .set-tag { max-width: 100%; }
+/* The head over it, in line with the tags' words; what stands for a row's end adds no height. */
+.set-fav-cols > .set-fav-profile { position: relative; left: -4px; }
+.set-fav-cols > .btn, .set-fav-cols > .set-space-go { height: 0; padding-top: 0; padding-bottom: 0; }
 .set-fav-cols + .set-space, .set-fav-cols + .set-fav-head { border-top: 0; }
 .set-fav-cols + .set-fav-head { padding-top: 6px; }
 /* A choice from a list of Magnetite's own (`Pick`): a button that says what is chosen, the list under it. */

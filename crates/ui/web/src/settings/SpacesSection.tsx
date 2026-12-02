@@ -3,7 +3,7 @@
 // icon, look, profile, what stays on this device, keys). Settings →
 // Profiles: the profiles, each with the spaces and the favorites that share
 // its logins. Settings → Favorites: the favorites.
-import { Fragment, useEffect, useLayoutEffect, useState, useRef } from "react";
+import { useEffect, useLayoutEffect, useState, useRef } from "react";
 import { Favicon } from "../Favicon";
 import { iconUrl, storeIcon } from "../backgrounds";
 import { Glyph, GLYPH_NAMES, glyphFor, SpaceIcon } from "../Glyphs";
@@ -64,14 +64,16 @@ export function spaceOptions(spaces: Space[], profiles: Profile[]): PickOption[]
  * says what deleting does. `blocked`: why `name` cannot be deleted. The
  * button is greyed out then but keeps its place in the Tab order, and a
  * click or a key press on it says why (`onBlocked`): a tooltip alone is
- * out of reach for the keyboard.
+ * out of reach for the keyboard. `describedBy`: the id of a text that
+ * says more about the row (a favorite's profile).
  */
-function RowDelete({ name, about, confirm, armed, blocked, onBlocked, onClick }: { name: string; about: string; confirm: string; armed: boolean; blocked?: string; onBlocked?: (why: string) => void; onClick: () => void }) {
+function RowDelete({ name, about, confirm, armed, blocked, onBlocked, describedBy, onClick }: { name: string; about: string; confirm: string; armed: boolean; blocked?: string; onBlocked?: (why: string) => void; describedBy?: string; onClick: () => void }) {
   return (
     <button
       className="btn"
       aria-disabled={blocked ? true : undefined}
       aria-label={armed ? `${confirm}: ${name}` : t("spaces.delete_named", { name })}
+      aria-describedby={describedBy}
       data-danger={armed || undefined}
       title={blocked ?? about}
       onClick={() => (blocked ? onBlocked?.(t("spaces.not_deleted", { name, reason: blocked })) : onClick())}
@@ -731,9 +733,9 @@ function FavoritePage({ info, favorite: f, reload, open }: { info: Info; favorit
 }
 
 /**
- * Settings → Favorites: the favorites as a list like that of the spaces,
- * each with its address, to sort (inside the list of their profile, as in
- * the sidebar), name and add by address, and a page per favorite with all
+ * Settings → Favorites: the favorites of all profiles as one list like that
+ * of the spaces, in the order of the sidebar, each with its address and its
+ * profile, to sort, name and add by address, and a page per favorite with all
  * that is its own (`item` names it; without one, or once it is gone, the
  * list).
  */
@@ -747,29 +749,30 @@ function FavoriteList({ info, reload, open }: { info: Info; reload: () => Promis
   const { armed, arm } = useArmed(4000);
   const main = info.profiles.find((p) => p.is_default)?.id ?? "";
   const profileOf = (f: Favorite) => f.profile_id ?? main;
-  const listOf = (f: Favorite) => info.favorites.filter((x) => profileOf(x) === profileOf(f));
+  // One list of all profiles, in the order of the sidebar: a favorite is sorted among them all.
+  const list = info.favorites;
   const move = (id: string, index: number) => send({ cmd: "move_favorite", id, index }).then(reload);
   // Dragging a row sorts: the other rows make room where the favorite would land.
-  /** Where the dragged favorite ends up in its list when dropped on `target`; null: nowhere new, or another profile's list. */
+  /** Where the dragged favorite ends up in the list when dropped on `target`; null: nowhere new. */
   const landing = (dragged: string, targetId: string, below: boolean) => {
-    const from = info.favorites.find((f) => f.id === dragged);
-    const target = info.favorites.find((f) => f.id === targetId);
-    if (!from || !target || profileOf(from) !== profileOf(target)) return null;
-    const list = listOf(target);
-    let to = list.indexOf(target) + (below ? 1 : 0);
-    if (list.indexOf(from) < to) to -= 1;
-    return to === list.indexOf(from) ? null : to;
+    const from = list.findIndex((f) => f.id === dragged);
+    const target = list.findIndex((f) => f.id === targetId);
+    if (from < 0 || target < 0) return null;
+    let to = target + (below ? 1 : 0);
+    if (from < to) to -= 1;
+    return to === from ? null : to;
   };
   const sorting = useSorting(landing, move);
-  // As in the sidebar: one list per profile, in the order of the profiles,
-  // which is how the app keeps them (`normalise_favorites`).
-  const lists = new Set(info.favorites.map(profileOf)).size;
+  // Each row names its profile once there is more than one to tell apart.
+  const kept = info.profiles.filter((p) => !p.ephemeral && !p.isolated);
+  const named = kept.length > 1 || list.some((f) => profileOf(f) !== main);
   const [url, setUrl] = useState("");
+  // The name the new favorite gets; none: that of its site.
+  const [title, setTitle] = useState("");
   const [failed, setFailed] = useState<string>();
   // The profile the new favorite gets; it stays chosen for the next one. One
   // that is gone since falls back to the main profile.
   const [newProfile, setNewProfile] = useState<string>();
-  const kept = info.profiles.filter((p) => !p.ephemeral && !p.isolated);
   const chosen = newProfile && (newProfile === NEW || newProfile === PRIVATE || kept.some((p) => p.id === newProfile)) ? newProfile : main;
   const [adding, setAdding] = useState(false);
   const add = async () => {
@@ -784,8 +787,9 @@ function FavoriteList({ info, reload, open }: { info: Info; reload: () => Promis
       // site, as the app names the favorite.
       const site = address.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").split(/[/?#]/)[0]!.replace(/^www\./, "");
       const profile = chosen === PRIVATE ? "private" : chosen === NEW ? { new: freshProfileName(info, site) } : { id: chosen };
-      const added = await send({ cmd: "add_favorite", url: address, profile });
+      const added = await send({ cmd: "add_favorite", url: address, profile, title: title.trim() || undefined });
       setUrl("");
+      setTitle("");
       // A profile made for this favorite is not made again for the next.
       if (chosen === NEW) setNewProfile(added.profile);
     } catch (e) {
@@ -805,20 +809,22 @@ function FavoriteList({ info, reload, open }: { info: Info; reload: () => Promis
           <span className="set-fav-cols-lead" />
           <span className="set-space-name">{t("spaces.favorites.columns.name")}</span>
           <span className="min-w-0 flex-1">{t("spaces.favorites.columns.address")}</span>
+          {named && <span className="set-fav-profile">{t("spaces.favorites.columns.profile")}</span>}
+          {/* As wide as what ends a row, so the heads stand over their columns. */}
+          <span className="btn invisible" aria-hidden="true">{t("common.delete")}</span>
+          <span className="set-space-go invisible" />
         </div>
       )}
-      {info.favorites.map((f, i) => {
+      {list.map((f, place) => {
         const name = favoriteName(f);
         const address = addressOf(f);
-        const list = listOf(f);
-        const place = list.indexOf(f);
         const only = f.only_in.map((id) => info.spaces.find((sp) => sp.id === id)?.title).filter(Boolean);
-        // The first of a profile's list is headed by the profile, once there is more than one list.
-        const heads = lists > 1 && (i === 0 || profileOf(info.favorites[i - 1]!) !== profileOf(f));
+        const profile = info.profiles.find((p) => p.id === profileOf(f));
+        // What each control of the row is described by: two favorites of one name and address differ in their profile alone.
+        const inProfile = named ? `favorite-profile-${f.id}` : undefined;
         return (
-          <Fragment key={f.id}>
-          {heads && <div className="set-row set-fav-head">{profileName(info.profiles.find((p) => p.id === profileOf(f))) ?? t("spaces.profile_name.gone")}</div>}
           <div
+            key={f.id}
             className="set-row set-space"
             data-search-row
             data-sortable={list.length > 1 || undefined}
@@ -833,6 +839,7 @@ function FavoriteList({ info, reload, open }: { info: Info; reload: () => Promis
               aria-disabled={list.length < 2 || undefined}
               title={list.length > 1 ? t("spaces.sort.title") : t("spaces.sort.favorite_alone")}
               aria-label={t("spaces.sort.favorite", { name, position: place + 1, total: list.length })}
+              aria-describedby={inProfile}
               onKeyDown={(e) => {
                 const to = e.key === "ArrowUp" ? place - 1 : e.key === "ArrowDown" ? place + 1 : -1;
                 if (to < 0 || to >= list.length) return;
@@ -843,13 +850,15 @@ function FavoriteList({ info, reload, open }: { info: Info; reload: () => Promis
               <Grip />
             </span>
             <span className="set-space-icon"><Favicon url={f.url} /></span>
-            <span className="sr-only" data-search-name>{name} {hostOf(address)}</span>
+            {/* With its profile: the tag that shows it is in the part of the row a screen reader skips. */}
+            <span className="sr-only" data-search-name>{name} {hostOf(address)}{named && <> <span id={inProfile}>{profileName(profile) ?? t("spaces.profile_name.gone")}</span></>}</span>
             <input
               key={f.title}
               className="field set-space-name"
               defaultValue={f.title}
               placeholder={hostOf(address)}
               aria-label={t("spaces.favorites.name_label", { name })}
+              aria-describedby={inProfile}
               onBlur={(e) => {
                 const to = e.target.value.trim();
                 if (to !== f.title) void send({ cmd: "rename_tab", id: f.id, title: to }).then(reload);
@@ -857,23 +866,25 @@ function FavoriteList({ info, reload, open }: { info: Info; reload: () => Promis
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             />
             {/* The rest of the row is its address, as much of it as fits, and opens the favorite's page; the keyboard has the arrow for that. */}
-            <button className="set-space-open" tabIndex={-1} aria-hidden="true" onClick={() => open("favorites", f.id)} title={t("spaces.everything_about", { name })}>
-              <span className="set-hint block truncate" style={{ marginTop: 0 }}>
+            <button className="set-space-open flex items-center gap-2" tabIndex={-1} aria-hidden="true" onClick={() => open("favorites", f.id)} title={t("spaces.everything_about", { name })}>
+              <span className="set-hint min-w-0 flex-1 truncate" style={{ marginTop: 0 }}>
                 {shortAddress(address)}
                 {only.length > 0 && ` · ${t("spaces.favorites.only_in", { spaces: only.join(", ") })}`}
               </span>
+              {/* The profile it runs in, in the profile's colour: there are no lists per profile to say it. */}
+              {named && <span className="set-fav-profile"><span className="set-tag" style={profile?.color ? { ["--tag" as string]: accentCss(profile.color) } : undefined}><span>{profileName(profile) ?? t("spaces.profile_name.gone")}</span></span></span>}
             </button>
             {/* Removing is common enough to need no page: a first click arms it, as everywhere. */}
-            <RowDelete name={name} about={removeTitle(info, f)} confirm={t("spaces.favorites.remove_confirm")} armed={armed === f.id} onClick={() => arm(f.id, () => void removeFavorite(f.id).then(reload))} />
-            <button className="set-space-go" onClick={() => open("favorites", f.id)} title={t("spaces.everything_about", { name })} aria-label={t("spaces.everything_about", { name })}>
+            <RowDelete name={name} about={removeTitle(info, f)} confirm={t("spaces.favorites.remove_confirm")} armed={armed === f.id} describedBy={inProfile} onClick={() => arm(f.id, () => void removeFavorite(f.id).then(reload))} />
+            <button className="set-space-go" onClick={() => open("favorites", f.id)} title={t("spaces.everything_about", { name })} aria-label={t("spaces.everything_about", { name })} aria-describedby={inProfile}>
               <Forward width={15} height={15} />
             </button>
           </div>
-          </Fragment>
         );
       })}
       <Field label={t("spaces.favorites.new.label")} hint={t("spaces.favorites.new.hint")} help={t("spaces.favorites.new.hint_help")}>
         <div className="flex flex-wrap gap-2">
+          <input className="field" style={{ flex: "1 1 120px", maxWidth: 200 }} placeholder={t("spaces.favorites.new.name")} maxLength={80} aria-label={t("spaces.favorites.new.name_label")} value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void add()} />
           <input className="field" style={{ flex: "1 1 200px", maxWidth: 360 }} placeholder="example.com" aria-label={t("spaces.favorites.new.address_label")} value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void add()} />
           <PickList options={profileOptions(info, "favorite")} chosen={[chosen]} label={t("spaces.favorites.new.profile_label")} width={190} onChoose={([to]) => to && setNewProfile(to)} />
           <button className="btn" disabled={!url.trim() || adding} onClick={() => void add()}>{t("spaces.favorites.new.add")}</button>

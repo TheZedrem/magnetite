@@ -136,8 +136,10 @@ export interface FavoriteList {
 export interface Snapshot {
   /** `isolated`: the profile of an isolated tab, in memory (`ephemeral`) until its data is kept. */
   profiles: { id: Id; name: string; is_default: boolean; ephemeral?: boolean; isolated?: boolean; color?: Color }[];
-  /** One list per profile that has favorites; a favorite runs in its list's profile. */
+  /** One list per profile that has favorites; a favorite runs in its list's profile. Their order in the sidebar is `favorite_list`'s. */
   favorites: FavoriteList[];
+  /** The favorites of all profiles in the order of the sidebar, each with its profile (`profile_id`). */
+  favorite_list: TabItem[];
   spaces: Space[];
 }
 
@@ -862,7 +864,8 @@ export type Command =
   | { cmd: "set_favorite_spaces"; id: Id; spaces: Id[] }
   | { cmd: "move_favorite"; id: Id; index: number }
   /** A new favorite, last in the list of `profile`; without it, of the main profile. */
-  | { cmd: "add_favorite"; url: string; profile?: ChosenProfile }
+  /** `title`: the name it gets; none: that of its site, then its page's. */
+  | { cmd: "add_favorite"; url: string; profile?: ChosenProfile; title?: string }
   /** Favorite `id` goes to `url` from now on; its page loads it. */
   | { cmd: "set_favorite_address"; id: Id; url: string }
   /** The path of the data folder to the clipboard. */

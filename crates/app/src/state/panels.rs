@@ -27,8 +27,8 @@ impl AppState {
     /// and its pinned tabs that are panels, the one used last; if none was opened
     /// yet, the first in the sidebar.
     pub fn latest_web_panel(&self) -> Option<Id> {
-        let favorites = (self.sidebar.favorites.iter())
-            .flat_map(|f| f.items.iter())
+        let favorites = self.sidebar.favorites_in_order();
+        let favorites = (favorites.into_iter().map(|(_, t)| t))
             .filter(|t| self.sidebar.favorite_shows(t, &self.active_space));
         let pinned = (self.active_space().pinned.iter()).flat_map(SidebarNode::tabs);
         let mut panels: Vec<&TabItem> = favorites.chain(pinned).filter(|t| t.panel).collect();

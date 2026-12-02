@@ -1002,6 +1002,9 @@ pub(super) enum UiCommand {
         url: String,
         #[serde(default)]
         profile: Option<ChosenProfile>,
+        /// The name it gets, as a rename would give it; none: its site's.
+        #[serde(default)]
+        title: Option<String>,
     },
     /// Favorite `id` goes to address `url` from now on, and shows it
     /// (Settings → Favorites, the favorite's page).
@@ -2222,20 +2225,20 @@ impl MagnetiteApp {
                 self.open_url_from(engine, &url, false, source, Some(&profile));
             }
             UiCommand::MoveFavorite { id, index } => {
+                // `index` counts the favorites of all profiles without the moved one.
                 self.with_state(|s| {
-                    for list in &mut s.sidebar.favorites {
-                        if let Some(from) = list.items.iter().position(|t| t.id == id) {
-                            let item = list.items.remove(from);
-                            let to = index.min(list.items.len());
-                            list.items.insert(to, item);
-                            break;
-                        }
-                    }
+                    let order = s.sidebar.favorite_ids_in_order();
+                    let before = order.iter().filter(|x| **x != id).nth(index).cloned();
+                    s.sidebar.order_favorite(&id, before.as_deref());
                 });
                 self.push_state(engine);
                 self.tell_settings_pages(engine);
             }
-            UiCommand::AddFavorite { url, profile } => {
+            UiCommand::AddFavorite {
+                url,
+                profile,
+                title,
+            } => {
                 let url = self.normalise_url(&url);
                 // Stricter than what may be typed into the palette: no
                 // internal or local page.
@@ -2245,7 +2248,17 @@ impl MagnetiteApp {
                 // Named by its site until its page says what it is called.
                 let site = url.split_once("://").map_or(url.as_str(), |(_, rest)| rest);
                 let host = site.split(['/', '?', '#']).next().unwrap_or(site);
-                let (id, profile) = self.with_state(|s| s.add_favorite(&url, host, profile))?;
+                let (id, profile) = self.with_state(|s| {
+                    let added = s.add_favorite(&url, host, profile)?;
+                    // Last of all favorites, whichever profile it runs in.
+                    s.sidebar.order_favorite(&added.0, None);
+                    let name = title.as_deref().map(str::trim).filter(|n| !n.is_empty());
+                    if let (Some(name), Some(t)) = (name, s.find_tab_mut(&added.0)) {
+                        name.clone_into(&mut t.title);
+                        t.custom_title = true;
+                    }
+                    Ok::<_, String>(added)
+                })?;
                 self.push_state(engine);
                 self.tell_settings_pages(engine);
                 return Ok(json!({ "id": id, "profile": profile }));
@@ -2476,7 +2489,7 @@ impl MagnetiteApp {
                         }).collect::<Vec<_>>(),
                         "spaces": s.sidebar.spaces.iter().filter(|sp| !s.is_private_space(&sp.id)).map(|sp| json!({"id": sp.id, "title": sp.title, "icon": sp.icon, "icon_image": sp.icon_image, "accent": sp.accent, "profile_id": sp.profile_id, "bookmarks": sp.bookmarks.iter().flat_map(SidebarNode::tabs).count(), "bookmark_tree": !sp.bookmarks.is_empty(), "pinned": s.plain_pinned(&sp.id).len(), "synced": !s.unsynced_spaces.contains(&sp.id), "keys": space_keys.iter().find_map(|(own, keys)| (own.id == sp.id).then(|| keys.to_string())), "shortcut": sp.shortcut})).collect::<Vec<_>>(),
                         "active_space": s.active_space,
-                        "favorites": s.sidebar.favorites.iter().flat_map(|f| f.items.iter()).map(|t| json!({"id": t.id, "title": t.title, "url": t.url, "home": t.home_url, "profile_id": s.profile_for_tab(&t.id), "only_in": t.only_in.iter().filter(|sp| s.space(sp).is_some()).collect::<Vec<_>>()})).collect::<Vec<_>>(),
+                        "favorites": s.sidebar.favorites_in_order().into_iter().map(|(_, t)| json!({"id": t.id, "title": t.title, "url": t.url, "home": t.home_url, "profile_id": s.profile_for_tab(&t.id), "only_in": t.only_in.iter().filter(|sp| s.space(sp).is_some()).collect::<Vec<_>>()})).collect::<Vec<_>>(),
                         "archive_count": s.archive.len(),
                         "history_count": s.history.len(),
                         "default_browser": default_browser,

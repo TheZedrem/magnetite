@@ -21,7 +21,7 @@
     "title": "Drag to sort, or press the up and down arrow keys",
     "space": "Sort {name}: space {position} of {total}. The up and down arrow keys move it.",
     "favorite": "Sort {name}: favorite {position} of {total}. The up and down arrow keys move it.",
-    "favorite_alone": "The only favorite of its profile: there is nothing to sort",
+    "favorite_alone": "The only favorite: there is nothing to sort",
     "profile": "Sort {name}: profile {position} of {total}. The up and down arrow keys move it.",
     "profile_alone": "The only profile: there is nothing to sort"
   },
@@ -151,8 +151,10 @@
     "remove_confirm": "Confirm deletion",
     "new": {
       "label": "Create a new favorite",
-      "hint": "Specify the URL of the website or page to be made a favorite, and the profile in which to store its data, or “Private” for a favorite that is gone, with its data, when Magnetite quits.",
+      "hint": "Specify the URL of the website or page to be made a favorite, a name if you like, and the profile in which to store its data, or “Private” for a favorite that is gone, with its data, when Magnetite quits.",
       "hint_help": "Creating a favorite adds it to the end of the list of favorites, which determines its position in the sidebar; reorder the list to change its position. By default, a new favorite is named after the site's domain and displayed with every space; the name and display preference can be changed after it is created. The profile you select determines what data, including stored credentials, the website or page will have access to. Choosing “Private” as its profile keeps its history unrecorded and the favorite on this device only; when Magnetite quits, it is gone with its logins, cookies and site data.",
+      "name": "Name (optional)",
+      "name_label": "A name for this new favorite; without one it is named after its site",
       "address_label": "The address for this new favorite",
       "add": "Create favorite",
       "profile_label": "The profile for this new favorite"
@@ -176,7 +178,8 @@
     },
     "columns": {
       "name": "Name",
-      "address": "Address"
+      "address": "Address",
+      "profile": "Profile"
     }
   }
 }

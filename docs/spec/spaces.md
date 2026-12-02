@@ -190,8 +190,8 @@ button for the rest, so every row stays about as tall as the others.
 
 The profiles are sorted there by dragging a row's handle, or with the up
 and down arrow keys on it; the main profile is sorted like any other. Their
-order is the order of every list of profiles and of the lists of favorites
-in the sidebar (`sidebar.md`), and it syncs with the sidebar. Private
+order is the order of every list of profiles, and it syncs with the
+sidebar. The favorites have an order of their own (`sidebar.md`). Private
 profiles are on no list and are not sorted.
 
 A private profile keeps its browsing off the disk: its Today tabs and

@@ -130,11 +130,14 @@ export function App() {
   const deviceTabs = isPrivate ? [] : state.device_tabs.filter((t) =>
     t.space === space.id || !state.sidebar.spaces.some((s) => s.id === t.space));
   // In every space but the private one (a favorite runs in its own profile,
-  // which is kept): one list of favorites per profile that has some for this
-  // space. A favorite is for every space unless it names its spaces.
-  const favoriteLists = isPrivate ? [] : state.sidebar.favorites
-    .map((f) => ({ ...f, items: f.items.filter((t) => favoriteShows(state.sidebar, t, space.id)) }))
-    .filter((f) => f.items.length > 0);
+  // which is kept): the favorites of all profiles that are for this space,
+  // in the one order of the sidebar, as one list for the grid. A favorite is
+  // for every space unless it names its spaces.
+  const ownList = new Map(state.sidebar.favorites.flatMap((f) => f.items.map((t) => [t.id, t] as const)));
+  const shownFavorites = isPrivate ? [] : state.sidebar.favorite_list
+    .flatMap((t) => ownList.get(t.id) ?? [])
+    .filter((t) => favoriteShows(state.sidebar, t, space.id));
+  const favoriteLists = shownFavorites.length > 0 ? [{ profile_id: "", items: shownFavorites }] : [];
   const spaceIndex = state.sidebar.spaces.indexOf(space);
   if (enter.current.id !== space.id) {
     // From the side a swipe went to (also from the last space to the first), else by position.

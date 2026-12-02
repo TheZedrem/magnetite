@@ -345,11 +345,11 @@ Code: `crates/engine/src/tabshare.rs`, `tabshare_hook.js`;
 
 ## Favorites
 
-- Every profile has its own list of favorites, and a favorite runs in the
-  profile of its list: its cookies and logins are that profile's. The
-  sidebar shows them as one grid, list after list in the order of the
-  profiles (Settings → Profiles sorts them), with no titles and no rows of
-  their own: profiles with one favorite each do not take a row each.
+- A favorite runs in a profile: its cookies and logins are that profile's.
+  The sidebar shows the favorites of all profiles as one grid in one
+  order, which is theirs alone: dragging a tile, or Settings → Favorites,
+  sorts a favorite among all of them, and its profile stays. The order of
+  the profiles does not move them.
 - A favorite's tile is tinted with the colour of its profile, so two
   logins of one site differ and the favorites of one profile are seen
   together. Every lasting profile but the default one has a colour: a new
@@ -360,14 +360,14 @@ Code: `crates/engine/src/tabshare.rs`, `tabshare_hook.js`;
   name and, with favorites of more than one profile or of another than
   the default one, the name of its profile in a box of the profile's
   colour.
-- "Add to favorites" puts a tab into the list of the profile it runs in. A
-  tab dropped among the tiles joins the list of the tile it lands beside,
-  and its profile.
+- "Add to favorites" makes a tab a favorite in the profile it runs in, last
+  of them all. A tab dropped among the tiles lands where it was dropped,
+  in the profile it runs in; a favorite dragged there keeps its own.
 - The context menu's "Profile" row names the favorite's profile and opens
-  the list of profiles, each with its colour: choosing another moves the
-  favorite to that profile's list, and "New profile…" at its end makes a
-  profile and a list for it. "Duplicate favorite" plus another profile gives two
-  accounts of one site, each in its list.
+  the list of profiles, each with its colour: choosing another gives the
+  favorite that profile, where it stands, and "New profile…" at its end
+  makes a profile for it. "Duplicate favorite" plus another profile gives
+  two accounts of one site; the copy stands behind the favorite.
 - The favorites of one split show as one tile with an icon per page
   (`split-view.md`).
 - A favorite shows in every space, or only in the spaces it names. The
@@ -625,6 +625,20 @@ tabs count by the time they were last chosen. The setting stays on the
 device.
 
 ## Data
+
+The favorites are written twice, in `state.json` and to the sync server:
+as `favorite_list`, one list in the order of the sidebar in which each
+favorite names its profile (`profile_id`), and as `favorites`, a list per
+profile, which is what versions before the one list read and write. Such a
+version shows its lists as before, carries `favorite_list` along untouched
+and changes only its own lists. So where both are there, `favorites` says
+which favorites there are, what each holds and which profile it runs in,
+and `favorite_list` says their order; a favorite it does not name stands
+behind the one before it in its profile's list. Without `favorite_list`
+the order is list after list in the order of the profiles, as it was;
+without `favorites`, the one list says it all. The lists per profile go
+once such versions are gone (`SidebarSnapshot`, `Written` in
+`crates/core/src/model.rs`).
 
 `<data-dir>/state.json` holds the sidebar (profiles, favorites, spaces with
 their pinned tree and Today list), the active space and the active tab of

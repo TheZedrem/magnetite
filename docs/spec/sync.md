@@ -87,6 +87,11 @@ changed since, also before a restart. It is saved like the device's own
 sidebar: nothing of a profile that is private here goes to disk with it. When a newer sidebar arrives, those
 changes go into it, and nothing is lost for having synced second:
 
+- The favorites have one order across their profiles, which merges like
+  the order of any list. A device with a version before that order reads
+  and writes the favorites as lists per profile: what it adds, removes or
+  changes counts, and the order stays the one list's (`sidebar.md`,
+  "Data").
 - Everything is told apart by its id: spaces, folders, tabs, favorites,
   bookmarks, profiles. What only one device changed is taken from it, field
   by field. A tab renamed on one device and moved on the other is renamed

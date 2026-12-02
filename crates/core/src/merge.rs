@@ -15,7 +15,8 @@
 //! - A folder or space that still holds something stays with it, and so
 //!   does a profile that something runs in.
 //! - The order is that of the side that reordered; what the other side
-//!   added goes next to its neighbours there.
+//!   added goes next to its neighbours there. The favorites have one
+//!   order across their profiles, merged in the same way.
 
 use std::collections::{HashMap, HashSet};
 
@@ -503,9 +504,21 @@ pub fn merge(
             });
         }
     }
+    // The favorites' order in the sidebar, across their profiles, merged
+    // like the order of any list.
+    let favorite_ids: HashSet<Id> = (favorites.iter())
+        .flat_map(|f| f.items.iter().map(|t| t.id.clone()))
+        .collect();
+    let favorite_order = order(
+        &base.favorite_ids_in_order(),
+        &local.favorite_ids_in_order(),
+        &remote.favorite_ids_in_order(),
+        &favorite_ids,
+    );
     // Written in this version's format, whichever version wrote the sides.
     let mut merged = SidebarSnapshot {
         favorites,
+        favorite_order,
         spaces,
         other: fields(&base.other, &local.other, &remote.other),
         ..SidebarSnapshot::new()
@@ -895,6 +908,29 @@ mod tests {
         };
         let merged = merge(&base, &into("g", "f"), &into("f", "g"));
         assert_eq!(tree(&merged.spaces[0].pinned), "f[p1 g[]]");
+    }
+
+    #[test]
+    fn the_order_of_the_favorites_across_profiles_merges_like_a_list() {
+        let ids = |s: &SidebarSnapshot| s.favorite_ids_in_order();
+        let mut base = sidebar(vec![space("s", vec![], &[])]);
+        base.favorites.push(FavoriteSet {
+            profile_id: "w".into(),
+            items: vec![tab("wfav"), tab("wfav2")],
+            other: crate::Other::new(),
+        });
+        assert_eq!(ids(&base), ["fav", "wfav", "wfav2"], "list after list");
+        // Here a favorite of the other profile goes to the front; there one is added.
+        let mut local = base.clone();
+        assert!(local.order_favorite("wfav2", Some("fav")));
+        let mut remote = base.clone();
+        remote.favorites[0].items.push(tab("fav2"));
+        let merged = merge(&base, &local, &remote);
+        assert_eq!(ids(&merged), ["wfav2", "fav", "fav2", "wfav"]);
+        assert_eq!(
+            merged.favorites[1].profile_id, "w",
+            "each stays in its profile"
+        );
     }
 
     #[test]
