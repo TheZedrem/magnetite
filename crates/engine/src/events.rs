@@ -460,6 +460,18 @@ pub enum EngineEvent {
         id: ContentId,
         pinned: bool,
     },
+    /// An extension removes the tab of page `id` (`chrome.tabs.remove`):
+    /// Chromium leaves it to the delegate, which closes it as the user
+    /// would. The extension's call ends once the page is gone.
+    ExtensionRemovedTab {
+        id: ContentId,
+    },
+    /// An extension makes the tab of page `id` the active tab of its window
+    /// (`chrome.tabs.update` with `active`) while another page is in front:
+    /// the delegate shows it.
+    ExtensionActivatedTab {
+        id: ContentId,
+    },
     Shortcut {
         from: Option<ContentId>,
         shortcut: Shortcut,
@@ -538,6 +550,8 @@ impl EngineEvent {
             Self::OpenIsolatedRequested { .. } => "OpenIsolatedRequested",
             Self::ExtensionTabOpened { .. } => "ExtensionTabOpened",
             Self::ExtensionPinnedTab { .. } => "ExtensionPinnedTab",
+            Self::ExtensionRemovedTab { .. } => "ExtensionRemovedTab",
+            Self::ExtensionActivatedTab { .. } => "ExtensionActivatedTab",
             Self::Shortcut { .. } => "Shortcut",
             Self::Relaunched { .. } => "Relaunched",
             Self::QuitRequested => "QuitRequested",
