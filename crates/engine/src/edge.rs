@@ -8,8 +8,8 @@
 //!   touch screen moves the pointer as well.
 //! - Wayland: a program hears of the pointer only over its own windows. A
 //!   slim see-through page of our UI (`magnetite://ui/edge`) lies over the
-//!   zone in a window of its own, as on macOS, and says when the pointer or
-//!   a finger arrives.
+//!   zone in a window of its own, as on macOS, and says when the pointer
+//!   arrives or leaves, or a finger touches it.
 
 use std::cell::{Cell, RefCell};
 
@@ -42,8 +42,9 @@ struct Watched {
     frame: Window,
     /// Screen DIP.
     zone: Rect,
-    /// The pointer was in the zone at the last look: the sidebar slides out
-    /// when the pointer comes in, not for as long as it stays.
+    /// The pointer was in the zone at the last look: the engine hears when
+    /// it comes in and when it goes (`Engine::pointer_at_edge`), not at
+    /// every look.
     inside: bool,
 }
 
@@ -124,6 +125,20 @@ impl Engine {
             frames.into_iter().chain(pages).chain(tools).collect()
         };
         windows.iter().any(|w| w.is_active() != 0)
+    }
+
+    /// Whether the pointer is in the current window's zone now, as the next
+    /// look would find it (X11). Under Wayland the zone's page reports the
+    /// pointer leaving as it happens.
+    pub(crate) fn pointer_in_edge_zone(&self) -> bool {
+        if !crate::cef_app::runs_on_x11() {
+            return true;
+        }
+        let win = self.current_window();
+        let zone = WATCHED.with_borrow(|watched| {
+            (watched.iter().find(|w| w.win == win)).map(|w| (w.frame.clone(), w.zone.clone()))
+        });
+        zone.is_some_and(|(frame, zone)| pointer_in(&frame, &zone)) && self.ours_active()
     }
 
     /// Under Wayland: the zone's window at `zone`, or hidden (`None`).
@@ -209,24 +224,27 @@ fn watch(win: WindowId, frame: &Window, zone: Option<&Rect>) {
 fn look() {
     let engine = Engine::global();
     let current = engine.current_window();
-    let arrived = WATCHED.with_borrow_mut(|watched| {
+    let moved = WATCHED.with_borrow_mut(|watched| {
         watched.retain(|w| w.frame.is_valid() != 0);
         // Asked once a look, and only with the pointer in a zone.
         let mut ours = None;
-        let mut arrived = Vec::new();
+        let mut moved = Vec::new();
         for w in watched.iter_mut() {
             let inside = w.win == current
                 && pointer_in(&w.frame, &w.zone)
                 && *ours.get_or_insert_with(|| engine.ours_active());
-            if inside && !w.inside {
-                arrived.push(w.win);
+            if inside != w.inside {
+                moved.push((w.win, inside));
             }
             w.inside = inside;
         }
-        arrived
+        // Leaving first: the engine waits in one zone at a time, and the
+        // current window may have changed since the last look.
+        moved.sort_by_key(|&(_, inside)| inside);
+        moved
     });
-    for win in arrived {
-        engine.in_window(win, || engine.show_float_sidebar(true));
+    for (win, inside) in moved {
+        engine.in_window(win, || engine.pointer_at_edge(inside));
     }
     if WATCHED.with_borrow(Vec::is_empty) {
         LOOKING.set(false);
