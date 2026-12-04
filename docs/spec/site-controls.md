@@ -215,6 +215,51 @@ and Share… the macOS share menu (macOS only). While the result has focus, Retu
 and Esc dismisses. The command bar has "Copy last capture". Nothing is copied
 or written without one of these actions.
 
+## Find in page
+
+`Cmd+F` (Edit → Find…, the command "Find in page…") opens the find bar at
+the top right of the page in front: a field, the number of matches ("3/17":
+the match in front, and all of them), four options, buttons for the
+previous and next match, and a close button. It searches as the text
+changes and brings the match in front into view. Enter and `Cmd+G` go to
+the next match, Shift+Enter and `Cmd+Shift+G` to the previous one, round
+from the last to the first. `Esc` or the close button closes the bar and
+gives the page the keyboard back, with the match in front selected.
+`Cmd+F` while the bar is open selects its text.
+
+Each option is a button that stays pressed:
+
+| Option | Off | On |
+|---|---|---|
+| Match case | "a" also finds "A" | only the same case |
+| Match whole word | a match may be part of a word | a match begins and ends at the edges of words (an end that is no letter, digit or `_` may touch anything) |
+| Match diacritics | "e" also finds "é", "ë" and "ê", and "l" finds "ł" | a letter with an accent only finds itself |
+| Use regular expression | the text is found as it is written | the text is a JavaScript regular expression; `^` and `$` hold at the start and end of each block; one that is none shows "Invalid pattern" |
+
+Which search runs depends on the options:
+
+- With none of them on, or with only Match case and Match diacritics on
+  together, Chromium's own search runs. It also finds text in frames from
+  other sites, in text fields and in PDFs.
+- Any other choice is searched by Magnetite in the page's text, in a
+  script world of its own that the page's scripts cannot reach. The text is
+  read as it is shown: hidden text is left out, white space counts as one
+  space, characters that show nothing (soft hyphens, zero-width spaces) are
+  left out, and each block (a paragraph, a cell, a list item, a button)
+  stands apart, so no match runs from one into the next. Open shadow roots
+  are searched too; frames, text fields and PDFs are not. Matches are
+  marked in Chromium's colours. Past 10,000 matches no more are marked, and
+  the count shows "10000+". The marks are part of the document: the page's
+  scripts can read which text is marked, and so mostly what was searched
+  for. The search itself, a regular expression say, they never see.
+
+The bar stays while its page is on screen. It closes when the page is
+hidden (another tab, a peek over it), loads another document or closes.
+One bar is open at a time: opening it over another page closes the first.
+A bar that opens shows what was searched last, with its options, and
+searches for it again. A page in a mini window has Chromium's own find bar, without the
+options; a page in the system's engine has none.
+
 ## Shortcuts
 
 The last column is what holds until the user chooses otherwise in
@@ -230,8 +275,8 @@ site every shortcut's keys first in its site panel.
 | `Cmd+Option+I` | Open or close DevTools | Chromium's own command |
 | `Cmd+Option+J`, `Cmd+Option+C`, `Cmd+Option+E`, `Cmd+Option+R` | Console, element picker, Network, reset (`developer.md`) | the page keeps it |
 | `Cmd+P` | Print the page (Chromium's print preview); also File → Print… and the command "Print page" | the page keeps it |
-| `Cmd+F` | Find in the page: Chromium's find bar at the page's top right, with the number of matches; also Edit → Find… and the command "Find in page…". `Esc` closes it | the page keeps it |
-| `Cmd+G`, `Cmd+Shift+G` | Next or previous match of the last search; also Enter and Shift+Enter in the find bar | the page keeps it |
+| `Cmd+F` | Find in the page: the find bar at the page's top right ("Find in page" above); also Edit → Find… and the command "Find in page…". `Esc` closes it | the page keeps it |
+| `Cmd+G`, `Cmd+Shift+G` | Next or previous match in the find bar; with the bar closed they open it, searching for what was searched last. Also Enter and Shift+Enter in the find bar | the page keeps it |
 | `Cmd++`, `Cmd+-`, `Cmd+0` | Zoom in, out, 100 % | Chromium's own command |
 
 ## The order of cameras and microphones
@@ -322,6 +367,7 @@ has stored something.
 | Requested permissions | memory | the tab leaves the site or closes |
 | Origins seen | memory | Magnetite quits |
 | Last capture (PNG) | memory | replaced, dismissed, or Magnetite quits |
+| What the find bar searched last, and its options | memory | Magnetite quits; a private page's search when its bar closes |
 | What Magnetite copied last, on Linux (there the program that copied hands it to the one that pastes) | memory | the next copy in any program, or Magnetite quits (a clipboard manager of the desktop may keep it after that) |
 | Tracker removal, DevTools dock and size | `state.json` | changed |
 | Sites that get the shortcuts' keys first (`settings.shortcut_sites`) | `state.json`, and the synced settings | changed |
@@ -343,12 +389,15 @@ has stored something.
 - An order for speakers and headphones: Chromium has none for sound output.
 - Capture: a whole element that is larger than the visible area.
 - Capture: a way to cancel a full-page capture while it runs.
+- Find in page: the options in a mini window, and Magnetite's own search
+  in frames, text fields and PDFs.
 
 Code: `crates/ui/web/src` (`AddressRow.tsx`, `SitePanel.tsx`,
 `Capture*.tsx`), `crates/core/src/links.rs`, `crates/app/src` (`app/site.rs`,
 `app/screenshots.rs`, `capture.rs`), `crates/engine/src` (`site.rs`, `sitedata.rs`, `capture.rs`,
 `clipboard.rs` (Linux), `devdock.rs`, `device.rs`, `devtools_menu.js`, `devtools.rs`, `keys.rs`,
 `sitecode.rs`), `crates/ui/web/src/settings/SiteCodeSection.tsx`,
-`crates/ui/web/src/DeviceBar.tsx`. The order of cameras and microphones:
+`crates/ui/web/src/DeviceBar.tsx`. Find in page: `crates/engine/src/find.rs`,
+`crates/engine/src/find_page.js`, `crates/ui/web/src/FindBar.tsx`. The order of cameras and microphones:
 `crates/engine/src/device_order.rs`, `crates/ui/web/src/mediaDevices.ts`,
 `crates/ui/web/src/settings/DeviceOrder.tsx`.

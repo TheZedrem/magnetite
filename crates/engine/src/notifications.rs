@@ -73,8 +73,16 @@ impl Engine {
         self.place_notifications();
     }
 
-    /// Keep the panel at the page area's top right of its window and above
-    /// the pages (call after pages were placed or raised).
+    /// Keep the windows over the pages in place and above them: the find
+    /// bar and the notification panel (call after pages were placed or
+    /// raised).
+    pub(crate) fn place_floats(&self) {
+        self.place_find();
+        self.place_notifications();
+    }
+
+    /// Keep the panel at the page area's top right of its window, below an
+    /// open find bar it would cover, and above the pages.
     pub(crate) fn place_notifications(&self) {
         let win = self.lock().notifications_win;
         self.in_window(win, || {
@@ -90,10 +98,20 @@ impl Engine {
     }
 
     fn notifications_bounds(&self, height: i32) -> Rect {
-        let area = self.content_rect();
+        let mut area = self.content_rect();
         let width = WIDTH.min(area.width - 2 * MARGIN).max(200);
+        let x = area.x + area.width - width - MARGIN;
+        // Below a find bar it would cover.
+        if let Some(bar) = self.find_bar_here()
+            && bar.x < x + width
+            && x < bar.x + bar.width
+        {
+            let below = (bar.y + bar.height - area.y).max(0);
+            area.y += below;
+            area.height -= below;
+        }
         Rect {
-            x: area.x + area.width - width - MARGIN,
+            x,
             y: area.y + MARGIN,
             width,
             height: height.clamp(1, (area.height - 2 * MARGIN).max(1)),
