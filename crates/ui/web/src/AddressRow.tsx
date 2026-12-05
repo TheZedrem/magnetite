@@ -40,7 +40,8 @@ export function shownAddress(url: string): string {
 /** The copy menu's size as a window (three rows of `ContextMenu`). */
 const COPY_MENU = { width: 208, height: 8 + 3 * 28 };
 
-function statusText(r: CopyResult): string {
+/** What copying a link did, in words (the address row's status line, the notification panel). */
+export function statusText(r: CopyResult): string {
   if (!r.copied) return t("page.copy_status.failed");
   if (r.variant === "original") return t("page.copy_status.original");
   if (r.variant === "markdown") return t("page.copy_status.markdown");
@@ -70,7 +71,7 @@ export function AddressRow({ state, item, rt, onEdit, openMenu, popups = false }
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setStatus(null), 3000);
   };
-  const copy = async (variant: LinkVariant) => show(await send({ cmd: "copy_link", variant }));
+  const copy = async (variant: LinkVariant, from?: number | null) => show(await send({ cmd: "copy_link", variant, from }));
   useEffect(() => onCopied(show), []);
   // The panel belongs to a page. With none it neither opens (its shortcut) nor stays
   // asked for, or it would appear by itself with the next tab.
@@ -141,7 +142,7 @@ export function AddressRow({ state, item, rt, onEdit, openMenu, popups = false }
         <div className="addr-status" role="status" aria-live="polite" onMouseEnter={() => window.clearTimeout(timer.current)} onMouseLeave={() => show(status)}>
           <span className="truncate">{statusText(status)}</span>
           {status.copied && status.variant === "clean" && !!status.removed && (
-            <button className="link" onClick={() => copy("original")}>{t("page.address.copy_original_short")}</button>
+            <button className="link" onClick={() => copy("original", status.from)}>{t("page.address.copy_original_short")}</button>
           )}
         </div>
       )}

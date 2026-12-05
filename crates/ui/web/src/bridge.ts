@@ -226,7 +226,14 @@ export interface CaptureInfo { width: number; height: number; thumb: string; cut
 
 /** `moved`: the page had left the confirmed site, so nothing was removed. */
 export interface ClearReport { domain: string; cookies: number | null; origins: string[]; failed_origins: string[]; moved: boolean }
-export interface CopyResult { copied: boolean; removed?: number; variant?: LinkVariant }
+/** `from`: the page copied from, when it was not the focused one (a split pane); "Copy original" sends it back. */
+export interface CopyResult { copied: boolean; removed?: number; variant?: LinkVariant; from?: number | null }
+/**
+ * A short message for the notification panel, which shows it while the
+ * sidebar (or, for a copy, the address row) is not on screen: a notice's
+ * text, or what copying a link did. `ms`: how much longer it shows.
+ */
+export type PanelNote = ({ text: string } | { copied: CopyResult }) & { ms: number };
 
 /** What a page plays; reported by the engine's page script. */
 export interface MediaState {
@@ -626,7 +633,7 @@ export type Command =
   /** The system's share menu at (`x`, `y`) on the screen (`screenX`, `screenY`). */
   | { cmd: "share"; id: Id; x: number; y: number }
   /** `notify`: the sidebar shows the result too (for a sender that closes at once). */
-  | { cmd: "copy_link"; variant: LinkVariant; notify?: boolean }
+  | { cmd: "copy_link"; variant: LinkVariant; notify?: boolean; from?: number | null }
   | { cmd: "set_zoom"; percent: number }
   | { cmd: "capture_start" }
   | { cmd: "capture_frame" }
@@ -857,6 +864,7 @@ export type Command =
   | { cmd: "find"; query: FindQuery; forward: boolean; next?: boolean }
   | { cmd: "find_close" }
   | { cmd: "permission_prompts" }
+  | { cmd: "panel_note" }
   | { cmd: "answer_permission"; id: string; answer: PromptAnswer }
   | { cmd: "sidebar_width"; width: number; done?: boolean }
   | { cmd: "web_panel_width"; width: number | null; done?: boolean }
@@ -1035,6 +1043,7 @@ interface Replies {
   add_shared: { added: boolean };
   downloads: { items: DownloadEntry[] };
   permission_prompts: { items: PermissionPrompt[] };
+  panel_note: { note: PanelNote | null };
   update_status: UpdateInfo;
   check_updates: UpdateInfo;
   import_sources: { sources: ImportSource[] };
@@ -1091,6 +1100,7 @@ declare global {
       prompts: (p: { items: PermissionPrompt[] }) => void;
       update: (u: UpdateInfo) => void;
       notice: (n: { text: string }) => void;
+      panelNote: (n: PanelNote) => void;
       captureReady: (r: CaptureInfo) => void;
       captureFailed: (r: { error: string }) => void;
       captureBusy: (r: { what: string }) => void;
@@ -1298,6 +1308,7 @@ const downloads = cached(() => send({ cmd: "downloads" }).then((r) => r.items ??
 const prompts = cached(() => send({ cmd: "permission_prompts" }).then((r) => r.items ?? []));
 const updates = cached(() => send({ cmd: "update_status" }).then((u) => (u.status ? u : undefined)));
 const notices = signal<string>();
+const panelNotes = cached(() => send({ cmd: "panel_note" }).then((r) => r.note ?? undefined));
 const captures = signal<CaptureEvent>();
 const records = signal();
 const pageCards = cached<PageCards>();
@@ -1351,6 +1362,7 @@ window.__magnetite = {
   downloads: ({ items }) => downloads.emit(items),
   prompts: ({ items }) => prompts.emit(items),
   notice: ({ text }) => notices.emit(text),
+  panelNote: panelNotes.emit,
   captureReady: (info) => captures.emit({ kind: "ready", info }),
   captureFailed: ({ error }) => captures.emit({ kind: "failed", error }),
   captureBusy: ({ what }) => captures.emit({ kind: "busy", what }),
@@ -1402,6 +1414,8 @@ export const subscribe = states.on;
 export const onRecord = records.on;
 /** Short messages from the app ("Split view holds up to four pages"). */
 export const onNotice = notices.on;
+/** The notification panel's short message, now (fetched on first use) and each new one. */
+export const onPanelNote = panelNotes.on;
 /** The download list, now and on every change (fetched on first use). */
 export const onDownloads = downloads.on;
 /** The permission prompts to show, now and on every change (fetched on first use). */
