@@ -229,9 +229,8 @@ export interface ClearReport { domain: string; cookies: number | null; origins: 
 /** `from`: the page copied from, when it was not the focused one (a split pane); "Copy original" sends it back. */
 export interface CopyResult { copied: boolean; removed?: number; variant?: LinkVariant; from?: number | null }
 /**
- * A short message for the notification panel, which shows it while the
- * sidebar (or, for a copy, the address row) is not on screen: a notice's
- * text, or what copying a link did. `ms`: how much longer it shows.
+ * A short message for the notification panel, where every message shows: a
+ * notice's text, or what copying a link did. `ms`: how much longer it shows.
  */
 export type PanelNote = ({ text: string } | { copied: CopyResult }) & { ms: number };
 
@@ -494,6 +493,8 @@ export interface Appearance {
   slim_icons: SlimIcons;
   /** When the frame shows around the pages (`windowed`: not in full screen); without it they reach the window's edges. */
   page_frame: "always" | "windowed" | "never";
+  /** The corner of the page area the notification panel sits in. */
+  notifications_corner: NotificationsCorner;
   /** How long the pointer rests at the window's edge before the hidden sidebar slides out, in ms, 0 to 1000. */
   hover_delay: number;
   /** How each space looks beyond its colour, by space id; a space without an entry has `DEFAULT_LOOK`. Kept on this device. */
@@ -535,6 +536,9 @@ export const SLIM_ICON_PX: Record<SlimIcons, number> = { very_small: 16, small: 
 
 /** A side of the window the sidebar can be docked on. */
 export type SidebarSide = "left" | "right";
+
+/** A corner of the page area, for the notification panel. */
+export type NotificationsCorner = "top_left" | "top_right" | "bottom_left" | "bottom_right";
 
 /**
  * The side the sidebar is docked on now: the chosen one with the top bar on,
@@ -1087,7 +1091,6 @@ declare global {
     __magnetiteDevice?: (c: DeviceConfig) => void;
     __magnetite: {
       setState: (s: UiState) => void;
-      copied: (r: CopyResult) => void;
       openSitePanel: () => void;
       siteDataCleared: (r: ClearReport) => void;
       openArchive: () => void;
@@ -1099,8 +1102,9 @@ declare global {
       downloads: (d: { items: DownloadEntry[] }) => void;
       prompts: (p: { items: PermissionPrompt[] }) => void;
       update: (u: UpdateInfo) => void;
-      notice: (n: { text: string }) => void;
       panelNote: (n: PanelNote) => void;
+      /** The notification panel moved between a top and a bottom corner while open. */
+      panelBottom: (bottom: boolean) => void;
       captureReady: (r: CaptureInfo) => void;
       captureFailed: (r: { error: string }) => void;
       captureBusy: (r: { what: string }) => void;
@@ -1296,7 +1300,6 @@ function cached<T extends object>(fetch?: () => Promise<T | undefined>) {
 }
 
 const states = cached<UiState>();
-const copies = signal<CopyResult>();
 const sitePanelOpens = signal();
 const clearReports = signal<ClearReport>();
 const archiveOpens = signal();
@@ -1307,8 +1310,8 @@ const historyOpens = signal();
 const downloads = cached(() => send({ cmd: "downloads" }).then((r) => r.items ?? []));
 const prompts = cached(() => send({ cmd: "permission_prompts" }).then((r) => r.items ?? []));
 const updates = cached(() => send({ cmd: "update_status" }).then((u) => (u.status ? u : undefined)));
-const notices = signal<string>();
 const panelNotes = cached(() => send({ cmd: "panel_note" }).then((r) => r.note ?? undefined));
+const panelBottoms = signal<boolean>();
 const captures = signal<CaptureEvent>();
 const records = signal();
 const pageCards = cached<PageCards>();
@@ -1350,7 +1353,6 @@ function windowSize(width: number, height: number) {
 
 window.__magnetite = {
   setState: states.emit,
-  copied: copies.emit,
   openSitePanel: sitePanelOpens.emit,
   siteDataCleared: clearReports.emit,
   openArchive: archiveOpens.emit,
@@ -1361,8 +1363,8 @@ window.__magnetite = {
   update: updates.emit,
   downloads: ({ items }) => downloads.emit(items),
   prompts: ({ items }) => prompts.emit(items),
-  notice: ({ text }) => notices.emit(text),
   panelNote: panelNotes.emit,
+  panelBottom: panelBottoms.emit,
   captureReady: (info) => captures.emit({ kind: "ready", info }),
   captureFailed: ({ error }) => captures.emit({ kind: "failed", error }),
   captureBusy: ({ what }) => captures.emit({ kind: "busy", what }),
@@ -1413,9 +1415,9 @@ export const subscribe = states.on;
 /** A recording is asked for (the sidebar, the top bar and the developer bar listen). */
 export const onRecord = records.on;
 /** Short messages from the app ("Split view holds up to four pages"). */
-export const onNotice = notices.on;
 /** The notification panel's short message, now (fetched on first use) and each new one. */
 export const onPanelNote = panelNotes.on;
+export const onPanelBottom = panelBottoms.on;
 /** The download list, now and on every change (fetched on first use). */
 export const onDownloads = downloads.on;
 /** The permission prompts to show, now and on every change (fetched on first use). */
@@ -1436,7 +1438,6 @@ export const onClearSelection = selectionClears.on;
 export const onCapture = captures.on;
 export const onSiteDataCleared = clearReports.on;
 /** Copy results from keyboard shortcuts pressed in a page window. */
-export const onCopied = copies.on;
 export const onOpenSitePanel = sitePanelOpens.on;
 
 /** A space's colour when it has none of its own. */
