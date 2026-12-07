@@ -633,14 +633,16 @@ with the cards it shows, and is the same in every window.
 | Back / forward / reload | Cmd+[ / Cmd+] / Cmd+R |
 | Reload without the cache: the page and its files are fetched anew; cookies and storage stay | Cmd+Shift+R |
 | History | Cmd+Y |
+| Bookmarks / archive | Cmd+B / Cmd+Shift+A |
+| Bookmark the active tab's page | Cmd+Shift+B |
 | Print the page | Cmd+P |
 | Find in the page / next / previous match | Cmd+F / Cmd+G / Cmd+Shift+G |
 
 These are the keys until the user changes them (`shortcuts.md`); the digits,
 back, forward and both reloads are fixed. "Show or hide the sidebar", "Pin or
-unpin the active tab", print and find go to the page first, which may use
-the key itself. The six shortcuts above "Pin or unpin" are taken before the
-page sees the key.
+unpin the active tab", bookmarking the page, history, bookmarks, the archive,
+print and find go to the page first, which may use the key itself. The six
+shortcuts above "Pin or unpin" are taken before the page sees the key.
 
 On Linux under Wayland the page keeps the keyboard for its own keys (space
 to play a video): a click on a top bar button leaves it with the page, and
