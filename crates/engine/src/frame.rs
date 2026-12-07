@@ -91,7 +91,10 @@ impl Engine {
             if inner.win.frame.is_some() {
                 let id = inner.next_window;
                 inner.next_window += 1;
-                let before = std::mem::replace(&mut inner.win, WindowState::new());
+                // Light or dark as the window before, until its first state.
+                let mut fresh = WindowState::new();
+                fresh.chrome_color = inner.win.chrome_color;
+                let before = std::mem::replace(&mut inner.win, fresh);
                 let before_id = inner.set_current(self, id);
                 inner.parked.insert(before_id, before);
             }
@@ -965,11 +968,29 @@ impl Engine {
     /// The app calls this with every state it sends the sidebar, up to ten
     /// times a second while a page starts and stops its videos. Chromium
     /// repaints a view whenever its background is set, even to the same
-    /// colour, so a colour the frame shows already is left alone.
+    /// colour, so a colour the frame shows already is left alone. Open mini
+    /// windows follow when the colour turns from dark to light or back.
     pub fn set_chrome_color(&self, argb: u32) {
+        // Mini windows change only with light and dark: their fields take
+        // the colours anew, and the theme pass repaints their rows
+        // (`mini.rs`).
+        let minis: Vec<Window> = {
+            let mut inner = self.lock();
+            let flipped = crate::color_mode::is_light(inner.win.chrome_color)
+                != crate::color_mode::is_light(argb);
+            inner.win.chrome_color = argb;
+            let minis = inner
+                .contents
+                .values()
+                .filter(|c| flipped && c.mini.is_some());
+            minis.filter_map(|c| c.window.clone()).collect()
+        };
+        for window in &minis {
+            crate::mini::colour_window(window);
+            window.theme_changed();
+        }
         let (panels, caption) = {
             let mut inner = self.lock();
-            inner.win.chrome_color = argb;
             match inner.win.frame.as_mut() {
                 Some(f) if f.chrome_painted == Some(argb) => return,
                 Some(f) => {
@@ -991,16 +1012,27 @@ impl Engine {
         if let Some(caption) = caption {
             caption.set_background(argb);
         }
-        // A page window's own frame shows at its corners.
+        // A page window's own frame shows at its corners; the line around
+        // the floating sidebar and mini windows goes with light or dark.
         #[cfg(target_os = "windows")]
         {
-            let pages: Vec<_> = {
+            let (pages, floating): (Vec<_>, Vec<_>) = {
                 let inner = self.lock();
                 let pages = inner.contents.values().filter_map(|c| c.window.clone());
                 let tools = inner.docked.values().filter_map(|d| d.window.clone());
-                pages.chain(tools).collect()
+                let minis = inner.contents.values().filter(|c| c.mini.is_some());
+                let minis = minis.filter_map(|c| c.window.clone());
+                let float = inner.win.float_bar.as_ref().and_then(|f| f.window.clone());
+                (
+                    pages.chain(tools).collect(),
+                    float.into_iter().chain(minis).collect(),
+                )
             };
-            crate::win::set_frame_color(argb, pages.iter().map(ImplWindow::window_handle));
+            crate::win::set_frame_color(
+                argb,
+                pages.iter().map(ImplWindow::window_handle),
+                floating.iter().map(ImplWindow::window_handle),
+            );
         }
     }
 
@@ -1229,9 +1261,12 @@ wrap_window_delegate! {
                     ..Default::default()
                 }))
                 .expect("box layout");
+            // The colour behind the pages as last set (at start: the last
+            // run's, light or dark), until the first state arrives.
+            let chrome = engine.lock().win.chrome_color;
             let mut bd = BodyPanelDelegate::new();
             let body = panel_create(Some(&mut bd)).expect("body panel");
-            body.set_background_color(0xFF1B_1B1E);
+            body.set_background_color(chrome);
             let layout = body
                 .set_to_box_layout(Some(&BoxLayoutSettings {
                     horizontal: 1,
@@ -1242,11 +1277,11 @@ wrap_window_delegate! {
 
             let mut cd = ContentPanelDelegate::new();
             let content = panel_create(Some(&mut cd)).expect("content panel");
-            content.set_background_color(0xFF1B_1B1E);
+            content.set_background_color(chrome);
 
             let mut client = MagnetiteClient::sidebar();
             let mut sd = SidebarViewDelegate::new();
-            let settings = BrowserSettings { background_color: 0xFF1B_1B1E, ..Default::default() };
+            let settings = BrowserSettings { background_color: chrome, ..Default::default() };
             let sidebar = browser_view_create(
                 Some(&mut client),
                 Some(&CefString::from(engine.config().ui_url.as_str())),
@@ -1262,7 +1297,7 @@ wrap_window_delegate! {
             // when it first shows), the content panel.
             let mut pd = BodyPanelDelegate::new();
             let pages = panel_create(Some(&mut pd)).expect("pages column");
-            pages.set_background_color(0xFF1B_1B1E);
+            pages.set_background_color(chrome);
             let pages_layout = pages
                 .set_to_box_layout(Some(&BoxLayoutSettings {
                     horizontal: 0,
@@ -1318,7 +1353,6 @@ wrap_window_delegate! {
             }
             window.layout();
 
-            let chrome = engine.lock().win.chrome_color;
             let empty = crate::empty::EmptyPage::new(&content, chrome);
             let mut inner = engine.lock();
             let Some(state) = inner.window_mut(self.win) else { return };

@@ -24,6 +24,9 @@ pub(crate) struct MiniChrome {
     address: Textfield,
     copy: LabelButton,
     open: LabelButton,
+    /// Every button of the row with the icon it shows (none: text), for
+    /// painting them again in another mode (`paint_mini_row`).
+    buttons: Vec<(LabelButton, Option<Glyph>)>,
     /// The page's address: what the field shows while it has the keyboard.
     url: String,
     /// The user changed the field's text since it last showed the address:
@@ -38,8 +41,27 @@ const GRIP_WIDTH: i32 = 28;
 /// Width of the copy button, which lies over the field's right end (DIP).
 const COPY_WIDTH: i32 = 30;
 /// Text on the row, and text of a button that cannot be used (ARGB).
-const TEXT: u32 = 0xFFE4_E4E7;
-const DIM: u32 = 0xFF6E_6E76;
+#[derive(Debug, Clone, Copy)]
+struct Ink {
+    text: u32,
+    dim: u32,
+}
+
+/// The `Ink` for a row in `background`: light on the dark window, dark on
+/// the light one (Settings → Appearance → Color mode).
+fn ink(background: u32) -> Ink {
+    if crate::color_mode::is_light(background) {
+        Ink {
+            text: 0xFF1D_1C1A,
+            dim: 0xFFA3_A19C,
+        }
+    } else {
+        Ink {
+            text: 0xFFE4_E4E7,
+            dim: 0xFF6E_6E76,
+        }
+    }
+}
 /// Width and height of the row's icons (DIP).
 const ICON: u16 = 16;
 /// How long the copy button shows a tick after a copy (ms).
@@ -66,9 +88,10 @@ fn blend(under: u32, over: u32, percent: u32) -> u32 {
     u32::from_be_bytes([0xFF, mix(1), mix(2), mix(3)])
 }
 
-/// The address field's fill on a row in `background`: a little lighter.
+/// The address field's fill on a row in `background`: a little towards
+/// the text's colour.
 fn field_fill(background: u32) -> u32 {
-    blend(background, TEXT, 8)
+    blend(background, ink(background).text, 8)
 }
 
 /// Give mini window `window` the address field's colours: the row's text
@@ -77,11 +100,12 @@ fn field_fill(background: u32) -> u32 {
 /// so the window's delegate calls this again then.
 pub(crate) fn colour_window(window: &Window) {
     use cef::sys::cef_color_id_t as Id;
-    let fill = field_fill(Engine::global().lock().win.chrome_color);
+    let background = Engine::global().lock().win.chrome_color;
+    let (fill, ink) = (field_fill(background), ink(background));
     for (id, colour) in [
         (Id::CEF_ColorTextfieldBackground, fill),
-        (Id::CEF_ColorTextfieldForeground, TEXT),
-        (Id::CEF_ColorTextfieldForegroundPlaceholder, DIM),
+        (Id::CEF_ColorTextfieldForeground, ink.text),
+        (Id::CEF_ColorTextfieldForegroundPlaceholder, ink.dim),
         (Id::CEF_ColorTextfieldOutline, fill),
         (Id::CEF_ColorFocusableBorderFocused, fill),
     ] {
@@ -102,8 +126,11 @@ fn shown_address(url: &str) -> &str {
 
 /// Make `button` an icon button showing `glyph`: in the text's colour,
 /// dimmed while the button cannot be used or its window is not in front.
-fn iconed(button: &LabelButton, glyph: Glyph) {
-    for (state, colour) in [(ButtonState::NORMAL, TEXT), (ButtonState::DISABLED, DIM)] {
+fn iconed(button: &LabelButton, glyph: Glyph, ink: Ink) {
+    for (state, colour) in [
+        (ButtonState::NORMAL, ink.text),
+        (ButtonState::DISABLED, ink.dim),
+    ] {
         button.set_image(state, glyph.image(ICON, colour).as_mut());
     }
 }
@@ -127,8 +154,9 @@ impl MiniChrome {
     /// The row for mini window `id` on `background` (ARGB), its open button
     /// naming the first of `spaces` (`(id, title)`).
     fn new(id: ContentId, background: u32, spaces: &[(String, String)]) -> Option<Self> {
-        let row = panel_create(Some(&mut RowDelegate::new()))?;
+        let row = panel_create(Some(&mut RowDelegate::new(id)))?;
         row.set_background_color(background);
+        let ink = ink(background);
         let layout = row.set_to_box_layout(Some(&BoxLayoutSettings {
             horizontal: 1,
             cross_axis_alignment: AxisAlignment::STRETCH,
@@ -146,8 +174,8 @@ impl MiniChrome {
                 Some(&mut MiniButton::new(id, action)),
                 Some(&CefString::from(text)),
             )?;
-            button.set_enabled_text_colors(TEXT);
-            button.set_text_color(ButtonState::DISABLED, DIM);
+            button.set_enabled_text_colors(ink.text);
+            button.set_text_color(ButtonState::DISABLED, ink.dim);
             button.set_ink_drop_enabled(1);
             if !tip.is_empty() {
                 button.set_tooltip_text(Some(&CefString::from(tip)));
@@ -157,7 +185,7 @@ impl MiniChrome {
         };
         let icon = |parent: &Panel, action: Action, glyph: Glyph, tip: &str| {
             let button = add(parent, action, "", tip)?;
-            iconed(&button, glyph);
+            iconed(&button, glyph, ink);
             Some(button)
         };
         let back = icon(&row, Action::Back, Glyph::Back, t!("app.mini.back"))?;
@@ -167,7 +195,7 @@ impl MiniChrome {
             Glyph::Forward,
             t!("app.mini.forward"),
         )?;
-        icon(&row, Action::Reload, Glyph::Reload, t!("app.mini.reload"))?;
+        let reload = icon(&row, Action::Reload, Glyph::Reload, t!("app.mini.reload"))?;
         let address = textfield_create(Some(&mut AddressField::new(id)))?;
         address.set_accessible_name(Some(&CefString::from(t!("app.mini.address"))));
         address.set_placeholder_text(Some(&CefString::from(t!("app.mini.address_placeholder"))));
@@ -204,12 +232,21 @@ impl MiniChrome {
             Some(&mut SpaceMenuButton::new(id)),
             Some(&CefString::from("")),
         )?;
-        iconed(&LabelButton::from(&menu), Glyph::Down);
+        iconed(&LabelButton::from(&menu), Glyph::Down, ink);
         menu.set_tooltip_text(Some(&CefString::from(t!("app.mini.other_space"))));
         row.add_child_view(Some(&mut View::from(&menu)));
-        icon(&row, Action::Close, Glyph::Close, t!("app.mini.close"))?;
+        let close = icon(&row, Action::Close, Glyph::Close, t!("app.mini.close"))?;
         back.set_enabled(0);
         forward.set_enabled(0);
+        let buttons = vec![
+            (back.clone(), Some(Glyph::Back)),
+            (forward.clone(), Some(Glyph::Forward)),
+            (reload, Some(Glyph::Reload)),
+            (copy.clone(), Some(Glyph::Link)),
+            (open.clone(), None),
+            (LabelButton::from(&menu), Some(Glyph::Down)),
+            (close, Some(Glyph::Close)),
+        ];
         Some(Self {
             row,
             back,
@@ -217,6 +254,7 @@ impl MiniChrome {
             address,
             copy,
             open,
+            buttons,
             url: String::new(),
             edited: false,
         })
@@ -371,12 +409,38 @@ impl Engine {
         }
     }
 
+    /// Mini window `id`'s row, `row`, in the colours of the window behind
+    /// the pages now: its background, and its buttons' text and icons in
+    /// the matching ink.
+    fn paint_mini_row(&self, id: ContentId, row: &View) {
+        let (background, buttons) = {
+            let inner = self.lock();
+            let mini = inner.contents.get(&id).and_then(|c| c.mini.as_ref());
+            (
+                inner.win.chrome_color,
+                mini.map(|m| m.buttons.clone()).unwrap_or_default(),
+            )
+        };
+        row.set_background_color(background);
+        let ink = ink(background);
+        for (button, glyph) in &buttons {
+            button.set_enabled_text_colors(ink.text);
+            button.set_text_color(ButtonState::DISABLED, ink.dim);
+            if let Some(glyph) = *glyph {
+                iconed(button, glyph, ink);
+            }
+        }
+    }
+
     /// Mini window `id`'s copy button shows `glyph`.
     fn set_mini_copy_icon(&self, id: ContentId, glyph: Glyph) {
-        let copy =
-            (self.lock().contents.get(&id)).and_then(|c| Some(c.mini.as_ref()?.copy.clone()));
+        let (copy, background) = {
+            let inner = self.lock();
+            let copy = (inner.contents.get(&id)).and_then(|c| Some(c.mini.as_ref()?.copy.clone()));
+            (copy, inner.win.chrome_color)
+        };
         if let Some(copy) = copy {
-            iconed(&copy, glyph);
+            iconed(&copy, glyph, ink(background));
         }
     }
 
@@ -491,10 +555,20 @@ impl Engine {
 
 // The row: as tall as `ROW_HEIGHT`, as wide as the window.
 wrap_panel_delegate! {
-    struct RowDelegate {}
+    struct RowDelegate {
+        id: ContentId,
+    }
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
             Size { width: 320, height: ROW_HEIGHT }
+        }
+        // A theme change resets the row's background: when the row comes
+        // into its window, and when light and dark change places
+        // (`Engine::set_chrome_color`).
+        fn on_theme_changed(&self, view: Option<&mut View>) {
+            if let Some(view) = view {
+                Engine::global().paint_mini_row(self.id, view);
+            }
         }
     }
     impl PanelDelegate {}
