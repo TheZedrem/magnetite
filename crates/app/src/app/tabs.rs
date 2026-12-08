@@ -294,9 +294,11 @@ pub(super) fn move_tab(s: &mut AppState, id: &str, to: &Destination) {
             if tab.profile_id.is_none() {
                 tab.profile_id = private_profile;
             }
+            // Dropped inside a branch of a tree, it joins that branch.
             if let Some(sp) = s.space_mut(space_id) {
                 let i = index.min(sp.today.len());
                 sp.today.insert(i, tab);
+                crate::state::join_level_at(&mut sp.today, i);
             }
         }
     }
@@ -1493,6 +1495,9 @@ impl MagnetiteApp {
                 // Each goes to the top: the last one first keeps their order.
                 for id in ids.iter().rev() {
                     if pinned {
+                        if let Some(at) = sp.today.iter().position(|t| t.id == *id) {
+                            crate::state::leave_tree(&mut sp.today, at);
+                        }
                         sp.pin(id);
                     } else if sp.unpin(id)
                         && let Some(t) = sp.today.first_mut()
