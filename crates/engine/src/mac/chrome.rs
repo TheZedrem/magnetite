@@ -1,12 +1,11 @@
 //! Our child windows over the page area. Pages are separate windows that
 //! swallow the pointer, so where the frame itself must react, a small
 //! transparent window of ours lies above them: the invisible drag strip
-//! along the top, the dimmed backdrop and buttons behind a peek, the
-//! window's edge that slides out the hidden sidebar, and the dividers
-//! between split pages.
+//! along the top, the dimmed backdrop and buttons behind a peek, and the
+//! dividers between split pages.
 
 use super::{attach_above, borderless_window, fade, plain_box, screen_rect};
-use crate::engine::Engine;
+use crate::engine::{Engine, WindowId};
 use crate::events::EngineEvent;
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
@@ -44,13 +43,15 @@ define_class!(
 );
 
 thread_local! {
-    static GRAB_STRIP: std::cell::RefCell<Option<Retained<objc2_app_kit::NSWindow>>> = const { std::cell::RefCell::new(None) };
+    /// The drag strip of each window.
+    static GRAB_STRIPS: std::cell::RefCell<std::collections::HashMap<WindowId, Retained<objc2_app_kit::NSWindow>>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
-/// Put the drag strip at `at` (CEF screen coordinates: top-left origin, DIP)
-/// and above the other child windows of the window whose content view is
-/// `frame_handle`.
-pub fn set_grab_strip(frame_handle: cef::sys::cef_window_handle_t, at: &cef::Rect) {
+/// Put window `win`'s drag strip at `at` (CEF screen coordinates: top-left
+/// origin, DIP) and above the other child windows of the window whose
+/// content view is `frame_handle`.
+pub fn set_grab_strip(win: WindowId, frame_handle: cef::sys::cef_window_handle_t, at: &cef::Rect) {
     use objc2_app_kit::NSView;
     let Some(mtm) = MainThreadMarker::new() else {
         return;
@@ -63,17 +64,20 @@ pub fn set_grab_strip(frame_handle: cef::sys::cef_window_handle_t, at: &cef::Rec
     let (Some(frame_window), Some(rect)) = (view.window(), screen_rect(mtm, at)) else {
         return;
     };
-    GRAB_STRIP.with(|g| {
-        let mut g = g.borrow_mut();
-        let strip = g.get_or_insert_with(|| {
-            let win = borderless_window(mtm, rect, false);
+    GRAB_STRIPS.with(|strips| {
+        let mut strips = strips.borrow_mut();
+        // The strips of frames that closed, or were left out as their frame
+        // went off screen, go: one is made again when needed.
+        strips.retain(|_, strip| strip.parentWindow().is_some());
+        let strip = strips.entry(win).or_insert_with(|| {
+            let strip = borderless_window(mtm, rect, false);
             // Catch clicks even though nothing is drawn.
-            win.setIgnoresMouseEvents(false);
+            strip.setIgnoresMouseEvents(false);
             // SAFETY: initWithFrame: is NSView's designated initialiser.
             let grab: Retained<MagnetiteGrabView> =
                 unsafe { msg_send![MagnetiteGrabView::alloc(mtm), initWithFrame: rect] };
-            win.setContentView(Some(&grab));
-            win
+            strip.setContentView(Some(&grab));
+            strip
         });
         strip.setFrame_display(rect, false);
         // Attaching orders the strip in; never show it without its frame.
@@ -394,104 +398,6 @@ pub fn set_panel_close(
     });
 }
 
-define_class!(
-    /// The window's edge on the sidebar's side while the sidebar is hidden:
-    /// the pointer arriving there slides the sidebar out
-    /// (`Engine::show_float_sidebar`); pressing drags the window, as the gap
-    /// did before.
-    #[unsafe(super(objc2_app_kit::NSView))]
-    #[thread_kind = MainThreadOnly]
-    struct MagnetiteEdgeView;
-
-    impl MagnetiteEdgeView {
-        #[unsafe(method(mouseEntered:))]
-        fn mouse_entered(&self, _event: &NSEvent) {
-            // Not from inside an AppKit callback: windows may be created.
-            Engine::post(Box::new(|| Engine::global().show_float_sidebar(true)));
-        }
-
-        #[unsafe(method(mouseDown:))]
-        fn mouse_down(&self, event: &NSEvent) {
-            if let Some(parent) = self.window().and_then(|w| w.parentWindow()) {
-                parent.performWindowDragWithEvent(event);
-            }
-        }
-
-        #[unsafe(method(acceptsFirstMouse:))]
-        fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
-            true
-        }
-    }
-);
-
-thread_local! {
-    static EDGE_ZONE: std::cell::RefCell<Option<Retained<objc2_app_kit::NSWindow>>> = const { std::cell::RefCell::new(None) };
-}
-
-/// Put the sidebar's hover zone at `at` (CEF screen coordinates, DIP) as a
-/// child of the window whose content view is `frame_handle`, or remove it
-/// (`None`).
-pub fn set_edge_zone(frame_handle: cef::sys::cef_window_handle_t, at: Option<&cef::Rect>) {
-    use objc2::AnyThread as _;
-    use objc2_app_kit::{NSTrackingArea, NSTrackingAreaOptions, NSView};
-    use objc2_foundation::NSRect;
-    let Some(mtm) = MainThreadMarker::new() else {
-        return;
-    };
-    let Some(at) = at else {
-        EDGE_ZONE.with(|z| {
-            if let Some(win) = z.borrow().as_ref() {
-                if let Some(parent) = win.parentWindow() {
-                    parent.removeChildWindow(win);
-                }
-                win.orderOut(None);
-            }
-        });
-        return;
-    };
-    if frame_handle.is_null() {
-        return;
-    }
-    // SAFETY: CEF hands us the frame's live content NSView; main thread.
-    let view: &NSView = unsafe { &*frame_handle.cast::<NSView>() };
-    let (Some(frame_window), Some(rect)) = (view.window(), screen_rect(mtm, at)) else {
-        return;
-    };
-    EDGE_ZONE.with(|z| {
-        let mut z = z.borrow_mut();
-        let win = z.get_or_insert_with(|| {
-            let win = borderless_window(mtm, rect, false);
-            win.setIgnoresMouseEvents(false);
-            // SAFETY: initWithFrame: is NSView's designated initialiser.
-            let edge: Retained<MagnetiteEdgeView> =
-                unsafe { msg_send![MagnetiteEdgeView::alloc(mtm), initWithFrame: rect] };
-            let options = NSTrackingAreaOptions::MouseEnteredAndExited
-                | NSTrackingAreaOptions::ActiveAlways
-                | NSTrackingAreaOptions::InVisibleRect;
-            // SAFETY: the view owns its tracking area and outlives it.
-            let area = unsafe {
-                NSTrackingArea::initWithRect_options_owner_userInfo(
-                    NSTrackingArea::alloc(),
-                    NSRect::ZERO,
-                    options,
-                    Some(&edge),
-                    None,
-                )
-            };
-            edge.addTrackingArea(&area);
-            win.setContentView(Some(&edge));
-            win
-        });
-        win.setFrame_display(rect, false);
-        if !frame_window.isVisible() || frame_window.isMiniaturized() {
-            frame_window.removeChildWindow(win);
-            win.orderOut(None);
-            return;
-        }
-        attach_above(&frame_window, win);
-    });
-}
-
 /// Which divider a native divider view is. `row`: the panes on its two
 /// sides are side by side (a vertical divider); else stacked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -681,10 +587,13 @@ impl MagnetiteDividerView {
         let iv = self.ivars();
         let (dragging, visible) = (iv.dragging.get(), iv.dragging.get() || iv.hovering.get());
         iv.grip.setHidden(!visible);
+        // Brass while dragged; under the pointer the text colour at 35 %,
+        // white on the dark window and black on the light one (the app's
+        // appearance follows Color mode, `mac::set_appearance`).
         let colour = if dragging {
             objc2_app_kit::NSColor::colorWithSRGBRed_green_blue_alpha(0.84, 0.65, 0.40, 1.0)
         } else {
-            objc2_app_kit::NSColor::colorWithWhite_alpha(1.0, 0.35)
+            objc2_app_kit::NSColor::labelColor().colorWithAlphaComponent(0.35)
         };
         iv.grip.setFillColor(&colour);
         let b = self.bounds();

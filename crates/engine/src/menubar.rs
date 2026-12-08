@@ -355,6 +355,12 @@ pub fn install(mtm: MainThreadMarker) {
 
     b.menu(t!("menu.file.title"));
     b.command(t!("menu.file.new_tab"), "t", CMD, S::NewTab);
+    b.command(
+        t!("menu.file.new_isolated_tab"),
+        "t",
+        OPT_CMD,
+        S::NewIsolatedTab,
+    );
     b.command(t!("menu.file.new_window"), "n", CMD, S::NewWindow);
     b.command(t!("menu.file.new_space"), "n", SHIFT_CMD, S::NewSpace);
     b.command(
@@ -458,6 +464,7 @@ pub fn install(mtm: MainThreadMarker) {
     b.command(t!("menu.history.forward"), "]", CMD, S::Forward);
     b.separator();
     b.command(t!("menu.history.show_history"), "y", CMD, S::History);
+    b.command(t!("menu.history.show_archive"), "a", SHIFT_CMD, S::Archive);
     b.command(
         t!("menu.history.reopen_closed_tab"),
         "t",
@@ -465,11 +472,21 @@ pub fn install(mtm: MainThreadMarker) {
         S::ReopenClosed,
     );
 
+    b.menu(t!("menu.bookmarks.title"));
+    b.command(t!("menu.bookmarks.show_bookmarks"), "b", CMD, S::Bookmarks);
+    b.command(
+        t!("menu.bookmarks.bookmark_page"),
+        "b",
+        SHIFT_CMD,
+        S::BookmarkPage,
+    );
+
     b.menu(t!("menu.tabs.title"));
     b.command(t!("menu.tabs.next_tab"), "\t", CTRL, S::NextTab);
     b.command(t!("menu.tabs.previous_tab"), "\t", CTRL_SHIFT, S::PrevTab);
     b.separator();
     b.command(t!("menu.tabs.toggle_pin"), "d", CMD, S::TogglePin);
+    b.command(t!("menu.tabs.toggle_tree"), "", NONE, S::ToggleTree);
     b.command(t!("menu.tabs.site_controls"), "o", SHIFT_CMD, S::SitePanel);
 
     b.menu(t!("menu.spaces.title"));

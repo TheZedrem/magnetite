@@ -19,8 +19,12 @@
     "split": "Open in split view",
     "open_link": "Open Link in Peek"
   },
+  "isolated": {
+    "open_link": "Open Link in Isolated Tab"
+  },
   "page_menu": {
-    "search_for": "Search {engine} for “{text}”"
+    "search_for": "Search {engine} for “{text}”",
+    "copy_link_text": "Copy Link Text"
   },
   "panel": {
     "close": "Close the panel"
@@ -75,9 +79,10 @@
   },
   "names": {
     "first_space": "Personal",
-    "default_profile": "Default",
     "private": "Private",
     "private_profile": "{name} (private)",
+    "isolated": "Isolated tab",
+    "isolated_for": "Isolated tab: {title}",
     "new_space": "New space",
     "new_folder": "New folder",
     "new_profile": "New profile",
@@ -106,6 +111,7 @@
   "notices": {
     "folder_link_copied": "Link to folder copied",
     "copy_failed": "Could not copy",
+    "isolated_not_moved": "Could not keep this tab’s data: its cookies could not be read. Nothing changed.",
     "added": "Added “{title}”",
     "link_copied": "Link copied",
     "file_copied": "File copied",
@@ -117,12 +123,17 @@
     "retry_failed": "Could not start that download again.",
     "bookmark_saved": "Saved to the bookmarks of {space}",
     "bookmark_not_saved": "Not saved: it is a bookmark already, or there is no page to keep",
+    "bookmark_private": "The private space keeps no bookmarks",
+    "bookmark_moved": "Moved to the bookmarks of {space}",
+    "bookmarks_moved_some": "Moved to the bookmarks of {space}. What cannot be a bookmark stays pinned",
+    "bookmark_not_moved": "Not moved: there is no page that can be a bookmark",
     "capture_copied": "Capture copied",
     "no_capture": "No capture to copy",
     "split_full": "Split view holds up to four pages",
     "extension_needs_page": "Open a page first: extensions act on the page in front."
   },
   "errors": {
+    "space_not_private": "A space cannot be private. For private browsing, open the private space.",
     "profile_gone": "That profile is gone.",
     "space_gone": "That space is gone.",
     "spaces_gone": "Those spaces are gone.",
@@ -252,5 +263,16 @@
     "no_identifier": "The update's app has no identifier.",
     "no_software_centre": "No software center found.",
     "open_failed": "Cannot open {name}: {error}"
+  },
+  "json_viewer": {
+    "json": "JSON",
+    "raw": "Raw",
+    "filter": "Filter",
+    "expand_all": "Expand all",
+    "collapse_all": "Collapse all",
+    "pretty": "Pretty print",
+    "no_match": "Nothing matches",
+    "more": "Show more",
+    "console": "The JSON of this page is $json.data, its text $json.text."
   }
 }

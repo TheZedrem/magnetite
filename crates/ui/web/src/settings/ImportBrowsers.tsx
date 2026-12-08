@@ -1,10 +1,11 @@
 // The browsers on this computer to import from, each at a click (Settings → Data and privacy), and the bookmarks as a file, to import and export (Settings → Bookmarks).
 import { useEffect, useRef, useState } from "react";
 import { type BookmarkFormat, type ImportSource, send } from "../bridge";
-import { t } from "../i18n";
+import { rich, t } from "../i18n";
+import { WarningIcon } from "../Icons";
 import { Field } from "./fields";
 import { PickList } from "./PickList";
-import { spaceOptions } from "./SpacesSection";
+import { SpaceName, spaceOptions } from "./SpacesSection";
 import type { Info } from "./types";
 
 /** Browsers on this computer to import from; every import adds spaces. */
@@ -12,14 +13,18 @@ export function ImportBrowsers() {
   const [sources, setSources] = useState<ImportSource[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<{ text: string; failed: boolean } | null>(null);
+  // The browser macOS kept from Magnetite on the last try.
+  const [blocked, setBlocked] = useState<ImportSource | null>(null);
   useEffect(() => {
     send({ cmd: "import_sources" }).then((r) => setSources(r.sources ?? []));
   }, []);
   const run = (source: ImportSource) => {
     setBusy(source.key);
     setResult(null);
+    setBlocked(null);
     send({ cmd: "import_from", key: source.key })
       .then((r) => {
+        if ("blocked" in r) return setBlocked(source);
         const added = { browser: source.name, spaces: t("import.browsers.spaces", { count: r.spaces }), tabs: t("import.browsers.tabs", { count: r.tabs }) };
         setResult({ text: r.bookmarks ? t("import.browsers.added_bookmarks", { ...added, bookmarks: t("import.browsers.bookmarks", { count: r.bookmarks }) }) : t("import.browsers.added", added), failed: false });
       })
@@ -29,7 +34,7 @@ export function ImportBrowsers() {
   return (
     <Field
       label={t("import.browsers.label")}
-      hint={t("import.browsers.hint")}
+      hint={t("import.browsers.hint")} help={t("import.browsers.hint_help")}
     >
       {sources?.length === 0 && <p className="set-hint">{t("import.browsers.none_found")}</p>}
       {sources && sources.length > 0 && (
@@ -42,29 +47,59 @@ export function ImportBrowsers() {
         </div>
       )}
       {result && <p className="set-hint" style={result.failed ? { color: "var(--danger)" } : undefined}>{result.text}</p>}
+      {blocked && <ImportBlockedNotice browser={blocked.name} retry={() => run(blocked)} />}
     </Field>
   );
 }
 
-/** A bookmarks file, as Safari and other browsers export it: its bookmarks join those of the space chosen (`current` at first). `imported` hears when some were added. */
+/**
+ * macOS keeps `browser`'s data from Magnetite until the user allows it: where
+ * to do that, with a button there and one to try again. Back from System
+ * Settings, the window coming to the front tries again by itself.
+ */
+export function ImportBlockedNotice({ browser, retry }: { browser: string; retry: () => void }) {
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => {
+    if (!waiting) return;
+    const back = () => {
+      setWaiting(false);
+      retry();
+    };
+    window.addEventListener("focus", back, { once: true });
+    return () => window.removeEventListener("focus", back);
+  }, [waiting, retry]);
+  const open = () => {
+    setWaiting(true);
+    send({ cmd: "open_files_and_folders" }).catch(() => setWaiting(false));
+  };
+  return (
+    <div className="flex items-start gap-2 text-[13px] leading-5" role="status">
+      <WarningIcon size={15} className="mt-0.5 shrink-0" style={{ color: "var(--warn)" }} />
+      <div className="flex min-w-0 flex-col gap-2.5">
+        <p style={{ color: "var(--warn)" }}>{rich("import.blocked.text", { browser, b: (s) => <b>{s}</b> })}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <button className="btn" onClick={open}>{t("import.blocked.open_settings")}</button>
+          <button className="btn" onClick={retry}>{t("common.retry")}</button>
+          {waiting && <span className="text-[var(--muted)]">{t("import.blocked.waiting", { browser })}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** A bookmarks file, as Safari and other browsers export it: its bookmarks join those of `space`. `imported` hears when some were added. */
 type Space = Info["spaces"][number];
 
-export function ImportBookmarksFile({ spaces, current, imported }: { spaces: Space[]; current: string; imported?: () => Promise<unknown> }) {
+export function ImportBookmarksFile({ space, imported }: { space: Space; imported?: () => Promise<unknown> }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ text: string; failed: boolean } | null>(null);
-  // The space the bookmarks go to: the one in front, until another is chosen.
-  const [chosen, setChosen] = useState<string | null>(null);
-  const space = spaces.find((s) => s.id === chosen) ?? spaces.find((s) => s.id === current) ?? spaces[0];
   const read = async (file: File) => {
     setBusy(true);
     setResult(null);
     try {
-      const r = await send({ cmd: "import_bookmarks", html: await file.text(), space: space?.id });
-      const text = space
-        ? (r.bookmarks ? t("import.file.added", { count: r.bookmarks, space: space.title }) : t("import.file.none_added", { space: space.title }))
-        : (r.bookmarks ? t("import.file.added_current", { count: r.bookmarks }) : t("import.file.none_added_current"));
-      setResult({ text, failed: false });
+      const r = await send({ cmd: "import_bookmarks", html: await file.text(), space: space.id });
+      setResult({ text: r.bookmarks ? t("import.file.added", { count: r.bookmarks, space: space.title }) : t("import.file.none_added", { space: space.title }), failed: false });
       // The page counts the bookmarks of its space: it reads them again.
       void imported?.().catch(() => undefined);
     } catch (e: unknown) {
@@ -74,9 +109,12 @@ export function ImportBookmarksFile({ spaces, current, imported }: { spaces: Spa
     }
   };
   return (
+    <>
     <Field
+      side
       label={t("import.file.label")}
-      hint={t("import.file.hint")}
+      hint={rich("import.file.hint", { space: <SpaceName space={space} /> })}
+      help={t("import.file.hint_help", { space: space.title })}
     >
       <input
         ref={input}
@@ -90,17 +128,10 @@ export function ImportBookmarksFile({ spaces, current, imported }: { spaces: Spa
           if (file) void read(file);
         }}
       />
-      <div className="flex flex-wrap items-center gap-2">
-        {spaces.length > 1 && (
-          <>
-            <span className="text-[13px] text-[var(--muted)]">{t("import.file.into")}</span>
-            <PickList options={spaceOptions(spaces)} chosen={space ? [space.id] : []} label={t("import.file.space_label")} width={200} onChoose={([to]) => to && setChosen(to)} />
-          </>
-        )}
-        <button className="btn" disabled={busy} onClick={() => input.current?.click()}>{busy ? t("import.file.importing") : t("import.file.choose")}</button>
-      </div>
-      {result && <p className="set-hint" role="status" style={result.failed ? { color: "var(--danger)" } : undefined}>{result.text}</p>}
+      <button className="btn" disabled={busy} onClick={() => input.current?.click()}>{busy ? t("import.file.importing") : t("import.file.choose")}</button>
     </Field>
+    {result && <p className="set-row set-hint" role="status" style={{ marginTop: 0, ...(result.failed ? { color: "var(--danger)" } : undefined) }}>{result.text}</p>}
+    </>
   );
 }
 
@@ -114,7 +145,7 @@ const FORMATS: readonly { format: BookmarkFormat; label: string; type: string }[
  * The bookmarks of the spaces chosen or of all, written to a file the browser
  * downloads like any other: it lands where downloads go.
  */
-export function ExportBookmarks({ spaces }: { spaces: Space[] }) {
+export function ExportBookmarks({ spaces, profiles }: { spaces: Space[]; profiles: Info["profiles"] }) {
   // The spaces to export; none chosen is all of them.
   const [chosen, setChosen] = useState<string[]>([]);
   const from = chosen.filter((id) => spaces.some((s) => s.id === id));
@@ -137,10 +168,10 @@ export function ExportBookmarks({ spaces }: { spaces: Space[] }) {
     }
   };
   return (
-    <Field label={t("import.export.label")} hint={t("import.export.hint")}>
+    <Field label={t("import.export.label")} hint={t("import.export.hint")} help={t("import.export.hint_help")}>
       <div className="flex flex-wrap items-center gap-2">
         {spaces.length > 1 && (
-          <PickList several none={t("import.export.all_spaces")} options={spaceOptions(spaces)} chosen={from} label={t("import.export.spaces_label")} width={200} onChoose={setChosen} />
+          <PickList several none={t("import.export.all_spaces")} options={spaceOptions(spaces, profiles)} chosen={from} label={t("import.export.spaces_label")} width={200} onChoose={setChosen} />
         )}
         <select className="field" style={{ width: 220 }} value={format} aria-label={t("import.export.format")} onChange={(e) => setFormat(e.target.value as BookmarkFormat)}>
           {FORMATS.map((f) => <option key={f.format} value={f.format}>{f.label}</option>)}

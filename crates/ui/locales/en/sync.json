@@ -1,7 +1,8 @@
 {
   "spaces": {
     "label": "Spaces",
-    "hint": "A space that is only on this device is not synced: devices that still sync it lose it with their next sync. Profiles and favorites that only such spaces use stay here too.",
+    "hint": "A space that is only on this device is not synced: devices that still sync it lose it with their next sync.",
+    "hint_help": "Profiles and favorites that only such spaces use stay here too.",
     "only": "Only on this device",
     "only_switch": "Keep {space} only on this device"
   },
@@ -13,7 +14,8 @@
   },
   "code": {
     "label": "Your sync code",
-    "hint": "Enter these 24 words on another device to sync it. On a phone, “Scan QR Code” in Magnetite reads the QR code instead; a phone without that step takes the words. The words are the only key to your synced data, and the QR code holds them too: the server cannot read the data, and nobody can recover the words for you.",
+    "hint": "Enter these 24 words on another device to sync it. They are the only key to your synced data: nobody can recover them for you.",
+    "hint_help": "On a phone, “Scan QR Code” in Magnetite reads the QR code instead; a phone without that step takes the words. The QR code holds the words too. The server cannot read your data.",
     "write_down": "Write these words down or keep them in your password manager now.",
     "qr_label": "Your sync code as a QR code",
     "qr_caption": "For “Scan QR Code” in Magnetite on a phone",

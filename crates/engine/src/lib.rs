@@ -28,14 +28,17 @@ mod cef_app;
 mod client;
 #[cfg(target_os = "linux")]
 mod clipboard;
+mod color_mode;
 mod config;
 mod content;
+mod cookies;
 mod default_browser;
 mod devdock;
 mod device;
 mod device_order;
 mod devpipe;
 mod devtools;
+mod dns;
 mod downloads;
 #[cfg(target_os = "linux")]
 mod edge;
@@ -44,9 +47,12 @@ mod engine;
 mod events;
 mod extensions;
 mod favicon;
+mod find;
 mod floatbar;
 mod frame;
+mod fullscreen;
 mod glyphs;
+mod json_viewer;
 mod keymap;
 mod keys;
 mod languages;
@@ -84,6 +90,7 @@ mod stray;
 mod strings;
 mod system;
 mod tabshare;
+mod trackers;
 mod trash;
 mod web_search;
 #[cfg(target_os = "windows")]
@@ -99,23 +106,27 @@ pub use bootstrap::{reserve_devtools_pipe, run, run_helper, started_by_bootstrap
 pub use capture::{FrozenFrame, PageTiles};
 pub use cef_app::can_share_tab_instead;
 pub use client::host_of;
+pub use color_mode::ColorMode;
 pub use config::EngineConfig;
 pub use content::SPLIT_GAP;
 pub use default_browser::DefaultBrowser;
 pub use devdock::{DevToolsDock, DevToolsSize};
 pub use device_order::DeviceOrder;
+pub use dns::{clear_dns_cache, set_system_dns};
 pub use downloads::{DownloadControl, DownloadPrefs};
 pub use engine::{ContextProfile, Engine, EngineDelegate, WindowId};
 pub use events::{
     ContentId, DevPanel, DevToolsAction, DividerAction, DownloadReport, DownloadState, EngineEvent,
     ExtensionMenuAction, ExtensionTabPlace, MemoryPressure, OpenedBy, Shortcut, Side, UrlSource,
 };
-pub use extensions::{ExtensionInfo, is_extension_id};
+pub use extensions::{ExtensionInfo, NewTabPage, is_extension_id};
+pub use find::FindQuery;
 pub use frame::{PageFrame, SidebarSide};
 pub use keymap::{Action, Combo, First, KeysError, Overrides, Priorities};
 pub use keys::set_page_first_sites;
 pub use languages::LanguagePrefs;
 pub use media::{MediaAction, MediaState};
+pub use notifications::NotificationsCorner;
 pub use placement::WindowPlacement;
 pub use privacy::set_global_privacy_control;
 pub use prompts::{PermissionPrompt, PromptAnswer, PromptKind};
@@ -127,6 +138,8 @@ pub use sitedata::{
     ClearReport, PermissionEntry, PermissionKind, PermissionRow, PermissionValue, in_domain,
     registrable_domain,
 };
+pub use splitui::{PageDivider, PageDividerDrag};
+pub use trackers::set_strip_tracking_parameters;
 pub use trash::move_to_trash;
 pub use web_search::{WebSearch, set_web_search};
 #[cfg(target_os = "windows")]

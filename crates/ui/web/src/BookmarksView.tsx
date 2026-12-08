@@ -1,11 +1,11 @@
 // The bookmarks in place of the sidebar. Every space has its section, whatever
 // space is in front: its name, then its folders and bookmarks. A bookmark
 // belongs to one space and opens there, as a new tab.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ContextMenu, SEPARATOR, type MenuItem } from "./ContextMenu";
 import { Favicon } from "./Favicon";
 import { Back, ChevronDown, FolderIcon, Plus } from "./Icons";
-import { RenameInput } from "./Rows";
+import { ProfileBadge, RenameInput } from "./Rows";
 import { hostOf, send, type Folder, type SidebarNode, type Space, type TabItem, type UiState } from "./bridge";
 import { dropIndex, indexAfterTaking } from "./dnd";
 import { t } from "./i18n";
@@ -68,7 +68,14 @@ export function BookmarksView({ state, onClose }: { state: UiState; onClose: () 
       setMenu({ x: e.clientX, y: e.clientY, items });
     },
   };
-  const spaces = state.sidebar.spaces;
+  const { spaces, profiles } = state.sidebar;
+  // As beside a space's name in the sidebar: with more than one profile to
+  // tell apart, each heading names its space's. Two spaces may share a name.
+  const several = profiles.filter((p) => !p.ephemeral && !p.isolated).length > 1;
+  const badge = (space: Space) => {
+    const profile = several ? profiles.find((p) => p.id === space.profile_id) : undefined;
+    return profile && <ProfileBadge profiles={profiles} profile={profile} />;
+  };
   const q = query.trim().toLowerCase();
   const total = spaces.reduce((n, sp) => n + countBookmarks(sp.bookmarks ?? []), 0);
   return (
@@ -85,7 +92,7 @@ export function BookmarksView({ state, onClose }: { state: UiState; onClose: () 
         <input className="field" placeholder={t("library.bookmarks.search")} value={query} onChange={(e) => setQuery(e.target.value)} autoFocus aria-label={t("library.bookmarks.search")} />
       </div>
       <div className="scroll flex-1 min-h-0 px-2 pb-3 no-drag">
-        {spaces.map((space) => (q ? <Found key={space.id} space={space} query={q} /> : <SpaceSection key={space.id} space={space} ctx={ctx} />))}
+        {spaces.map((space) => (q ? <Found key={space.id} space={space} badge={badge(space)} query={q} /> : <SpaceSection key={space.id} space={space} badge={badge(space)} ctx={ctx} />))}
         {total === 0 && (
           <div className="px-2 py-6 text-[var(--muted)]">
             {t("library.bookmarks.empty", { item: t("sidebar.tab_menu.add_to_bookmarks") })}
@@ -102,8 +109,8 @@ export function BookmarksView({ state, onClose }: { state: UiState; onClose: () 
 
 const matches = (b: TabItem, q: string) => b.title.toLowerCase().includes(q) || b.url.toLowerCase().includes(q);
 
-/** A space's name over what it holds. */
-function SpaceHead({ space, open, count, toggle, onContextMenu, onDrop }: { space: Space; open: boolean; count: number; toggle?: () => void; onContextMenu?: (e: React.MouseEvent) => void; onDrop?: () => void }) {
+/** A space's name over what it holds; `badge`: its profile, where there is more than one. */
+function SpaceHead({ space, badge, open, count, toggle, onContextMenu, onDrop }: { space: Space; badge?: ReactNode; open: boolean; count: number; toggle?: () => void; onContextMenu?: (e: React.MouseEvent) => void; onDrop?: () => void }) {
   const [over, setOver] = useState(false);
   return (
     <div
@@ -129,13 +136,14 @@ function SpaceHead({ space, open, count, toggle, onContextMenu, onDrop }: { spac
     >
       {toggle && <ChevronDown width={12} height={12} className="bm-chevron" data-closed={!open || undefined} />}
       <span className="bm-space-name">{space.title}</span>
+      {badge}
       {count > 0 && <span className="meta">{count}</span>}
     </div>
   );
 }
 
 /** One space: its name, which folds the section, then its folders and bookmarks. */
-function SpaceSection({ space, ctx }: { space: Space; ctx: Ctx }) {
+function SpaceSection({ space, badge, ctx }: { space: Space; badge?: ReactNode; ctx: Ctx }) {
   const [open, toggle] = useOpen("bookmarks:" + space.id, true);
   const list = space.bookmarks ?? [];
   const place: Place = { space, list };
@@ -144,6 +152,7 @@ function SpaceSection({ space, ctx }: { space: Space; ctx: Ctx }) {
     <section>
       <SpaceHead
         space={space}
+        badge={badge}
         open={open}
         count={countBookmarks(list)}
         toggle={toggle}
@@ -156,12 +165,12 @@ function SpaceSection({ space, ctx }: { space: Space; ctx: Ctx }) {
 }
 
 /** What a search finds in one space: the bookmarks alone, each with its folders. */
-function Found({ space, query }: { space: Space; query: string }) {
+function Found({ space, badge, query }: { space: Space; badge?: ReactNode; query: string }) {
   const found = flatten(space.bookmarks ?? []).filter(({ bookmark }) => matches(bookmark, query));
   if (found.length === 0) return null;
   return (
     <section>
-      <SpaceHead space={space} open count={found.length} />
+      <SpaceHead space={space} badge={badge} open count={found.length} />
       {found.map(({ bookmark, path }) => (
         <div key={bookmark.id} className="row w-full" role="button" tabIndex={0} title={bookmark.url} onClick={(e) => send({ cmd: "open_bookmark", id: bookmark.id, background: e.metaKey })} onKeyDown={(e) => e.key === "Enter" && send({ cmd: "open_bookmark", id: bookmark.id })}>
           <Favicon url={bookmark.url} />

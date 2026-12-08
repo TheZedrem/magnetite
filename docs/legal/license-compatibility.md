@@ -227,13 +227,13 @@ What `CREDITS.html` (macOS arm64 distribution) contains, by licence type.
    (MPL-2.0 §3.2). The upstream links plus the offer cover this.
 4. **APSL-2.0**: include the licence (in `CREDITS.html`). We make no changes.
 
-**CEF source.** The corresponding source is Chromium 156.0.8078.122
-(<https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.122>)
+**CEF source.** The corresponding source is Chromium 156.0.8078.146
+(<https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.146>)
 plus CEF commit `e603d97dd5cb8b0e37d8f1daa2bc5c7eab1aa7a5`, which contains
 CEF's Chromium patches. Google's official tarballs are
 `chromium-<version>.tar.xz` (4.4 GB) and `…-lite.tar.xz` (2.0 GB) in
 `commondatastorage.googleapis.com/chromium-browser-official/`, but there is
-none for this version (checked 2026-11-25). For a version without one, we
+none for this version (checked 2026-12-05). For a version without one, we
 pack a full checkout of the tag (`gclient sync`, with all of its DEPS)
 ourselves. GitHub release files must stay under 2 GiB, so the full tarball
 cannot be a release asset.
@@ -244,8 +244,8 @@ Options, simplest first:
   tarball and a CEF source archive (`git archive e603d97`) for at least
   three years after we last ship that version. For the CEF we build
   ourselves, keep with them what turns that source into the shipped library:
-  the magnetite-cef commit the release was built from (its `patches/` and
-  build script).
+  the magnetite-cef commit the release was built from (its build script
+  and our changes to CEF).
 - **B. Host the source next to the downloads.** Put the same files on the
   download host. Use EU object storage, or split them into GitHub release
   assets under 2 GiB. This meets §6(d) and FFmpeg's checklist. The offer can

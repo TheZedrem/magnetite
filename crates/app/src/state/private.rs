@@ -185,6 +185,7 @@ impl AppState {
             name: magnetite_ui::t!("app.names.private").into(),
             is_default: false,
             ephemeral: true,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -234,9 +235,11 @@ impl AppState {
 
     /// The profiles of the private space that nothing runs in any more (a
     /// closed tab's, all of them once the space is closed) are dropped from
-    /// the list. Returns them, for the engine to drop their data.
+    /// the list. Returns them, and the private profiles dropped since the
+    /// last call (`prune_private_profiles`), for the engine to drop their
+    /// data.
     pub fn release_private_profiles(&mut self) -> Vec<Id> {
-        let unused: Vec<Id> = (self.private_profiles.iter())
+        let mut unused: Vec<Id> = (self.private_profiles.iter())
             .filter(|id| !self.profile_in_use(id))
             .cloned()
             .collect();
@@ -244,6 +247,7 @@ impl AppState {
             self.private_profiles.remove(id);
             self.sidebar.profiles.retain(|p| &p.id != id);
         }
+        unused.append(&mut self.pruned_private);
         unused
     }
 

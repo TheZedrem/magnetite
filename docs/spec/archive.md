@@ -9,15 +9,22 @@ share the archive (below, "On other devices").
 
 - Closing a Today tab: `Cmd+W`, the close button of the row, middle-click,
   or Archive in the context menu.
-- **Clear** on the divider above Today, or the command "Archive all Today
-  tabs": every Today tab of the current space.
+- **Clear** on the divider above Today: every Today tab of the current
+  space but the tab in front and the other pages of its split, or every
+  one with "Clear keeps the tab you are on" off (`sidebar.md`). The
+  command "Archive all Today tabs" archives every one; "Close other Today
+  tabs" keeps the active tab and its split.
 - Auto-archive (below).
 - Deleting a space: its pinned and Today tabs. A pinned one comes back as a
   Today tab.
 - Removing a pinned tab: the minus on its row or a middle click (a tab
   without a loaded page, at its pinned page, and not a smart folder's own
   item), or "Remove from pinned tabs" in its menu (`sidebar.md`). It is
-  archived at its pinned page and comes back as a Today tab.
+  archived at its pinned page and comes back as a Today tab. "Move to
+  bookmarks" in its menu, or in the menu of its folder, archives it the
+  same way (`bookmarks.md`).
+- Removing a favorite in Settings → Favorites (`settings.md`): archived at
+  its address, and it comes back as a Today tab.
 
 Not archived:
 
@@ -51,14 +58,20 @@ The period is one of the settings that sync (`sync.md`).
 ## Finding and restoring
 
 - `Cmd+Shift+T`, History → Reopen Closed Tab, or the command "Reopen last
-  archived tab" restores the tab archived last on this device. A tab
+  archived tab" restores the tab archived last on this device. Tabs
+  archived in one go (several chosen in the sidebar, "Archive more",
+  Clear) come back together, on top of Today in the order they stood in,
+  with the one closed last in front; which tabs went together is kept
+  until Magnetite quits, and they come back one by one after that. A tab
   closed on another device comes back from the archive view or the command
   bar.
 - The archive view replaces the sidebar. It opens from the archive and
-  downloads button in the footer or with the command "Open archive". It
-  lists the newest 300 archived tabs by day, with their space, and has a
-  search field that matches title and address. A click restores a tab;
-  the × on its row removes it from the archive for good.
+  downloads button in the footer, from History → Show Archive in the menu
+  bar, with `Cmd+Shift+A` or with the command "Open archive"; a hidden
+  sidebar is shown for it. It lists the newest 300 archived tabs by day,
+  with their space, and has a search field that matches title and address.
+  A click restores a tab; the × on its row removes it from the archive for
+  good.
 - The command bar finds archived tabs among its results (`command-bar.md`).
 - Settings → Tabs and archive shows the number of archived tabs.
 
@@ -103,7 +116,9 @@ do not name a period, and leave this device's as it is.
 ## On other devices
 
 With sync on (`sync.md`), a tab closed on one device can be brought back on
-any other of the chain.
+any other of the chain. That holds for the phone apps too: they show the
+archive, bring tabs back from it, and a tab closed on a phone goes there
+(`sync.md`, "Changes from phones").
 
 - The archive is a collection of its own in the chain, encrypted like the
   rest. It is written with the round after it changed, and taken when the

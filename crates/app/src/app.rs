@@ -102,8 +102,17 @@ pub struct MagnetiteApp {
     private_engines: Mutex<crate::state::SystemEngine>,
     /// The pinned tabs loading at start, a few at a time (`load_pinned`).
     start_loads: Mutex<tabs::StartLoads>,
+    /// The tabs chosen together in the sidebar that last said so
+    /// (`UiCommand::SelectTabs`): the key that closes a tab closes them.
+    selected_tabs: Mutex<Vec<String>>,
     /// The cameras and microphones the main UI page last reported.
     media_devices: Mutex<MediaDevices>,
+    /// The menu the menu window shows (`UiCommand::MenuWindow`), as the
+    /// sidebar sent it.
+    menu_window: Mutex<Value>,
+    /// The last short message for the notification panel and when it was
+    /// sent (`panel_note`).
+    panel_note: Mutex<Option<(Value, std::time::Instant)>>,
 }
 
 /// The cameras and microphones connected now, as Chromium names them, for
@@ -156,6 +165,9 @@ struct Prompts {
 /// expects (on its own content under the card) cannot have it grant itself
 /// a permission.
 const PROMPT_SETTLE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// How long a short message shows in the notification panel.
+const NOTE_MS: u64 = 3000;
 
 /// The page of the first start: sync, import, a few keys (`Welcome.tsx`).
 const WELCOME_URL: &str = "magnetite://ui/welcome";
@@ -231,6 +243,8 @@ enum PaletteMode {
     Quick,
     /// The spaces by name, to go to one.
     Spaces,
+    /// Open something in a new isolated tab (`state/isolation.rs`).
+    Isolated,
 }
 
 impl PaletteMode {
@@ -244,6 +258,7 @@ impl PaletteMode {
             Self::NewProfile => "new_profile",
             Self::Quick => "quick",
             Self::Spaces => "spaces",
+            Self::Isolated => "isolated",
         }
     }
 }
@@ -300,7 +315,10 @@ impl MagnetiteApp {
                 ..Default::default()
             }),
             start_loads: Mutex::default(),
+            selected_tabs: Mutex::default(),
             media_devices: Mutex::default(),
+            menu_window: Mutex::default(),
+            panel_note: Mutex::default(),
         }
     }
 
@@ -333,8 +351,19 @@ impl MagnetiteApp {
         for c in self.with_state(AppState::drop_stale_peeks) {
             engine.close_content(c);
         }
-        // A private tab that closed takes its profile along.
-        let released = self.with_state(AppState::release_private_profiles);
+        // A private profile goes once nothing runs in it any more: a closed
+        // private tab's, a removed private favorite's once its peek or mini
+        // window has gone. Not one just made and not given yet. So does an
+        // isolated tab's, with its last tab (`prune_isolated_profiles`).
+        let released = self.with_state(|s| {
+            // A list changed by sync, or by a change without a thought for
+            // trees, is a tree again (`tidy_trees`).
+            s.tidy_trees();
+            s.prune_private_profiles();
+            let mut released = s.release_private_profiles();
+            released.extend(s.prune_isolated_profiles());
+            released
+        });
         if !released.is_empty() {
             engine.forget_contexts(&released);
         }
@@ -525,6 +554,41 @@ impl MagnetiteApp {
         engine.ui_eval(&format!(
             "window.__magnetite && window.__magnetite.{method}({arg})"
         ));
+    }
+
+    /// Show the user short message `text` ("Split view holds up to four
+    /// pages") in the notification panel: one place for every message,
+    /// whatever is on screen (#535).
+    fn notice(&self, engine: &Engine, text: &str) {
+        self.panel_note(engine, json!({ "text": text }));
+    }
+
+    /// Show what copying a page's link did (`copy_link`) in the
+    /// notification panel, as `notice` does.
+    fn show_copied(&self, engine: &Engine, result: &Value) {
+        self.panel_note(engine, json!({ "copied": result }));
+    }
+
+    /// Show `note` in the notification panel for `NOTE_MS`. A panel that
+    /// opens for it asks for it once its page is up (`panel_note_now`).
+    fn panel_note(&self, engine: &Engine, note: Value) {
+        *lock(&self.panel_note) = Some((note, std::time::Instant::now()));
+        engine.ensure_notifications_here();
+        if let Some(note) = self.panel_note_now() {
+            engine.notifications_eval(&format!(
+                "window.__magnetite && window.__magnetite.panelNote({note})"
+            ));
+        }
+    }
+
+    /// The short message the notification panel shows now, with the
+    /// milliseconds it has left (`ms`); `None` once its time is up.
+    fn panel_note_now(&self) -> Option<Value> {
+        let (mut note, at) = lock(&self.panel_note).clone()?;
+        let shown = u64::try_from(at.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let ms = NOTE_MS.checked_sub(shown).filter(|ms| *ms > 0)?;
+        note["ms"] = json!(ms);
+        Some(note)
     }
 
     /// The page a command acts on: the page window a key came from, else the

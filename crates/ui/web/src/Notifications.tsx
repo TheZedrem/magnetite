@@ -1,8 +1,9 @@
-// The notification panel (magnetite://ui/notifications): a small window at
-// the top right of the page area that never takes the keyboard. It shows
-// what sites on screen ask permission for, a new Magnetite version, running
-// downloads and ones that just ended, sizes its window to fit, and closes it
-// (height 0) when there is nothing left.
+// The notification panel (magnetite://ui/notifications): a small window in
+// a corner of the page area (Settings → Appearance) that never takes the
+// keyboard. It shows what sites on screen ask permission for, a new
+// Magnetite version, running downloads and ones that just ended, and the
+// app's short messages ("Link copied"). It sizes its window to fit and
+// closes it (height 0) when there is nothing left.
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
   BellIcon,
@@ -32,10 +33,14 @@ import {
 import {
   applyAppearance,
   onDownloads,
+  onPanelBottom,
+  onPanelNote,
   onPrompts,
   onUpdate,
   send,
+  type CopyResult,
   type DownloadEntry,
+  type PanelNote,
   type PermissionPrompt,
   type PromptAnswer,
   type PromptKind,
@@ -48,6 +53,15 @@ import { t } from "./i18n";
 const LINGER = 6;
 /** At most this many cards at once (newest first). */
 const MAX = 3;
+/** Milliseconds a short message stays after the pointer left it. */
+const NOTE_MS = 3000;
+/**
+ * In a bottom corner (`?bottom` when the panel opened, `onPanelBottom` when
+ * it moves while open) the window grows upwards, so the cards stack upwards
+ * too: the first sits at the panel's edge, as it does at the top, and a card
+ * that comes or goes moves only the ones after it.
+ */
+const OPENED_BOTTOM = new URLSearchParams(location.search).has("bottom");
 
 export function Notifications() {
   const [items, setItems] = useState<DownloadEntry[]>([]);
@@ -68,6 +82,25 @@ export function Notifications() {
   const [updateClosed, setUpdateClosed] = useState<string | null>(null);
   const [prompts, setPrompts] = useState<PermissionPrompt[]>([]);
   useEffect(() => onPrompts(setPrompts), []);
+  const [bottom, setBottom] = useState(OPENED_BOTTOM);
+  useEffect(() => onPanelBottom(setBottom), []);
+  // The app's short message; the pointer on it holds it.
+  const [note, setNote] = useState<PanelNote | null>(null);
+  const noteTimer = useRef(0);
+  const onNote = useRef(false);
+  const showNote = (n: PanelNote) => {
+    setNote(n);
+    window.clearTimeout(noteTimer.current);
+    if (!onNote.current) noteTimer.current = window.setTimeout(() => setNote(null), n.ms);
+  };
+  useEffect(() => {
+    const off = onPanelNote(showNote);
+    return () => {
+      off();
+      window.clearTimeout(noteTimer.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(
     () =>
       onUpdate(({ status }) => {
@@ -123,7 +156,7 @@ export function Notifications() {
   // Measured on every render; 0 closes the window.
   useLayoutEffect(() => {
     if (!loaded) return;
-    const height = (prompts.length || shown.length || updateCard) && root.current ? Math.ceil(root.current.getBoundingClientRect().height) : 0;
+    const height = (prompts.length || shown.length || updateCard || note) && root.current ? Math.ceil(root.current.getBoundingClientRect().height) : 0;
     if (height !== reported.current) {
       reported.current = height;
       send({ cmd: "notifications_resize", height });
@@ -132,7 +165,9 @@ export function Notifications() {
 
   const close = (id: string) => setClosed((c) => new Set(c).add(id));
   // The cards in order: when it changes, buttons that act move or appear.
+  // Turning the stack over moves them too.
   const layout = [
+    bottom ? "bottom" : "top",
     ...prompts.map((p) => p.id),
     updateCard ? "update" : "",
     ...shown.map((d) => `${d.id}:${d.status}:${d.missing}`),
@@ -141,6 +176,7 @@ export function Notifications() {
     <div
       ref={root}
       className="notifications"
+      data-bottom={bottom || undefined}
       onMouseEnter={() => {
         // Held from here on are the cards that show now, taken before the
         // clock moves: one whose time ran out since the last tick is still
@@ -172,8 +208,39 @@ export function Notifications() {
       {shown.map((d) => (
         <DownloadCard key={d.id} d={d} layout={layout} onClose={() => close(d.id)} />
       ))}
+      {/* Last, farthest from the panel's edge, so the cards with buttons that act never move for it. */}
+      {note && (
+        <div className="note short" role="status" onMouseEnter={() => {
+            onNote.current = true;
+            window.clearTimeout(noteTimer.current);
+          }} onMouseLeave={() => {
+            onNote.current = false;
+            showNote({ ...note, ms: NOTE_MS });
+          }}>
+          <span className="note-title">{noteText(note)}</span>
+          {"copied" in note && note.copied.copied && note.copied.variant === "clean" && !!note.copied.removed && (
+            <button className="link" onClick={async () => showNote({ copied: await send({ cmd: "copy_link", variant: "original", from: note.copied.from }), ms: NOTE_MS })}>{t("page.address.copy_original_short")}</button>
+          )}
+        </div>
+      )}
     </div>
   );
+}
+
+/** What copying a link did, in words. */
+function statusText(r: CopyResult): string {
+  if (!r.copied) return t("page.copy_status.failed");
+  if (r.variant === "original") return t("page.copy_status.original");
+  if (r.variant === "markdown") return t("page.copy_status.markdown");
+  if (r.removed) return t("page.copy_status.removed", { count: r.removed });
+  return t("common.copied");
+}
+
+/** A short message in words; a plain copy says what it copied. */
+function noteText(note: PanelNote): string {
+  if ("text" in note) return note.text;
+  const r = note.copied;
+  return r.copied && r.variant === "clean" && !r.removed ? t("app.notices.link_copied") : statusText(r);
 }
 
 /** What each kind of permission lets a site do, and its icon. */

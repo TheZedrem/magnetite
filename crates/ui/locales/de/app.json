@@ -19,8 +19,12 @@
     "split": "In Split View öffnen",
     "open_link": "Link in Vorschau öffnen"
   },
+  "isolated": {
+    "open_link": "Link in isoliertem Tab öffnen"
+  },
   "page_menu": {
-    "search_for": "Mit {engine} nach „{text}“ suchen"
+    "search_for": "Mit {engine} nach „{text}“ suchen",
+    "copy_link_text": "Linktext kopieren"
   },
   "panel": {
     "close": "Panel schließen"
@@ -75,9 +79,10 @@
   },
   "names": {
     "first_space": "Persönlich",
-    "default_profile": "Standard",
     "private": "Privat",
     "private_profile": "{name} (privat)",
+    "isolated": "Isolierter Tab",
+    "isolated_for": "Isolierter Tab: {title}",
     "new_space": "Neuer Space",
     "new_folder": "Neuer Ordner",
     "new_profile": "Neues Profil",
@@ -106,6 +111,7 @@
   "notices": {
     "folder_link_copied": "Link zum Ordner kopiert",
     "copy_failed": "Kopieren nicht möglich",
+    "isolated_not_moved": "Die Daten dieses Tabs ließen sich nicht behalten, weil seine Cookies nicht lesbar waren. Es hat sich nichts geändert.",
     "added": "„{title}“ hinzugefügt",
     "link_copied": "Link kopiert",
     "file_copied": "Datei kopiert",
@@ -117,12 +123,17 @@
     "retry_failed": "Der Download konnte nicht erneut gestartet werden.",
     "bookmark_saved": "In den Lesezeichen von {space} gespeichert",
     "bookmark_not_saved": "Nicht gespeichert: Die Seite ist schon ein Lesezeichen, oder es gibt keine Seite zum Speichern",
+    "bookmark_private": "Der private Space speichert keine Lesezeichen",
+    "bookmark_moved": "In die Lesezeichen von {space} verschoben",
+    "bookmarks_moved_some": "In die Lesezeichen von {space} verschoben. Was kein Lesezeichen sein kann, bleibt angeheftet",
+    "bookmark_not_moved": "Nicht verschoben: Es gibt keine Seite, die ein Lesezeichen sein kann",
     "capture_copied": "Bildschirmfoto kopiert",
     "no_capture": "Kein Bildschirmfoto zum Kopieren",
     "split_full": "In einer Split View haben höchstens vier Seiten Platz",
     "extension_needs_page": "Öffne zuerst eine Seite. Erweiterungen wirken auf die Seite im Vordergrund."
   },
   "errors": {
+    "space_not_private": "Ein Space kann nicht privat sein. Zum privaten Surfen öffne den privaten Space.",
     "profile_gone": "Dieses Profil gibt es nicht mehr.",
     "space_gone": "Diesen Space gibt es nicht mehr.",
     "spaces_gone": "Diese Spaces gibt es nicht mehr.",
@@ -252,5 +263,16 @@
     "no_identifier": "Die App im Update hat keine Kennung.",
     "no_software_centre": "Kein Softwarecenter gefunden.",
     "open_failed": "{name} konnte nicht geöffnet werden: {error}"
+  },
+  "json_viewer": {
+    "json": "JSON",
+    "raw": "Rohdaten",
+    "filter": "Filtern",
+    "expand_all": "Alle aufklappen",
+    "collapse_all": "Alle zuklappen",
+    "pretty": "Formatiert",
+    "no_match": "Keine Treffer",
+    "more": "Mehr zeigen",
+    "console": "Das JSON dieser Seite ist $json.data, sein Text $json.text."
   }
 }

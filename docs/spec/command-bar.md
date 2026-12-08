@@ -15,8 +15,12 @@ nothing typed leaves the device before Enter opens an address or a search.
 | `Cmd+Shift+N`, "+" → New Space | a name | creates the space (`spaces.md`) |
 | "New profile for this space…" or "… for this favorite…" | a name | creates a separate profile and assigns it |
 | `Cmd+Option+N` in any app (the quick search), File → New Mini Window | empty | opens the address or search in a mini window (`mini-window.md`) |
+| `Cmd+Option+T` (`Ctrl+Shift+E` elsewhere), "+" → New Isolated Tab, File → New Isolated Tab, the command "New isolated tab" | empty | opens the pick in a new isolated tab (`spaces.md`, "Isolated tabs"); a bookmark too, in the space in front; no peek |
 
-With no tab open, `Cmd+L` behaves like `Cmd+T`. A tab that goes from one
+Settings → Tabs and archive → "New Tab opens" can make the first row open
+the new tab page of an extension instead (`extensions.md`, "New tab page").
+With no tab open, `Cmd+L` opens the bar for a new tab, as `Cmd+T` does by
+default. A tab that goes from one
 of Magnetite's own pages to a website, or back, gets a new page in the
 profile it belongs to (Magnetite's own pages run in the default profile
 only). `Cmd+Shift+=` opens to the
@@ -41,7 +45,8 @@ Results appear while typing, in this order:
 3. **Commands**: see below.
 4. **Bookmarks**: bookmarks of all spaces. A pick opens it as a new tab in
    its space (`bookmarks.md`).
-5. **History**: visited pages (`history.md`), newest first, at most 8. A
+5. **History**: pages visited in the current space's profile
+   (`history.md`), newest first, at most 8. A
    page that is among the tabs or bookmarks found is left out, and each
    page shows once. A pick opens it like the address result: a new tab, the
    current tab with `Cmd+L`, or beside it in split mode.
@@ -50,17 +55,25 @@ Results appear while typing, in this order:
 Tabs, bookmarks, visits and archived tabs match when the input is part of
 their title or address, ignoring case. The search looks at the newest 200
 archived tabs and returns at most 30 results, in the order above. A result
-shows the host and the space it is in, "Favorites" or "Archived".
+shows its address (without `https://` and `www.`, cut with "…" when too
+long) and the space it is in, "Favorites" or "Archived".
 
 | Key | Effect |
 |---|---|
-| Up / Down | move the selection |
+| Up / Down | move the selection; on a page, the input shows its address (below) |
 | Enter | run the selected result |
 | Cmd+Enter | on the address or search result: always open a new tab |
 | Shift+Enter | on an address, search, site search, bookmark or visit: open it as a peek over the page in front (`peek.md`) |
 | Space or Tab after a keyword | start a site search (below) |
 | Backspace at the start | end the site search; the keyword is text again |
 | Esc | close |
+
+While Up or Down selects a tab, bookmark, visit, archived tab or local
+server (`developer.md`), the input shows that page's full address instead
+of what was typed; on the address or search result, a command or a site
+search it shows the typed text again. Typing then edits the shown address:
+it becomes the input, and the first result opens it. A row chosen with the
+pointer leaves the input as typed.
 
 A line below the results names these keys for the selected result: what
 Enter does with it ("Open in a new tab", "Go to the tab", "Run",
@@ -129,7 +142,7 @@ Open settings match by keyword only ("archive"; "settings", "preferences").
 
 | Group | Commands |
 |---|---|
-| Spaces and tabs | New space, Show all spaces… (the list of spaces, `spaces.md`), New folder, Archive all Today tabs, Reopen last archived tab, Switch to <space> (each other space) |
+| Spaces and tabs | New space, Show all spaces… (the list of spaces, `spaces.md`), New isolated tab, New folder, Archive all Today tabs, Reopen last archived tab, Switch to <space> (each other space) |
 | This tab | Pin tab or Unpin tab, Back to pinned page (a pinned tab or favorite away from its page), Add tab to favorites or Remove tab from favorites, Keep tab active or Stop keeping tab active, Move tab to <space> (each other space), Duplicate tab, Close other Today tabs |
 | Views | Open archive, Open history, Open downloads, Open bookmarks, Open settings, Toggle sidebar, Toggle top bar, Import from another browser… |
 | Links | Copy link without trackers, Copy original link, Copy link as Markdown, Bookmark this page |
@@ -144,7 +157,7 @@ sidebar does (`sidebar.md`). "Move tab to" puts it at the top of that
 space's Today tabs. "Duplicate tab" opens the tab's address as a new Today
 tab of the current space (a favorite gets a copy next to it, in its
 profile). "Close other Today tabs" archives every Today tab of the current
-space but the active one. "Print page" prints the page in front, a peek
+space but the active one and the other pages of its split. "Print page" prints the page in front, a peek
 included (`site-controls.md`).
 
 "New space" creates a space named "New space" at once; `Cmd+Shift+N` asks

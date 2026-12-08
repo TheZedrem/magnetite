@@ -30,6 +30,12 @@ export interface TabItem {
   panel_width?: number;
   /** The web panel's page is shown as on a phone. */
   panel_mobile?: boolean;
+  /** The Today tab this one grew from in a tree; its branch follows that tab in `today`. */
+  tree_parent?: Id;
+  /** Whether its links grow a tree below it, as its menu chose; absent: the default (`growsTree`). */
+  tree?: boolean;
+  /** Its branch of the tree is collapsed. */
+  collapsed?: boolean;
 }
 
 export interface Folder {
@@ -134,9 +140,12 @@ export interface FavoriteList {
 }
 
 export interface Snapshot {
-  profiles: { id: Id; name: string; is_default: boolean; ephemeral?: boolean; color?: Color }[];
-  /** One list per profile that has favorites; a favorite runs in its list's profile. */
+  /** `isolated`: the profile of an isolated tab, in memory (`ephemeral`) until its data is kept. */
+  profiles: { id: Id; name: string; is_default: boolean; ephemeral?: boolean; isolated?: boolean; color?: Color }[];
+  /** One list per profile that has favorites; a favorite runs in its list's profile. Their order in the sidebar is `favorite_list`'s. */
   favorites: FavoriteList[];
+  /** The favorites of all profiles in the order of the sidebar, each with its profile (`profile_id`). */
+  favorite_list: TabItem[];
   spaces: Space[];
 }
 
@@ -223,7 +232,13 @@ export interface CaptureInfo { width: number; height: number; thumb: string; cut
 
 /** `moved`: the page had left the confirmed site, so nothing was removed. */
 export interface ClearReport { domain: string; cookies: number | null; origins: string[]; failed_origins: string[]; moved: boolean }
-export interface CopyResult { copied: boolean; removed?: number; variant?: LinkVariant }
+/** `from`: the page copied from, when it was not the focused one (a split pane); "Copy original" sends it back. */
+export interface CopyResult { copied: boolean; removed?: number; variant?: LinkVariant; from?: number | null }
+/**
+ * A short message for the notification panel, where every message shows: a
+ * notice's text, or what copying a link did. `ms`: how much longer it shows.
+ */
+export type PanelNote = ({ text: string } | { copied: CopyResult }) & { ms: number };
 
 /** What a page plays; reported by the engine's page script. */
 export interface MediaState {
@@ -264,7 +279,7 @@ export interface UiState {
   archive_count: number;
   /** Tabs open on other devices of the sync chain; a click takes one over. */
   device_tabs: DeviceTab[];
-  /** Visits in the history; the history view asks again when it changes. */
+  /** Visits in the history of the current space's profile; the history view asks again when it changes. */
   history_count: number;
   panes: Id[];
   /** The split on screen (two or more pages), if any. */
@@ -315,7 +330,7 @@ export const extensionIcon = (id: string) => `/ext-icons/${id}`;
 export type Axis = "row" | "column";
 export type Side = "left" | "right" | "top" | "bottom";
 /** What the centred command palette opens for; every command-bar prompt uses it. `quick`: the quick search from anywhere (⌥⌘N), whose pick opens in a mini window. `spaces`: the list of all spaces, to go to one (`SpacePicker`). */
-export const PALETTE_MODES = ["new", "split", "navigate", "new_space", "new_profile", "quick", "spaces"] as const;
+export const PALETTE_MODES = ["new", "split", "navigate", "new_space", "new_profile", "quick", "spaces", "isolated"] as const;
 export type PaletteMode = (typeof PALETTE_MODES)[number];
 export type SplitNode =
   | { kind: "pane"; id: Id }
@@ -326,10 +341,13 @@ export function splitIds(n: SplitNode): Id[] {
   return n.kind === "pane" ? [n.id] : n.children.flatMap(splitIds);
 }
 
-/** A link from another app to `site` (a host, or a host and the start of a path) opens in space `space`. */
+/** A link to `site` (a host, or a host and the start of a path): from another app it opens in space `space`; with `isolated` it opens as a new isolated tab, also from a page. */
 export interface LinkRule {
   site: string;
+  /** Empty with `isolated`. */
   space: Id;
+  /** Links to the site open as a new isolated tab, also those clicked in a page. */
+  isolated?: boolean;
 }
 
 /** CSS and JavaScript the user added to the pages of `site` (a host, standing for its subdomains too); `enabled` off keeps them unused. */
@@ -354,6 +372,8 @@ export interface Settings {
   new_tab_links: "inactive" | "load" | "switch";
   /** Where the tab of such a link goes in Today: at the top, or below the tab whose page opened it. This device's own. */
   new_tab_place: "top" | "below";
+  /** A page's new tab grows a tree below the tab of that page. */
+  link_trees: boolean;
   external_links: "tab" | "peek" | "mini";
   /** Which space a link from another app opens in, by its site. */
   link_rules: LinkRule[];
@@ -370,6 +390,8 @@ export interface Settings {
   /** With several windows, the private space opens in a window of its own; this device's own choice. */
   private_window: boolean;
   strip_trackers: boolean;
+  /** Remove tracking parameters from the address of a page another website or app sent the user to, before it loads (Settings → Links). */
+  strip_trackers_on_open: boolean;
   /** A web panel closes by itself when a page behind it is used. */
   panel_autoclose: boolean;
   load_pinned_at_start: boolean;
@@ -377,16 +399,26 @@ export interface Settings {
   sync: SyncSettings;
   /** Extensions with an icon in the sidebar or the top bar; all are in the menu bar's Extensions menu. */
   pinned_extensions: string[];
-  /** Look for a new release at start and once a day. */
+  /** Look for a new release at start and every five hours. */
   check_updates: boolean;
   /** What a click on the sidebar's archive and downloads button opens. */
   library_opens: LibraryView;
+  /** What New Tab opens: the command bar, or the page of the extension that replaces the new tab page in the space's profile (the command bar where there is none). */
+  new_tab_opens: "command_bar" | "extension";
+  /** Which end of Today new tabs go to, and the New Tab row with them. */
+  new_tabs_at: "top" | "bottom";
+  /** Clear, above Today, leaves the tab in front and the other pages of its split. */
+  clear_keeps_current: boolean;
   /** The order Ctrl+Tab goes through the tabs in: by last use, or as the sidebar lists them. */
   tab_order: "recent" | "sidebar";
   /** Chromium's password manager and autofill: which parts are on (Settings → Passwords and autofill). */
   autofill: { passwords: boolean; addresses: boolean; cards: boolean; breach_check: boolean };
   /** Tell websites not to sell or share the user's data: Global Privacy Control (Settings → Data and privacy). */
   global_privacy_control: boolean;
+  /** Block the cookies of sites embedded in other sites' pages, in every profile (Settings → Data and privacy). */
+  block_third_party_cookies: boolean;
+  /** Look up website addresses with the system's resolver only, not Chromium's own DNS client or Secure DNS (Settings → Network). */
+  system_dns: boolean;
   /** Where downloads go (Settings → General): `folder` as a whole path, empty for the system's Downloads folder; `ask` to be asked for each file. A patch can empty `folder`; a new one comes from `choose_download_folder`. */
   downloads: DownloadPrefs;
   /** The zoom, in percent, a site has until it is zoomed on its own (Settings → Appearance): one of Chromium's steps. */
@@ -450,6 +482,9 @@ export interface DownloadPrefs {
   ask: boolean;
 }
 
+/** Light or dark (Settings → Appearance → Color mode); "system" follows the computer's setting. */
+export type ColorMode = "system" | "light" | "dark";
+
 /** How the sidebar and Magnetite's own pages look (Settings → Appearance). */
 export interface Appearance {
   /** Text size in percent, 85 to 130. */
@@ -463,14 +498,62 @@ export interface Appearance {
   sidebar_side: SidebarSide;
   /** A row of extension icons below the sidebar's address, in place of the icons in its title band. */
   extension_bar: boolean;
+  /** The docked sidebar shows only icons; counts only with the top bar. */
+  slim_sidebar: boolean;
+  /** How big the slim sidebar's icons are (`SLIM_ICON_PX`); it is as wide as they need. */
+  slim_icons: SlimIcons;
   /** When the frame shows around the pages (`windowed`: not in full screen); without it they reach the window's edges. */
   page_frame: "always" | "windowed" | "never";
+  /** The corner of the page area the notification panel sits in. */
+  notifications_corner: NotificationsCorner;
+  /** How long the pointer rests at the window's edge before the hidden sidebar slides out, in ms, 0 to 1000. */
+  hover_delay: number;
+  /** How close to the window's edge the pointer has to come before the hidden sidebar slides out, in points, 1 to 50; 0 leaves it to the window (8, or 3 where a page reaches the edge). */
+  hover_distance: number;
+  /** Light or dark: the system's mode, or one chosen for Magnetite and the pages it shows. Magnetite's pages follow it through `prefers-color-scheme` (`index.css`). */
+  color_mode: ColorMode;
   /** How each space looks beyond its colour, by space id; a space without an entry has `DEFAULT_LOOK`. Kept on this device. */
   looks: Record<Id, SpaceLook>;
 }
 
+/**
+ * A menu's row as data, for the menu window (`menuWindow.ts`): what a
+ * `MenuItem` shows, without what it does. `icon` is its picture as markup.
+ */
+export interface MenuRowData {
+  separator?: boolean;
+  label?: string;
+  icon?: string;
+  dot?: string;
+  title?: string;
+  hint?: string;
+  tag?: string;
+  checked?: boolean;
+  selected?: boolean;
+  disabled?: boolean;
+  danger?: boolean;
+  confirm?: string;
+  items?: MenuRowData[];
+  filter?: { placeholder: string; none: string };
+}
+
+/** A menu for the menu window; `token` names it when a row is picked. */
+export interface MenuData {
+  token: string;
+  rows: MenuRowData[];
+}
+
+/** The sizes of the slim sidebar's icons. */
+export type SlimIcons = "very_small" | "small" | "medium" | "large";
+
+/** An icon's size in the slim sidebar, in px (`SlimIcons::size` in the app, which makes the sidebar that wide). */
+export const SLIM_ICON_PX: Record<SlimIcons, number> = { very_small: 16, small: 20, medium: 24, large: 28 };
+
 /** A side of the window the sidebar can be docked on. */
 export type SidebarSide = "left" | "right";
+
+/** A corner of the page area, for the notification panel. */
+export type NotificationsCorner = "top_left" | "top_right" | "bottom_left" | "bottom_right";
 
 /**
  * The side the sidebar is docked on now: the chosen one with the top bar on,
@@ -542,15 +625,26 @@ export interface SyncSettings {
 export type ChosenProfile = { id: Id } | { new: string } | "private";
 
 export type Command =
+  /** A menu of the sidebar's in a window of its own (`menuWindow.ts`), at (`x`, `y`) in this page's points. */
+  | { cmd: "menu_window"; menu: MenuData; x: number; y: number; width: number; height: number }
+  | { cmd: "get_menu" }
+  | { cmd: "menu_pick"; token: string; path: number[] }
+  /** The slim sidebar takes its full width while it shows what needs the room. */
+  | { cmd: "slim_expand"; on: boolean }
   | { cmd: "ready" }
   | { cmd: "activate_tab"; id: Id }
   | { cmd: "close_tab"; id: Id }
+  /** Close several tabs as `close_tab` closes one; the one in front last, so that a tab that stays follows it. */
+  | { cmd: "close_tabs"; ids: Id[] }
+  /** The tabs chosen together in this sidebar (`selection.ts`): the key that closes a tab closes them. */
+  | { cmd: "select_tabs"; ids: Id[] }
   | { cmd: "new_tab"; url: string; background?: boolean; split?: boolean; side?: Side }
   | { cmd: "navigate"; url: string }
   | { cmd: "go_back" }
   | { cmd: "open_extension"; id: string }
   | { cmd: "pin_extension"; id: string; pinned: boolean; profile?: Id }
   | { cmd: "extension_options"; id: string }
+  | { cmd: "manage_extension"; id: string }
   | { cmd: "go_forward" }
   /** Middle click on back (-1), reload (0) or forward (1): that page of the front page's history in a new tab. */
   | { cmd: "open_history_tab"; step: -1 | 0 | 1 }
@@ -558,7 +652,7 @@ export type Command =
   /** The system's share menu at (`x`, `y`) on the screen (`screenX`, `screenY`). */
   | { cmd: "share"; id: Id; x: number; y: number }
   /** `notify`: the sidebar shows the result too (for a sender that closes at once). */
-  | { cmd: "copy_link"; variant: LinkVariant; notify?: boolean }
+  | { cmd: "copy_link"; variant: LinkVariant; notify?: boolean; from?: number | null }
   | { cmd: "set_zoom"; percent: number }
   | { cmd: "capture_start" }
   | { cmd: "capture_frame" }
@@ -602,9 +696,12 @@ export type Command =
   | { cmd: "pin"; id: Id }
   | { cmd: "unpin"; id: Id }
   | { cmd: "remove_pinned"; id: Id }
+  | { cmd: "remove_favorite"; id: Id }
   | { cmd: "reset_tab"; id: Id }
   | { cmd: "rename_tab"; id: Id; title: string }
   | { cmd: "set_keep_active"; id: Id; keep: boolean }
+  | { cmd: "set_tree"; id: Id; tree: boolean }
+  | { cmd: "set_collapsed"; id: Id; collapsed: boolean }
   | { cmd: "set_web_panel"; id: Id; panel: boolean }
   | { cmd: "set_panel_mobile"; id: Id; mobile: boolean }
   | { cmd: "toggle_web_panel"; id: Id }
@@ -612,11 +709,13 @@ export type Command =
    * A new space; it becomes the current one unless `stay` is set. It runs in
    * `profile`; without it, in the main profile.
    */
-  | { cmd: "new_space"; title: string; icon?: string; stay?: boolean; profile?: ChosenProfile }
+  // A space is never private: "private" is for favorites only.
+  | { cmd: "new_space"; title: string; icon?: string; stay?: boolean; profile?: Exclude<ChosenProfile, "private"> }
   | { cmd: "rename_space"; id: Id; title?: string; icon?: string }
   | { cmd: "delete_space"; id: Id }
   | { cmd: "move_space"; id: Id; index: number }
-  | { cmd: "new_folder"; title: string; parent?: Id }
+  /** `tabs`: the tabs the new folder starts with, in their order; they are pinned there. */
+  | { cmd: "new_folder"; title: string; parent?: Id; tabs?: Id[] }
   | { cmd: "rename_folder"; id: Id; title: string }
   | { cmd: "set_folder_open"; id: Id; open: boolean }
   | { cmd: "share_folder"; id: Id }
@@ -624,6 +723,8 @@ export type Command =
   | { cmd: "add_shared"; url: string }
   | { cmd: "delete_folder"; id: Id }
   | { cmd: "move_tab"; id: Id; space: Id; section: "favorites" | "pinned" | "today"; index: number; folder?: Id; profile?: Id; split?: boolean }
+  /** Several tabs to one place, one after the other in their order; `index` counts the list without them. */
+  | { cmd: "move_tabs"; ids: Id[]; space: Id; section: "pinned" | "today"; index: number; folder?: Id }
   /** Into `space` (default: the active one), with all it holds. */
   | { cmd: "move_folder"; id: Id; space?: Id; index: number; folder?: Id }
   | { cmd: "add_split"; id: Id; side?: Side }
@@ -645,9 +746,14 @@ export type Command =
   | { cmd: "remove_archived"; id: Id }
   | { cmd: "archive"; query?: string }
   | { cmd: "search"; query: string }
+  /** The visits of the current space's profile. */
   | { cmd: "history"; query?: string }
   | { cmd: "remove_history"; id: Id }
-  | { cmd: "clear_history" }
+  /** Forget the visits of the profile the history view shows (its id, "": the default profile); `all`: of every profile (Settings). */
+  | { cmd: "clear_history"; profile: Id }
+  | { cmd: "clear_history"; all: true }
+  /** Forget every address Chromium has looked up (Settings → Network). */
+  | { cmd: "clear_dns_cache" }
   | { cmd: "show_history" }
   /** Typed input or an address, as a peek over the page in front. */
   | { cmd: "open_peek"; url: string }
@@ -664,6 +770,7 @@ export type Command =
   | { cmd: "get_settings" }
   /** The cameras and microphones connected now. The main page alone. */
   | { cmd: "media_devices"; cameras: MediaDevice[]; microphones: MediaDevice[] }
+  | { cmd: "pages_dark"; dark: boolean }
   | { cmd: "sync_create"; server: string; invite?: string }
   | { cmd: "sync_join"; server: string; words: string }
   | { cmd: "sync_now" }
@@ -671,6 +778,9 @@ export type Command =
   | { cmd: "sync_leave" }
   | { cmd: "sync_delete_chain" }
   | { cmd: "new_profile"; name: string; ephemeral?: boolean }
+  | { cmd: "new_isolated_tab"; url: string; background?: boolean }
+  | { cmd: "preserve_isolated"; id: Id; preserve: boolean }
+  | { cmd: "duplicate_isolated"; id: Id }
   | { cmd: "rename_profile"; id: Id; name: string }
   | { cmd: "set_profile_color"; id: Id; color: Color | null }
   /** Profile `id` to place `index` of the lasting profiles, counted without it. */
@@ -702,7 +812,15 @@ export type Command =
   /** `dev_bar`: asked by the developer bar, and placed below it. */
   | { cmd: "top_bar_popup"; popup: TopBarPopupKind; id?: string; x: number; y: number; width: number; height: number; dev_bar?: boolean }
   | { cmd: "focus_sidebar" }
+  /** A press on the top bar or the developer bar (Linux only): the page gets the keyboard. */
+  | { cmd: "bar_pressed" }
+  /** A press on the docked sidebar (Linux only): the sidebar keeps the keyboard. */
+  | { cmd: "sidebar_pressed" }
   | { cmd: "float_sidebar"; show: boolean; touch?: boolean }
+  /** The pointer arrived at the hidden sidebar's edge or left it (Wayland's edge page); the sidebar slides out after the hover delay. */
+  | { cmd: "sidebar_edge"; inside: boolean }
+  /** Settings' slider for the hover distance stands at `points` (0: Auto); with `show` the docked sidebar shows the strip along the window's edge for a moment. */
+  | { cmd: "hover_distance"; points: number; show?: boolean }
   | { cmd: "set_space_color"; id: Id; color: Color | null }
   | { cmd: "set_space_icon_image"; id: Id; data: string | null }
   | { cmd: "set_folder_icon"; id: Id; icon: string | null }
@@ -752,8 +870,10 @@ export type Command =
   | { cmd: "open_engine_page"; page: "passwords" | "addresses" | "cards" | "clear_data" | "extensions" | "web_store"; profile?: Id }
   | { cmd: "open_extension_store"; id: string; profile: Id }
   | { cmd: "show_bookmarks" }
-  /** Save a tab's page to the bookmarks of its space; without `id`, the active tab's. */
+  /** Save a tab's page to the bookmarks of its space; without `id`, the active tab's. A pinned folder `id`: with what it holds. */
   | { cmd: "add_bookmark"; id?: Id }
+  /** Pinned tab or folder `id` becomes a bookmark of its space and leaves Pinned; a folder with what it holds. */
+  | { cmd: "move_to_bookmarks"; id: Id }
   /** Open a bookmark as a new tab of its space, which comes to the front. */
   | { cmd: "open_bookmark"; id: Id; background?: boolean }
   /** A bookmark, or a bookmark folder with all it holds. */
@@ -763,11 +883,18 @@ export type Command =
   /** `index` counts the list without the moved item (`indexAfterTaking`). */
   | { cmd: "move_bookmark"; id: Id; space: Id; folder?: Id; index: number }
   | { cmd: "notifications_resize"; height: number }
+  /** The find bar: what was searched last, a search, closing the bar. */
+  | { cmd: "find_query" }
+  | { cmd: "find"; query: FindQuery; forward: boolean; next?: boolean }
+  | { cmd: "find_close" }
   | { cmd: "permission_prompts" }
+  | { cmd: "panel_note" }
   | { cmd: "answer_permission"; id: string; answer: PromptAnswer }
   | { cmd: "sidebar_width"; width: number; done?: boolean }
   | { cmd: "web_panel_width"; width: number | null; done?: boolean }
   | { cmd: "web_panel_grip"; x?: number; done?: boolean }
+  /** `x` and `y`: DIP from the page area's top left corner. */
+  | { cmd: "page_divider"; key: PageDivider; drag: { action: "move"; x: number; y: number } | { action: "release" | "equalize" } }
   | { cmd: "update_status" }
   | { cmd: "check_updates" }
   | { cmd: "install_update" }
@@ -779,7 +906,8 @@ export type Command =
   | { cmd: "set_favorite_spaces"; id: Id; spaces: Id[] }
   | { cmd: "move_favorite"; id: Id; index: number }
   /** A new favorite, last in the list of `profile`; without it, of the main profile. */
-  | { cmd: "add_favorite"; url: string; profile?: ChosenProfile }
+  /** `title`: the name it gets; none: that of its site, then its page's. */
+  | { cmd: "add_favorite"; url: string; profile?: ChosenProfile; title?: string }
   /** Favorite `id` goes to `url` from now on; its page loads it. */
   | { cmd: "set_favorite_address"; id: Id; url: string }
   /** The path of the data folder to the clipboard. */
@@ -797,6 +925,8 @@ export type Command =
   /** Read browser `key` and say what an import would add; nothing is added. */
   | { cmd: "import_preview"; key: string }
   | { cmd: "import_from"; key: string }
+  /** System Settings → Privacy & Security → Files & Folders, after an import came back `blocked` (macOS). */
+  | { cmd: "open_files_and_folders" }
   /** The text of a bookmarks file (the HTML browsers export): its bookmarks join the current space's. */
   | { cmd: "import_bookmarks"; html: string; space?: Id }
   /** The bookmarks of the spaces `spaces`, or of every space when none is named, as the text of a file. */
@@ -818,6 +948,11 @@ export interface ImportSource {
 export interface ImportPreview {
   spaces: { title: string; icon?: string | null; tabs: number; bookmarks: number }[];
   favorites: number;
+}
+
+/** The answer of an import when macOS keeps the browser's data from Magnetite until the user allows it. */
+export interface ImportBlocked {
+  blocked: true;
 }
 
 /** What was chosen for the imported space at `index` of the preview, while it is still called `from`: a new name, an icon (a glyph name), or leaving it out. */
@@ -898,7 +1033,12 @@ export interface MediaDevice {
  */
 interface Replies {
   get_state: UiState;
+  find_query: FindQuery;
+  /** The menu the menu window shows (`menuWindow.ts`). */
+  get_menu: MenuData;
   get_settings: Info;
+  /** `width`: the strip this window takes for the hover distance asked about, in points (Auto and the limits resolved). `shown`: the docked sidebar is on screen to show it. */
+  hover_distance: { width: number; shown: boolean };
   /** `error`: why these keys cannot be a shortcut; nothing changed. */
   set_shortcut: { error?: string };
   set_space_shortcut: { error?: string };
@@ -906,6 +1046,8 @@ interface Replies {
   archive: { items: ArchiveItem[] };
   history: { items: Visit[] };
   make_default_browser: { default_browser: DefaultBrowser };
+  /** `cleared`: false when Chromium refused (a policy sets its Secure DNS mode). */
+  clear_dns_cache: { cleared: boolean };
   choose_download_folder: { downloads: DownloadPrefs };
   dev_emulate: Emulation;
   dev_servers: { servers: DevServer[] };
@@ -913,6 +1055,7 @@ interface Replies {
   /** The recorded page's next picture (a JPEG, base64), or the end. */
   dev_record_frame: { frame?: string; done?: boolean };
   new_profile: { id: Id };
+  new_folder: { id: Id };
   add_favorite: { id: Id; profile: Id };
   copy_data_dir: { ok: boolean };
   export_bookmarks: { text: string; name: string; bookmarks: number };
@@ -926,16 +1069,18 @@ interface Replies {
   add_shared: { added: boolean };
   downloads: { items: DownloadEntry[] };
   permission_prompts: { items: PermissionPrompt[] };
+  panel_note: { note: PanelNote | null };
   update_status: UpdateInfo;
   check_updates: UpdateInfo;
   import_sources: { sources: ImportSource[] };
-  import_preview: ImportPreview;
-  import_from: { spaces: number; tabs: number; bookmarks: number };
+  import_preview: ImportPreview | ImportBlocked;
+  import_from: { spaces: number; tabs: number; bookmarks: number } | ImportBlocked;
   import_bookmarks: { bookmarks: number };
   add_bookmark: { saved: boolean };
+  move_to_bookmarks: { moved: number };
   new_bookmark_folder: { id: Id | null };
-  /** `failed`: browsers that could not be read; then nothing was imported and the page stays. */
-  finish_welcome: { failed?: { key: string; name: string; error: string }[] };
+  /** `failed`: browsers that could not be read (`blocked`: by macOS); then nothing was imported and the page stays. */
+  finish_welcome: { failed?: { key: string; name: string; error: string; blocked: boolean }[] };
   capture_frame: CaptureFrame | { image?: undefined };
   capture_copy: { copied: boolean };
   capture_save: { saved: string | null };
@@ -968,17 +1113,22 @@ declare global {
     __magnetiteDevice?: (c: DeviceConfig) => void;
     __magnetite: {
       setState: (s: UiState) => void;
-      copied: (r: CopyResult) => void;
       openSitePanel: () => void;
       siteDataCleared: (r: ClearReport) => void;
       openArchive: () => void;
+      /** The app closed the chosen tabs (`close_tabs`): nothing is chosen any more. */
+      clearSelection: () => void;
       openDownloads: () => void;
       openBookmarks: () => void;
       openHistory: () => void;
       downloads: (d: { items: DownloadEntry[] }) => void;
       prompts: (p: { items: PermissionPrompt[] }) => void;
       update: (u: UpdateInfo) => void;
-      notice: (n: { text: string }) => void;
+      /** Settings' slider for the hover distance stands at `points`: the docked sidebar shows the strip. */
+      hoverDistance: (d: { points: number }) => void;
+      panelNote: (n: PanelNote) => void;
+      /** The notification panel moved between a top and a bottom corner while open. */
+      panelBottom: (bottom: boolean) => void;
       captureReady: (r: CaptureInfo) => void;
       captureFailed: (r: { error: string }) => void;
       captureBusy: (r: { what: string }) => void;
@@ -990,8 +1140,35 @@ declare global {
       windowSize: (width: number, height: number) => void;
       /** The empty page: where the pages over it are now. */
       pageCards: (at: PageCards) => void;
+      /** A row of the menu window was picked (`menuWindow.ts`). */
+      menuPick: (pick: { token: string; path: number[] }) => void;
+      /** The find bar's search went so (`find.rs`). */
+      findResult: (r: FindResult) => void;
+      /** The find bar's keys were pressed again: it takes them, its text selected. */
+      findFocus: () => void;
     };
   }
+}
+
+/** What the find bar searches for (`FindQuery` in the engine). */
+export interface FindQuery {
+  text: string;
+  match_case: boolean;
+  whole_word: boolean;
+  /** Letters with and without accents are told apart. */
+  diacritics: boolean;
+  /** `text` is a regular expression. */
+  regex: boolean;
+}
+
+/** How a search of the find bar went: `active` counts from 1 (0: none). */
+export interface FindResult {
+  count: number;
+  active: number;
+  /** More matches than were marked: `count` is where marking stopped. */
+  capped?: boolean;
+  /** The regular expression is not one, with the reason. */
+  error?: string | null;
 }
 
 /** The top bar's pop-ups, each a window below the bar (`TopBarPopup.tsx`). */
@@ -1147,20 +1324,25 @@ function cached<T extends object>(fetch?: () => Promise<T | undefined>) {
 }
 
 const states = cached<UiState>();
-const copies = signal<CopyResult>();
 const sitePanelOpens = signal();
 const clearReports = signal<ClearReport>();
 const archiveOpens = signal();
+const selectionClears = signal();
 const downloadsOpens = signal();
 const bookmarksOpens = signal();
 const historyOpens = signal();
 const downloads = cached(() => send({ cmd: "downloads" }).then((r) => r.items ?? []));
 const prompts = cached(() => send({ cmd: "permission_prompts" }).then((r) => r.items ?? []));
 const updates = cached(() => send({ cmd: "update_status" }).then((u) => (u.status ? u : undefined)));
-const notices = signal<string>();
+const hoverDistances = signal<number>();
+const panelNotes = cached(() => send({ cmd: "panel_note" }).then((r) => r.note ?? undefined));
+const panelBottoms = signal<boolean>();
 const captures = signal<CaptureEvent>();
 const records = signal();
 const pageCards = cached<PageCards>();
+const menuPicks = signal<{ token: string; path: number[] }>();
+const findResults = signal<FindResult>();
+const findFocuses = signal();
 
 /**
  * Where this page's top left corner lies on the screen, as the last pointer
@@ -1196,17 +1378,19 @@ function windowSize(width: number, height: number) {
 
 window.__magnetite = {
   setState: states.emit,
-  copied: copies.emit,
   openSitePanel: sitePanelOpens.emit,
   siteDataCleared: clearReports.emit,
   openArchive: archiveOpens.emit,
+  clearSelection: selectionClears.emit,
   openDownloads: downloadsOpens.emit,
   openBookmarks: bookmarksOpens.emit,
   openHistory: historyOpens.emit,
   update: updates.emit,
   downloads: ({ items }) => downloads.emit(items),
   prompts: ({ items }) => prompts.emit(items),
-  notice: ({ text }) => notices.emit(text),
+  hoverDistance: ({ points }) => hoverDistances.emit(points),
+  panelNote: panelNotes.emit,
+  panelBottom: panelBottoms.emit,
   captureReady: (info) => captures.emit({ kind: "ready", info }),
   captureFailed: ({ error }) => captures.emit({ kind: "failed", error }),
   captureBusy: ({ what }) => captures.emit({ kind: "busy", what }),
@@ -1214,6 +1398,9 @@ window.__magnetite = {
   recordingReady: ({ name }) => captures.emit({ kind: "recorded", name }),
   windowSize,
   pageCards: pageCards.emit,
+  menuPick: menuPicks.emit,
+  findResult: findResults.emit,
+  findFocus: findFocuses.emit,
 };
 // Until the app's first word: a page's outer size is its window's.
 windowSize(window.outerWidth, window.outerHeight);
@@ -1229,15 +1416,35 @@ export interface PageCards {
   height: number;
   inset: number;
   cards: [x: number, y: number, width: number, height: number][];
+  /** The dividers in the gaps between them, on Linux (`page_dividers`). */
+  dividers: { at: [x: number, y: number, width: number, height: number]; key: PageDivider }[];
 }
+/**
+ * A divider in the page area's gaps that the empty page draws on Linux
+ * (`PageDivider` in splitui.rs): handed back with each drag. `row`: it moves
+ * across, between pages side by side or DevTools docked right.
+ */
+export type PageDivider =
+  | { kind: "split"; path: number[]; index: number; row: boolean }
+  | { kind: "dev_tools"; id: number; row: boolean }
+  | { kind: "device"; id: number; edge: "right" | "bottom" | "corner" };
 /** The empty page: the pages over it, now and whenever they move. */
 export const onPageCards = pageCards.on;
+/** A row of the menu window was picked. */
+export const onMenuPick = menuPicks.on;
+/** How each search of the find bar went. */
+export const onFindResult = findResults.on;
+/** The find bar's keys were pressed while it is open. */
+export const onFindFocus = findFocuses.on;
 /** The UI state, now (once the app sent it) and on every push. */
 export const subscribe = states.on;
 /** A recording is asked for (the sidebar, the top bar and the developer bar listen). */
 export const onRecord = records.on;
-/** Short messages from the app ("Split view holds up to four pages"). */
-export const onNotice = notices.on;
+/** The hover distance Settings' slider stands at, in points, as it moves (the docked sidebar shows the strip). */
+export const onHoverDistance = hoverDistances.on;
+/** The notification panel's short message, now (fetched on first use) and each new one. */
+export const onPanelNote = panelNotes.on;
+export const onPanelBottom = panelBottoms.on;
 /** The download list, now and on every change (fetched on first use). */
 export const onDownloads = downloads.on;
 /** The permission prompts to show, now and on every change (fetched on first use). */
@@ -1252,11 +1459,12 @@ export const onOpenBookmarks = bookmarksOpens.on;
 export const onOpenHistory = historyOpens.on;
 /** "Open archive" chosen in the palette window. */
 export const onOpenArchive = archiveOpens.on;
+/** The app closed the chosen tabs: the sidebar lets go of them (`selection.ts`). */
+export const onClearSelection = selectionClears.on;
 /** Results of the capture tool, for the sidebar toast. */
 export const onCapture = captures.on;
 export const onSiteDataCleared = clearReports.on;
 /** Copy results from keyboard shortcuts pressed in a page window. */
-export const onCopied = copies.on;
 export const onOpenSitePanel = sitePanelOpens.on;
 
 /** A space's colour when it has none of its own. */
@@ -1266,6 +1474,21 @@ export function accentCss(c?: Color, alpha = 1): string {
   const { red, green, blue } = c ?? DEFAULT_ACCENT;
   const f = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 255);
   return `rgba(${f(red)}, ${f(green)}, ${f(blue)}, ${alpha})`;
+}
+
+type Named = Pick<Snapshot["profiles"][number], "name" | "is_default">;
+
+/**
+ * The name profile `p` goes by, wherever it shows. The default profile
+ * cannot be renamed and has one name in every place, in the language
+ * Magnetite runs in: the name it was saved with (in the language of the
+ * day it was made, or another browser's from an import) is never shown.
+ * No profile gives none, for the caller's own word.
+ */
+export function profileName(p: Named): string;
+export function profileName(p: Named | undefined): string | undefined;
+export function profileName(p: Named | undefined): string | undefined {
+  return p && (p.is_default ? t("spaces.profile_name.main") : p.name);
 }
 
 export function hostOf(url: string): string {

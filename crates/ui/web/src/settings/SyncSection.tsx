@@ -2,7 +2,7 @@
 // and choose which spaces stay on this device.
 import { useEffect, useState } from "react";
 import { SpaceIcon } from "../Glyphs";
-import { send } from "../bridge";
+import { accentCss, send } from "../bridge";
 import { useArmed } from "../dismiss";
 import { language, rich, t } from "../i18n";
 import { Field, Group, Switch } from "./fields";
@@ -23,11 +23,11 @@ const POLL_MS = 500;
  */
 function SpacesOnThisDevice({ info, reload }: { info: Info; reload: () => Promise<Info> }) {
   return (
-    <Field label={t("sync.spaces.label")} hint={t("sync.spaces.hint")}>
+    <Field label={t("sync.spaces.label")} hint={t("sync.spaces.hint")} help={t("sync.spaces.hint_help")}>
       <div className="iso-list">
         {info.spaces.map((sp) => (
           <label key={sp.id} className="iso-row" data-search-row>
-            <span className="icon-slot" style={{ color: "var(--accent)" }}><SpaceIcon space={sp} size={15} /></span>
+            <span className="icon-slot" style={{ color: accentCss(sp.accent ?? undefined) }}><SpaceIcon space={sp} size={15} /></span>
             <span className="min-w-0 flex-1 truncate" data-search-name>{sp.title}</span>
             <span className="shrink-0 text-[13px] text-[var(--secondary)]">{t("sync.spaces.only")}</span>
             <Switch
@@ -149,7 +149,7 @@ export function SyncSection({ info, reload, job, setJob, spaces = true, only }: 
         <Group>
         {spaces && <SpacesOnThisDevice info={info} reload={reload} />}
 
-        <Field label={t("sync.code.label")} hint={t("sync.code.hint")}>
+        <Field label={t("sync.code.label")} hint={t("sync.code.hint")} help={t("sync.code.hint_help")}>
           {/* Found by the buttons that lead here, also once the code shows and they are gone. */}
           <span hidden data-search-name>{t("sync.code.show")} {t("sync.create.start")}</span>
           {code ? (

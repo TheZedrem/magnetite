@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use magnetite_core::split::SplitNode;
 use magnetite_core::{Id, SidebarSnapshot, Space, UnixSeconds};
-use magnetite_engine::{ContentId, WindowId, WindowPlacement};
+use magnetite_engine::{ColorMode, ContentId, WindowId, WindowPlacement};
 use serde::{Deserialize, Serialize};
 
 mod adopt;
@@ -15,6 +15,7 @@ mod bookmarks;
 mod folders;
 mod history;
 pub mod import;
+mod isolation;
 mod panels;
 mod persist;
 mod phone_edits;
@@ -28,6 +29,7 @@ mod splits;
 mod tabs;
 #[cfg(test)]
 pub(crate) mod testing;
+mod trees;
 mod windows;
 
 pub use adopt::{carry_private_tabs, icon_image_ok};
@@ -36,11 +38,13 @@ pub use history::{History, Visit};
 pub use private::ShowIn;
 pub use profiles::ChosenProfile;
 pub use settings::{
-    AdblockSettings, Appearance, LibraryView, NewTabLinks, NewTabPlace, PROTECTED_VIDEO_SITES,
-    Settings, SidebarEffect, SiteSearch, SyncSettings, SystemEngine, TabOrder, typed_site,
+    AdblockSettings, Appearance, LibraryView, NewTabLinks, NewTabOpens, NewTabPlace,
+    PROTECTED_VIDEO_SITES, Settings, SidebarEffect, SiteSearch, SyncSettings, SystemEngine,
+    TabOrder, TodayEnd, typed_site,
 };
 pub use share::read_link as read_shared;
 pub use tabs::TabSwitch;
+pub use trees::{join_level_at, leave_tree};
 
 /// What the sidebar UI receives on every change.
 #[derive(Serialize)]
@@ -55,7 +59,8 @@ pub struct UiState<'a> {
     pub archive_count: usize,
     /// Tabs open on other devices of the sync chain; a click takes one over.
     pub device_tabs: &'a [crate::devices::RemoteTab],
-    /// Visits in the history: the history view asks again when it changes.
+    /// Visits in the history of the profile in front: the history view
+    /// asks again when it changes.
     pub history_count: usize,
     /// Tabs currently on screen in the active space (one, or a split's pages).
     pub panes: Vec<Id>,
@@ -245,6 +250,14 @@ pub struct AppState {
     /// not a tab closed on another device that synced in later
     /// (`reopen_closed_here`). Saved.
     pub closed_here: Vec<magnetite_core::archive::Key>,
+    /// The records of `closed_here` that were archived in one go (several
+    /// tabs chosen in the sidebar, Clear), each run in the order its tabs
+    /// stood in: "Reopen closed tab" brings such a run back whole. The last
+    /// `CLOSED_TOGETHER_KEPT` runs, for this run of the app only.
+    pub closed_together: Vec<Vec<magnetite_core::archive::Key>>,
+    /// The records archived since `begin_closing_together`, until
+    /// `end_closing_together` makes a run of them.
+    pub closing_together: Option<Vec<magnetite_core::archive::Key>>,
     /// Pages visited on this device (`history.json`, saved apart).
     pub history: History,
     /// Split views: which tabs tile the page area together, and how. A tab
@@ -286,6 +299,12 @@ pub struct AppState {
     /// it changed since, and is merged into a sidebar that arrives
     /// (`adopt_pull`). Saved, so changes made before a restart count too.
     pub synced_sidebar: Option<SidebarSnapshot>,
+    /// The chain holds what this device has to write away, private
+    /// favorites an earlier version sent (`adopt_pull`): the next round
+    /// writes the sidebar even if it is the one agreed on. Saved, so a
+    /// write that failed before a restart is still made: the chain's
+    /// version counts as taken, and is not pulled again.
+    pub sidebar_write_due: bool,
     /// The archive's records this device and its sync chain last agreed
     /// on (`magnetite_core::archive::Key`): what was added or removed here
     /// since is what differs from them (`adopt_archive`). Saved.
@@ -295,6 +314,10 @@ pub struct AppState {
     pub device_tabs: Vec<crate::devices::RemoteTab>,
     /// Nothing was saved in this data folder before this start. Not saved.
     pub first_start: bool,
+    /// Magnetite's pages are dark (`prefers-color-scheme`), as the sidebar
+    /// last reported: the system's mode while the colour mode follows it
+    /// (`dark`). Saved, so the next start begins with it.
+    pub pages_dark: bool,
     /// Spaces kept on this device alone ("Only on this device"). The
     /// device's own choice, never synced: such a space is not sent
     /// (`sidebar_for_sync`), and a sidebar that arrives leaves it as it is
@@ -326,6 +349,13 @@ pub struct AppState {
     /// and one per tab. Not saved, never synced, and each is dropped once
     /// nothing runs in it (`release_private_profiles`).
     pub private_profiles: BTreeSet<Id>,
+    /// Private profiles dropped from the list (`prune_private_profiles`)
+    /// whose in-memory contexts the engine has yet to let go of: handed on
+    /// by `release_private_profiles`. Not saved.
+    pub pruned_private: Vec<Id>,
+    /// Private profiles just made (`new_profile`) that no command has given
+    /// to anything yet: pruning spares them until one does. Not saved.
+    pub fresh_private: BTreeSet<Id>,
     path: PathBuf,
     saver: persist::Saver,
 }
@@ -362,7 +392,7 @@ impl AppState {
             sidebar_visible: self.sidebar_visible,
             archive_count: self.archive.len(),
             device_tabs: &self.device_tabs,
-            history_count: self.history.len(),
+            history_count: self.history.count(&self.shown_history_profile()),
             panes: self.visible_panes(),
             split: self.visible_split(),
             splits: self.live_splits().collect(),
@@ -425,7 +455,11 @@ impl AppState {
     pub fn pins_mut(&mut self, profile: &str) -> &mut Vec<String> {
         let shown = self.settings.pinned_extensions.clone();
         for p in &self.sidebar.profiles {
-            if !p.is_default && !p.ephemeral && !self.private_profiles.contains(&p.id) {
+            if !p.is_default
+                && !p.ephemeral
+                && !p.isolated
+                && !self.private_profiles.contains(&p.id)
+            {
                 let own = self.settings.profile_pins.entry(p.id.clone());
                 own.or_insert_with(|| shown.clone());
             }
@@ -475,11 +509,24 @@ impl AppState {
         (byte(c.red) << 16) | (byte(c.green) << 8) | byte(c.blue)
     }
 
-    /// Mix the active space accent into the base graphite, as much as
-    /// Settings → Appearance says (8% unless changed), keeping every space's
-    /// chrome at the same lightness.
+    /// Whether the window is dark: as chosen in Settings → Appearance, or
+    /// as the system's mode, which the pages see.
+    pub fn dark(&self) -> bool {
+        match self.settings.appearance.color_mode {
+            ColorMode::System => self.pages_dark,
+            ColorMode::Light => false,
+            ColorMode::Dark => true,
+        }
+    }
+
+    /// Mix the active space accent into the base colour, graphite or paper
+    /// (`dark`), as much as Settings → Appearance says (8% unless
+    /// changed), keeping every space's chrome at the same lightness. The
+    /// bases are `--bg` in `index.css`.
     pub fn chrome_rgb(&self) -> u32 {
-        const BASE: (f32, f32, f32) = (27.0, 27.0, 30.0); // #1b1b1e
+        const DARK: (f32, f32, f32) = (27.0, 27.0, 30.0); // #1b1b1e
+        const LIGHT: (f32, f32, f32) = (244.0, 243.0, 240.0); // #f4f3f0
+        let base = if self.dark() { DARK } else { LIGHT };
         let accent = self.space(&self.active_space).and_then(|s| s.accent);
         // At most 30, so the cast is exact.
         #[allow(clippy::cast_precision_loss)]
@@ -493,11 +540,11 @@ impl AppState {
         let mix = |base: f32, accent: f32| base * (1.0 - tint) + accent * 255.0 * tint;
         let (r, g, b) = match accent {
             Some(c) => (
-                mix(BASE.0, c.red),
-                mix(BASE.1, c.green),
-                mix(BASE.2, c.blue),
+                mix(base.0, c.red),
+                mix(base.1, c.green),
+                mix(base.2, c.blue),
             ),
-            None => BASE,
+            None => base,
         };
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let ch = |v: f32| v.round().clamp(0.0, 255.0) as u32;
@@ -548,6 +595,7 @@ mod tests {
             name: "Work".into(),
             is_default: false,
             ephemeral: false,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });

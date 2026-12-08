@@ -16,7 +16,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::state::import::{SpaceChoice, choose_spaces, preview};
-use crate::state::{ArcImport, ChosenProfile, SidebarEffect, icon_image_ok, new_id};
+use crate::state::{ArcImport, ChosenProfile, NewTabOpens, SidebarEffect, icon_image_ok, new_id};
 use crate::sync::{self, Job};
 use crate::{capture, downloads, lock, url_policy};
 
@@ -35,6 +35,105 @@ fn import_error(error: ImportError) -> String {
         ImportError::Empty(name) => t!("app.errors.nothing_to_import", name = name),
         e => e.to_string(),
     }
+}
+
+/// macOS keeps another app's data from Magnetite until the user allows it
+/// (Privacy & Security → Files & Folders): the page then says where. A
+/// file's own mode, and every refusal on other systems, keeps the
+/// importer's text, which names the file.
+fn blocked(error: &ImportError) -> bool {
+    cfg!(target_os = "macos") && error.is_denied()
+}
+
+/// Read browser `key` (see `ImportSources`) and answer the UI query with
+/// what `then` makes of it, on the UI thread. The read runs on a worker
+/// thread: macOS may ask the user before Magnetite reads another app's
+/// data, and the read waits for that answer. When the data stays out of
+/// reach (`blocked`), the answer is `{ "blocked": true }`.
+fn read_browser(
+    engine: &Engine,
+    key: &str,
+    then: impl FnOnce(&MagnetiteApp, &Engine, magnetite_importer::SidebarSnapshot) -> Value
+    + Send
+    + 'static,
+) -> Result<(), String> {
+    let browser = magnetite_importer::installed()
+        .into_iter()
+        .find(|b| b.key == key)
+        .ok_or(t!("app.errors.browser_missing"))?;
+    let Some(ticket) = engine.defer_reply() else {
+        return Ok(());
+    };
+    std::thread::spawn(move || {
+        let read = magnetite_importer::import(&browser);
+        Engine::post(Box::new(move || {
+            let engine = Engine::global();
+            let reply = match (read, global()) {
+                (Ok(snap), Some(app)) => Ok(then(&app, engine, snap).to_string()),
+                (Ok(_), None) => Err(t!("app.errors.closing").into()),
+                (Err(e), _) if blocked(&e) => Ok(json!({ "blocked": true }).to_string()),
+                (Err(e), _) => Err(import_error(e)),
+            };
+            engine.finish_reply(ticket, reply);
+        }));
+    });
+    Ok(())
+}
+
+/// Read the browsers `import` (keys of `ImportSources`) for the welcome
+/// page's "Start browsing", with what was chosen for their spaces applied.
+/// All or nothing: when one cannot be read, what the page shows for each
+/// that failed (`key`, `name`, `error`, `blocked`).
+fn read_chosen(
+    import: &[String],
+    spaces: &HashMap<String, Vec<SpaceChoice>>,
+) -> Result<Vec<magnetite_importer::SidebarSnapshot>, Vec<Value>> {
+    let installed = magnetite_importer::installed();
+    let mut read = Vec::new();
+    let mut failed = Vec::new();
+    for key in import {
+        let browser = installed.iter().find(|b| b.key == key);
+        let name = browser.map_or(key.as_str(), |b| b.name);
+        let result = browser
+            .ok_or_else(|| (t!("app.errors.not_on_computer").to_string(), false))
+            .and_then(|b| {
+                magnetite_importer::import(b).map_err(|e| {
+                    let blocked = blocked(&e);
+                    (import_error(e), blocked)
+                })
+            });
+        match result {
+            Ok(snap) => read.push(match spaces.get(key) {
+                Some(chosen) => choose_spaces(snap, chosen),
+                None => snap,
+            }),
+            Err((error, blocked)) => failed.push(json!({
+                "key": key,
+                "name": name,
+                "error": error,
+                "blocked": blocked,
+            })),
+        }
+    }
+    if failed.is_empty() {
+        Ok(read)
+    } else {
+        Err(failed)
+    }
+}
+
+/// Open System Settings → Privacy & Security → Files & Folders, where the
+/// user lets Magnetite read another browser's data (`blocked`).
+fn open_files_and_folders() -> Result<(), String> {
+    if !cfg!(target_os = "macos") {
+        return Err("only on macOS".into());
+    }
+    let mut child = std::process::Command::new("/usr/bin/open")
+        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 /// `import_error` for a bookmarks file.
@@ -164,6 +263,14 @@ pub(super) enum UiCommand {
     CloseTab {
         id: String,
     },
+    /// Close several tabs, each as `CloseTab` would (`App::close_tabs`).
+    CloseTabs {
+        ids: Vec<String>,
+    },
+    /// The tabs chosen together in the sidebar, none once nothing is chosen.
+    SelectTabs {
+        ids: Vec<String>,
+    },
     NewTab {
         url: String,
         #[serde(default)]
@@ -174,6 +281,23 @@ pub(super) enum UiCommand {
         /// …on this side (default right).
         #[serde(default)]
         side: Option<Side>,
+    },
+    /// Open `url` (typed input) as a new isolated tab of the space in front.
+    NewIsolatedTab {
+        url: String,
+        #[serde(default)]
+        background: bool,
+    },
+    /// A copy of isolated tab `id` beside it, in its profile: the copy
+    /// shares its logins, as a tab its page opens does.
+    DuplicateIsolated {
+        id: String,
+    },
+    /// Keep the data of isolated tab `id` from now on, or forget it with
+    /// the tab (`AppState::preserve_isolated`).
+    PreserveIsolated {
+        id: String,
+        preserve: bool,
     },
     Navigate {
         url: String,
@@ -200,6 +324,11 @@ pub(super) enum UiCommand {
     },
     /// Open an extension's options page as a tab.
     ExtensionOptions {
+        id: String,
+    },
+    /// Open an extension's details on Chromium's extensions page as a tab:
+    /// site access, permissions, removing it.
+    ManageExtension {
         id: String,
     },
     /// Reload the active page, or the tab `id`.
@@ -234,6 +363,11 @@ pub(super) enum UiCommand {
     RemovePinned {
         id: String,
     },
+    /// A favorite goes for good: to the archive, or without a record if it
+    /// runs in a private profile (`remove_favorite`).
+    RemoveFavorite {
+        id: String,
+    },
     ResetTab {
         id: String,
     },
@@ -242,6 +376,17 @@ pub(super) enum UiCommand {
     SetKeepActive {
         id: String,
         keep: bool,
+    },
+    /// The links Today tab `id` opens grow a tree below it, or not
+    /// (`AppState::set_tree`).
+    SetTree {
+        id: String,
+        tree: bool,
+    },
+    /// The branch below Today tab `id` collapses, or shows again.
+    SetCollapsed {
+        id: String,
+        collapsed: bool,
     },
     /// A favorite opens as a web panel from now on, or as a tab again.
     SetWebPanel {
@@ -307,10 +452,14 @@ pub(super) enum UiCommand {
         index: usize,
     },
     /// A new folder inside folder `parent`, else at the top of Pinned.
+    /// A new folder, with the tabs `tabs` in it in their order: pinned
+    /// there, wherever they stood.
     NewFolder {
         title: String,
         #[serde(default)]
         parent: Option<String>,
+        #[serde(default)]
+        tabs: Vec<String>,
     },
     RenameFolder {
         id: String,
@@ -343,6 +492,16 @@ pub(super) enum UiCommand {
         id: String,
         #[serde(default)]
         icon: Option<String>,
+    },
+    /// Several tabs to one place, one after the other in their order;
+    /// `index` counts the list without them.
+    MoveTabs {
+        ids: Vec<String>,
+        space: String,
+        section: Section,
+        index: usize,
+        #[serde(default)]
+        folder: Option<String>,
     },
     MoveTab {
         id: String,
@@ -421,7 +580,8 @@ pub(super) enum UiCommand {
         #[serde(default)]
         id: Option<String>,
     },
-    /// Archive the Today tabs of the current space, all but `keep`.
+    /// Archive the Today tabs of the current space, all but `keep` and the
+    /// other pages of its split (`AppState::today_to_clear`).
     ArchiveToday {
         #[serde(default)]
         keep: Option<String>,
@@ -446,7 +606,8 @@ pub(super) enum UiCommand {
     Search {
         query: String,
     },
-    /// The history, newest first: the newest 500 visits matching `query`.
+    /// The history of the profile in front (`shown_history_profile`),
+    /// newest first: the newest 500 visits matching `query`.
     History {
         #[serde(default)]
         query: String,
@@ -455,8 +616,18 @@ pub(super) enum UiCommand {
     RemoveHistory {
         id: String,
     },
-    /// Forget every visit.
-    ClearHistory,
+    /// Forget the visits of `profile`, the one the history view shows (its
+    /// id, `""`: the default profile), so a view a space switch has not
+    /// reached yet clears only what it showed; `all`: of every profile
+    /// (Settings). One of them is needed.
+    ClearHistory {
+        #[serde(default)]
+        profile: Option<String>,
+        #[serde(default)]
+        all: bool,
+    },
+    /// Forget every address Chromium has looked up (Settings → Network).
+    ClearDnsCache,
     /// "Open history" from the palette: show it in the sidebar.
     ShowHistory,
     /// Open typed input or an address from Magnetite's UI as a peek over
@@ -552,6 +723,12 @@ pub(super) enum UiCommand {
     },
     /// Settings page (own tab) asks for everything it shows.
     GetSettings,
+    /// Magnetite's pages are dark (`prefers-color-scheme`), from the main
+    /// UI page when it loads and whenever that changes: the system's mode
+    /// while the colour mode follows it (`AppState::dark`).
+    PagesDark {
+        dark: bool,
+    },
     /// The cameras and microphones connected now (`MediaDevices`), from
     /// the main UI page.
     MediaDevices {
@@ -646,13 +823,16 @@ pub(super) enum UiCommand {
         profile: String,
     },
     /// Copy the focused page's link: clean (trackers removed), original or
-    /// Markdown. `notify`: also tell the sidebar, for a caller that is gone
-    /// before the answer arrives (the command bar).
+    /// Markdown. `notify`: also show the result in the notification panel
+    /// (`show_copied`).
+    /// `from`: the page an earlier copy named ("Copy original").
     CopyLink {
         #[serde(default)]
         variant: LinkVariant,
         #[serde(default)]
         notify: bool,
+        #[serde(default)]
+        from: Option<magnetite_engine::ContentId>,
     },
     /// Toggle DevTools for the focused page.
     ToggleDevtools,
@@ -842,6 +1022,9 @@ pub(super) enum UiCommand {
         url: String,
         #[serde(default)]
         profile: Option<ChosenProfile>,
+        /// The name it gets, as a rename would give it; none: its site's.
+        #[serde(default)]
+        title: Option<String>,
     },
     /// Favorite `id` goes to address `url` from now on, and shows it
     /// (Settings → Favorites, the favorite's page).
@@ -908,14 +1091,60 @@ pub(super) enum UiCommand {
         #[serde(default)]
         dev_bar: bool,
     },
+    /// Show a menu of the sidebar's in a window of its own, `width` by
+    /// `height` at (`x`, `y`) in the sidebar page's coordinates: the slim
+    /// sidebar has no room for one. `menu` is its rows, without what they
+    /// do: a pick names its place back to the sidebar (`MenuPick`).
+    MenuWindow {
+        menu: Value,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    },
+    /// The menu window asks for its menu.
+    GetMenu,
+    /// The slim sidebar takes its full width (`on`) while it shows what
+    /// needs the room (a library view, a name being edited), or goes back.
+    SlimExpand {
+        on: bool,
+    },
+    /// A row of the menu window was picked: `token` names the menu, `path`
+    /// the row (its place, and in an opened list its place there).
+    MenuPick {
+        token: String,
+        path: Vec<usize>,
+    },
     /// A sidebar pop-up opened: give the sidebar keyboard focus.
     FocusSidebar,
+    /// A press on the top bar or the developer bar (Linux): the page gets
+    /// the keyboard.
+    BarPressed,
+    /// A press on the docked sidebar (Linux): the sidebar keeps the
+    /// keyboard.
+    SidebarPressed,
     /// Slide the floating sidebar out or hide it (its page leaves on pointer-out).
     FloatSidebar {
         show: bool,
         /// A finger brought it out (`Engine::touch_float_sidebar`).
         #[serde(default)]
         touch: bool,
+    },
+    /// The pointer arrived at the hidden sidebar's edge or left it (the
+    /// edge's page under Wayland, `Engine::pointer_at_edge`).
+    SidebarEdge {
+        inside: bool,
+    },
+    /// Settings' slider for the hover distance stands at `points` (0:
+    /// Auto). The answer has the width the current window's hover zone
+    /// takes for it (`width`, in points) and whether the docked sidebar is
+    /// on screen (`shown`). With `show` the docked sidebar shows a strip
+    /// that wide along the window's edge for a moment, where the pointer
+    /// would bring it out were it hidden.
+    HoverDistance {
+        points: u32,
+        #[serde(default)]
+        show: bool,
     },
     /// The welcome page is done. The browsers chosen there (`import`, keys
     /// of `ImportSources`) are read again now, so what comes in is as new
@@ -997,10 +1226,19 @@ pub(super) enum UiCommand {
     /// Show the bookmarks in the sidebar.
     ShowBookmarks,
     /// Save a tab's page to the bookmarks of its space; without `id`, the
-    /// active tab's. The sidebar says what happened.
+    /// active tab's. A pinned folder `id` is saved as a bookmark folder
+    /// with the folders and tabs it holds (`pinned_item_to_bookmarks`).
+    /// The sidebar says what happened.
     AddBookmark {
         #[serde(default)]
         id: Option<String>,
+    },
+    /// Pinned tab or folder `id` becomes a bookmark of its space and leaves
+    /// Pinned (its tabs closed, into the archive): for one item what
+    /// `PinnedToBookmarks` with `remove` is for all. The sidebar says what
+    /// happened.
+    MoveToBookmarks {
+        id: String,
     },
     /// Open a bookmark as a new tab of the space it belongs to, which
     /// comes to the front.
@@ -1039,8 +1277,24 @@ pub(super) enum UiCommand {
     NotificationsResize {
         height: i32,
     },
+    /// What the find bar shows when it opens: what was searched last.
+    FindQuery,
+    /// The find bar searches its page for `query`: anew, or with `next`
+    /// for the match after (`forward`) or before the one in front.
+    Find {
+        query: magnetite_engine::FindQuery,
+        forward: bool,
+        #[serde(default)]
+        next: bool,
+    },
+    /// The find bar closes (`Esc`, its close button); the page gets the
+    /// keyboard back.
+    FindClose,
     /// The permission prompts the notification panel shows.
     PermissionPrompts,
+    /// The short message the notification panel shows now, if any
+    /// (`MagnetiteApp::panel_note`).
+    PanelNote,
     /// The answer to permission prompt `id` (notification panel only).
     AnswerPermission {
         id: String,
@@ -1072,6 +1326,13 @@ pub(super) enum UiCommand {
         #[serde(default)]
         done: bool,
     },
+    /// A divider the page behind the tabs draws on Linux (between split
+    /// pages, beside docked DevTools or a page in device mode) was dragged,
+    /// let go or double-clicked.
+    PageDivider {
+        key: magnetite_engine::PageDivider,
+        drag: magnetite_engine::PageDividerDrag,
+    },
     /// Where the update check stands (`update.rs`).
     UpdateStatus,
     /// Check for a new release now; answers when done.
@@ -1088,15 +1349,19 @@ pub(super) enum UiCommand {
     /// Browsers on this computer we can import from.
     ImportSources,
     /// Read the browser `key` (see `ImportSources`) and say what an import
-    /// would add, space by space. Nothing is added.
+    /// would add, space by space. Nothing is added. `{ "blocked": true }`
+    /// when macOS keeps its data from us (see `read_browser`).
     ImportPreview {
         key: String,
     },
     /// Add the spaces, tabs and bookmarks of the browser `key` (see
-    /// `ImportSources`) next to ours.
+    /// `ImportSources`) next to ours; `{ "blocked": true }` as above.
     ImportFrom {
         key: String,
     },
+    /// System Settings where macOS lets Magnetite read another browser's
+    /// data, after an import came back blocked (macOS only).
+    OpenFilesAndFolders,
     /// Add the bookmarks of a bookmarks file (`html`: its text, as Safari
     /// and other browsers export it) to space `space`, or to the current
     /// one.
@@ -1160,6 +1425,7 @@ impl MagnetiteApp {
     /// laid out with the sidebar on the right and no bar for the window's
     /// buttons.
     pub(super) fn apply_layout(engine: &Engine, appearance: &crate::state::Appearance) {
+        engine.set_sidebar_width(appearance.docked_width());
         let side = appearance.docked_side();
         if appearance.top_bar {
             engine.set_top_bar_visible(true);
@@ -1167,6 +1433,44 @@ impl MagnetiteApp {
         } else {
             engine.set_sidebar_side(side);
             engine.set_top_bar_visible(false);
+        }
+    }
+
+    /// The rest of `FinishWelcome` once every chosen browser was read
+    /// (`read`): close the welcome page, add the imports (the first takes
+    /// the place of the starter space) and show the first of them.
+    fn finish_welcome(
+        &self,
+        engine: &Engine,
+        read: Vec<magnetite_importer::SidebarSnapshot>,
+        default_browser: bool,
+    ) {
+        let pages: Vec<String> = self.with_state(|s| {
+            (s.sidebar.all_tabs())
+                .filter(|t| t.url.starts_with(WELCOME_URL))
+                .map(|t| t.id.clone())
+                .collect()
+        });
+        for id in pages {
+            self.close_tab(engine, &id);
+        }
+        let first = self.with_state(|s| {
+            let mut first = None;
+            for snap in read {
+                first = first.or(s.add_first_import(snap).first);
+            }
+            first
+        });
+        if let Some(space) = first {
+            self.activate_space(engine, &space);
+        } else {
+            // Nothing to show yet: the command bar, for an address.
+            self.push_state(engine);
+            Self::open_palette(engine, PaletteMode::New, None, None);
+        }
+        if default_browser {
+            // macOS asks the user; nothing more to do with the answer.
+            engine.make_default_browser(Box::new(|_| {}));
         }
     }
 
@@ -1218,6 +1522,8 @@ impl MagnetiteApp {
             }
             UiCommand::ActivateTab { id } => self.activate_tab(engine, &id),
             UiCommand::CloseTab { id } => self.close_tab(engine, &id),
+            UiCommand::CloseTabs { ids } => self.close_tabs(engine, &ids),
+            UiCommand::SelectTabs { ids } => *lock(&self.selected_tabs) = ids,
             UiCommand::NewTab {
                 url,
                 split: true,
@@ -1236,6 +1542,33 @@ impl MagnetiteApp {
                 url, background, ..
             } => {
                 self.open_url(engine, &url, background);
+            }
+            // In the private space, whose tabs are isolated each, and for
+            // what is no web page (Magnetite's own run in the default
+            // profile), a plain new tab.
+            UiCommand::NewIsolatedTab { url, background } => {
+                let user = url_policy::Source::User;
+                if self.open_isolated(engine, &url, background, user).is_none() {
+                    self.open_url(engine, &url, background);
+                }
+            }
+            UiCommand::DuplicateIsolated { id } => {
+                let found = self.with_state(|s| {
+                    let profile = s.isolated_profile(&id)?.id.clone();
+                    Some((s.find_tab(&id)?.1.url.clone(), profile))
+                });
+                if let Some((url, profile)) = found {
+                    self.open_url_from(
+                        engine,
+                        &url,
+                        false,
+                        url_policy::Source::Stored,
+                        Some(&profile),
+                    );
+                }
+            }
+            UiCommand::PreserveIsolated { id, preserve } => {
+                self.preserve_isolated(engine, &id, preserve);
             }
             UiCommand::Navigate { url } => {
                 let url = self.normalise_url(&url);
@@ -1281,6 +1614,7 @@ impl MagnetiteApp {
             UiCommand::Pin { id } => self.set_pinned(engine, &id, true),
             UiCommand::Unpin { id } => self.set_pinned(engine, &id, false),
             UiCommand::RemovePinned { id } => self.remove_pinned(engine, &id),
+            UiCommand::RemoveFavorite { id } => self.remove_favorite(engine, &id),
             UiCommand::ResetTab { id } => {
                 let (home, content) = self.with_state(|s| {
                     let home = s.find_tab(&id).and_then(|(_, t)| t.home_url.clone());
@@ -1306,6 +1640,16 @@ impl MagnetiteApp {
                     (tab.keep_active != keep).then(|| tab.keep_active = keep)
                 });
                 if changed.is_some() {
+                    self.push_state(engine);
+                }
+            }
+            UiCommand::SetTree { id, tree } => {
+                if self.with_state(|s| s.set_tree(&id, tree)) {
+                    self.push_state(engine);
+                }
+            }
+            UiCommand::SetCollapsed { id, collapsed } => {
+                if self.with_state(|s| s.set_collapsed(&id, collapsed)) {
                     self.push_state(engine);
                 }
             }
@@ -1384,9 +1728,30 @@ impl MagnetiteApp {
                 self.push_state(engine);
                 self.tell_settings_pages(engine);
             }
-            UiCommand::NewFolder { title, parent } => {
-                self.with_state(|s| s.new_folder(&title, parent.as_deref()));
-                self.push_state(engine);
+            UiCommand::NewFolder {
+                title,
+                parent,
+                tabs,
+            } => {
+                let (id, stale) = self.with_state(|s| {
+                    let id = s.new_folder(&title, parent.as_deref());
+                    let space = s.active_space.clone();
+                    let to = Destination {
+                        space: &space,
+                        section: Section::Pinned,
+                        index: 0,
+                        folder: Some(&id),
+                        profile: None,
+                    };
+                    let ((), stale) = moving(s, &tabs, |s| move_tabs(s, &tabs, &to));
+                    (id, stale)
+                });
+                if tabs.is_empty() {
+                    self.push_state(engine);
+                } else {
+                    self.show_moved(engine, &tabs, stale);
+                }
+                return Ok(json!({ "id": id }));
             }
             UiCommand::SetFolderOpen { id, open } => {
                 self.with_state(|s| {
@@ -1419,7 +1784,7 @@ impl MagnetiteApp {
                     Ok(_) => t!("app.notices.copy_failed").to_string(),
                     Err(e) => e.to_string(),
                 };
-                Self::ui_call(engine, "notice", &json!({ "text": text }));
+                self.notice(engine, &text);
             }
             UiCommand::ReadShared { url } => {
                 return Ok(json!({ "folder": crate::state::read_shared(&url).ok() }));
@@ -1431,7 +1796,7 @@ impl MagnetiteApp {
                     Err(e) => e.to_string(),
                 };
                 self.push_state(engine);
-                Self::ui_call(engine, "notice", &json!({ "text": text }));
+                self.notice(engine, &text);
                 return Ok(json!({ "added": added.is_ok() }));
             }
             UiCommand::SetFolderIcon { id, icon } => {
@@ -1466,6 +1831,31 @@ impl MagnetiteApp {
                     };
                     let ((), stale) = moving(s, &ids, |s| move_tabs(s, &ids, &to));
                     (ids, stale)
+                });
+                self.show_moved(engine, &ids, stale);
+            }
+            UiCommand::MoveTabs {
+                ids,
+                space,
+                section,
+                index,
+                folder,
+            } => {
+                let stale = self.with_state(|s| {
+                    // One that is gone meanwhile (a sync, another window) is left out.
+                    let ids: Vec<String> = (ids.iter())
+                        .filter(|id| s.find_tab(id).is_some())
+                        .cloned()
+                        .collect();
+                    let to = Destination {
+                        space: &space,
+                        section,
+                        index,
+                        folder: folder.as_deref(),
+                        profile: None,
+                    };
+                    let ((), stale) = moving(s, &ids, |s| move_tabs(s, &ids, &to));
+                    stale
                 });
                 self.show_moved(engine, &ids, stale);
             }
@@ -1573,18 +1963,14 @@ impl MagnetiteApp {
             UiCommand::TakeDeviceTab { id } => self.take_device_tab_by_id(engine, &id),
             UiCommand::ArchiveToday { keep } => {
                 let contents = self.with_state(|s| {
-                    let space = s.active_space.clone();
-                    let ids: Vec<String> = s
-                        .space(&space)
-                        .map(|sp| sp.today.iter().map(|t| t.id.clone()).collect())
-                        .unwrap_or_default();
-                    let ids: Vec<String> = ids
-                        .into_iter()
-                        .filter(|id| Some(id) != keep.as_ref())
-                        .collect();
-                    ids.iter()
+                    let ids = s.today_to_clear(&s.active_space, keep.as_deref());
+                    // In one go: "Reopen closed tab" brings them all back.
+                    s.begin_closing_together();
+                    let contents = (ids.iter())
                         .filter_map(|id| s.archive_tab(id))
-                        .collect::<Vec<_>>()
+                        .collect::<Vec<_>>();
+                    s.end_closing_together(&ids);
+                    contents
                 });
                 for c in contents {
                     engine.close_content(c);
@@ -1623,7 +2009,8 @@ impl MagnetiteApp {
             UiCommand::History { query } => {
                 let q = query.to_lowercase();
                 return Ok(self.with_state(|s| {
-                    let items: Vec<&crate::state::Visit> = (s.history.newest())
+                    let profile = s.shown_history_profile();
+                    let items: Vec<&crate::state::Visit> = (s.history.newest(&profile))
                         .filter(|v| {
                             q.is_empty()
                                 || v.title.to_lowercase().contains(&q)
@@ -1642,14 +2029,25 @@ impl MagnetiteApp {
                 });
                 if removed {
                     self.show_state(engine);
+                    self.tell_settings_pages(engine);
                 }
             }
-            UiCommand::ClearHistory => {
+            UiCommand::ClearHistory { profile, all } => {
                 self.with_state(|s| {
-                    s.history.clear();
+                    let profile = match profile {
+                        _ if all => None,
+                        Some(p) => Some(s.known_history_profile(&p).ok_or("unknown profile")?),
+                        None => return Err("clear_history needs a profile or all"),
+                    };
+                    s.history.clear(profile.as_deref());
                     s.history.save();
-                });
+                    Ok(())
+                })?;
                 self.show_state(engine);
+                self.tell_settings_pages(engine);
+            }
+            UiCommand::ClearDnsCache => {
+                return Ok(json!({ "cleared": magnetite_engine::clear_dns_cache() }));
             }
             UiCommand::ShowHistory => self.handle_shortcut(engine, Shortcut::History),
             UiCommand::OpenPeek { url } => {
@@ -1779,7 +2177,14 @@ impl MagnetiteApp {
                 self.smart_fetch(engine, &id);
             }
             UiCommand::NewProfile { name, ephemeral } => {
-                let id = self.with_state(|s| s.add_profile(&name, ephemeral));
+                let id = self.with_state(|s| {
+                    let id = s.add_profile(&name, ephemeral);
+                    // Spared by pruning until the command that gives it.
+                    if ephemeral {
+                        s.fresh_private.insert(id.clone());
+                    }
+                    id
+                });
                 self.push_state(engine);
                 return Ok(json!({"id": id}));
             }
@@ -1811,10 +2216,17 @@ impl MagnetiteApp {
                 self.tell_settings_pages(engine);
             }
             UiCommand::DeleteProfile { id } => {
-                if !self.with_state(|s| s.delete_profile(&id)) {
+                let deleted = self.with_state(|s| {
+                    let deleted = s.delete_profile(&id);
+                    s.history.save();
+                    deleted
+                });
+                if !deleted {
                     return Err("profile is in use or the default".into());
                 }
                 self.push_state(engine);
+                // Its visits went with it: the number of all visits changed.
+                self.tell_settings_pages(engine);
             }
             UiCommand::SetSpaceSynced { id, synced } => {
                 // The private space is never synced: there is nothing to set.
@@ -1828,10 +2240,13 @@ impl MagnetiteApp {
             UiCommand::SetSpaceProfile { id, profile } => {
                 // Tabs of that space must reload in the new context.
                 let contents = self.with_state(|s| {
-                    // The private space stays in memory, and its profiles
-                    // are for nothing else.
-                    let known = s.sidebar.profiles.iter().any(|p| p.id == profile);
-                    if !known || s.is_private_space(&id) || s.private_profiles.contains(&profile) {
+                    s.fresh_private.remove(&profile);
+                    // A space runs in a lasting profile: private browsing is
+                    // the private space's, which keeps its own. Not an
+                    // isolated tab's either: it would share its logins.
+                    let lasting = (s.sidebar.profiles.iter())
+                        .any(|p| p.id == profile && !p.ephemeral && !p.isolated);
+                    if !lasting || s.is_private_space(&id) {
                         return vec![];
                     }
                     let Some(sp) = s.space_mut(&id) else {
@@ -1855,16 +2270,18 @@ impl MagnetiteApp {
             }
             UiCommand::DuplicateFavorite { id } => {
                 self.with_state(|s| {
-                    for set in &mut s.sidebar.favorites {
-                        if let Some(i) = set.items.iter().position(|t| t.id == id) {
-                            let copy = TabItem {
+                    // Behind the favorite it is a copy of, in its profile.
+                    let favorites = &mut s.sidebar.favorites;
+                    if let Some(i) = favorites.iter().position(|f| f.tab.id == id) {
+                        let copy = magnetite_core::Favorite {
+                            profile_id: favorites[i].profile_id.clone(),
+                            tab: TabItem {
                                 id: new_id(),
                                 profile_id: None,
-                                ..set.items[i].clone()
-                            };
-                            set.items.insert(i + 1, copy);
-                            return;
-                        }
+                                ..favorites[i].tab.clone()
+                            },
+                        };
+                        favorites.insert(i + 1, copy);
                     }
                 });
                 self.push_state(engine);
@@ -1881,20 +2298,20 @@ impl MagnetiteApp {
                 self.open_url_from(engine, &url, false, source, Some(&profile));
             }
             UiCommand::MoveFavorite { id, index } => {
+                // `index` counts the favorites of all profiles without the moved one.
                 self.with_state(|s| {
-                    for list in &mut s.sidebar.favorites {
-                        if let Some(from) = list.items.iter().position(|t| t.id == id) {
-                            let item = list.items.remove(from);
-                            let to = index.min(list.items.len());
-                            list.items.insert(to, item);
-                            break;
-                        }
-                    }
+                    let order = s.sidebar.favorite_ids_in_order();
+                    let before = order.iter().filter(|x| **x != id).nth(index).cloned();
+                    s.sidebar.order_favorite(&id, before.as_deref());
                 });
                 self.push_state(engine);
                 self.tell_settings_pages(engine);
             }
-            UiCommand::AddFavorite { url, profile } => {
+            UiCommand::AddFavorite {
+                url,
+                profile,
+                title,
+            } => {
                 let url = self.normalise_url(&url);
                 // Stricter than what may be typed into the palette: no
                 // internal or local page.
@@ -1904,7 +2321,17 @@ impl MagnetiteApp {
                 // Named by its site until its page says what it is called.
                 let site = url.split_once("://").map_or(url.as_str(), |(_, rest)| rest);
                 let host = site.split(['/', '?', '#']).next().unwrap_or(site);
-                let (id, profile) = self.with_state(|s| s.add_favorite(&url, host, profile))?;
+                let (id, profile) = self.with_state(|s| {
+                    let added = s.add_favorite(&url, host, profile)?;
+                    // Last of all favorites, whichever profile it runs in.
+                    s.sidebar.order_favorite(&added.0, None);
+                    let name = title.as_deref().map(str::trim).filter(|n| !n.is_empty());
+                    if let (Some(name), Some(t)) = (name, s.find_tab_mut(&added.0)) {
+                        name.clone_into(&mut t.title);
+                        t.custom_title = true;
+                    }
+                    Ok::<_, String>(added)
+                })?;
                 self.push_state(engine);
                 self.tell_settings_pages(engine);
                 return Ok(json!({ "id": id, "profile": profile }));
@@ -1990,10 +2417,7 @@ impl MagnetiteApp {
                         .filter(|sp| s.space(sp).is_some() && !s.is_private_space(sp))
                         .collect();
                     let favorites = s.sidebar.favorites.iter_mut();
-                    if let Some(t) = favorites
-                        .flat_map(|f| f.items.iter_mut())
-                        .find(|t| t.id == id)
-                    {
+                    if let Some(t) = favorites.map(|f| &mut f.tab).find(|t| t.id == id) {
                         t.only_in = spaces;
                     }
                 });
@@ -2002,10 +2426,20 @@ impl MagnetiteApp {
             }
             UiCommand::SetTabProfile { id, profile } => {
                 let content = self.with_state(|s| {
+                    if let Some(p) = &profile {
+                        s.fresh_private.remove(p);
+                    }
                     // A tab of the private space keeps its own profile, and
-                    // no other tab gets one of those.
+                    // no other tab gets one of those; the same for an
+                    // isolated tab's (`preserve_isolated` moves those).
                     let private = |p: &String| s.private_profiles.contains(p);
-                    if s.in_private_space(&id) || profile.as_ref().is_some_and(private) {
+                    let isolated =
+                        |p: &String| (s.sidebar.profiles.iter()).any(|x| &x.id == p && x.isolated);
+                    let own_isolated = s.isolated_profile(&id).is_some();
+                    if s.in_private_space(&id)
+                        || own_isolated
+                        || profile.as_ref().is_some_and(|p| private(p) || isolated(p))
+                    {
                         return None;
                     }
                     // The default profile is the same as no override.
@@ -2066,7 +2500,8 @@ impl MagnetiteApp {
                 // And those of every lasting profile, for Settings →
                 // Extensions: an extension is installed profile by profile.
                 let lasting: Vec<String> = self.with_state(|s| {
-                    let lasting = s.sidebar.profiles.iter().filter(|p| !p.ephemeral);
+                    let lasting =
+                        (s.sidebar.profiles.iter()).filter(|p| !p.ephemeral && !p.isolated);
                     lasting.map(|p| p.id.clone()).collect()
                 });
                 let profile_extensions: Vec<_> = (lasting.iter())
@@ -2074,6 +2509,16 @@ impl MagnetiteApp {
                         let context = self.with_state(|s| s.context(Some(id)));
                         let pinned = self.with_state(|s| s.pins(id).to_vec());
                         json!({ "profile": id, "extensions": engine.extensions(context.as_ref()), "pinned": pinned })
+                    })
+                    .collect();
+                // For Settings → Tabs and archive: what New Tab can open, in
+                // the profiles it can open it in (`new_tab_page_profile`).
+                let new_tab_pages: Vec<_> = (lasting.iter())
+                    .filter(|id| self.with_state(|s| s.space_uses_profile(id)))
+                    .filter_map(|id| {
+                        let context = self.with_state(|s| s.context(Some(id)));
+                        let page = engine.new_tab_page(context.as_ref())?;
+                        Some(json!({ "profile": id, "name": page.name }))
                     })
                     .collect();
                 let keychain = if engine.config().use_mock_keychain {
@@ -2094,16 +2539,27 @@ impl MagnetiteApp {
                         "keychain": keychain,
                         "extensions": extensions,
                         "profile_extensions": profile_extensions,
+                        "new_tab_pages": new_tab_pages,
                         "sync_signed_in": sync::signed_in(s.data_dir()),
                         "settings": for_ui(json!({ "settings": s.settings }))["settings"],
-                        "profiles": s.sidebar.profiles.iter().filter(|p| !s.private_profiles.contains(&p.id)).map(|p| {
+                        // A kept isolated tab's profile too, named after its
+                        // tab: its passwords and permissions are managed here.
+                        "profiles": s.sidebar.profiles.iter().filter(|p| !s.private_profiles.contains(&p.id) && (!p.isolated || !p.ephemeral)).map(|p| {
                             let mut profile = json!(p);
+                            if p.isolated {
+                                let tab = (s.sidebar.all_tabs().map(|t| (t.profile_id.as_ref(), &t.title)))
+                                    .chain(s.archive.iter().map(|a| (a.tab.profile_id.as_ref(), &a.tab.title)))
+                                    .find(|(own, _)| *own == Some(&p.id))
+                                    .map(|(_, title)| title.clone())
+                                    .unwrap_or_default();
+                                profile["name"] = json!(t!("app.names.isolated_for", title = tab));
+                            }
                             profile["synced"] = json!(!kept_profiles.contains(&p.id));
                             profile
                         }).collect::<Vec<_>>(),
                         "spaces": s.sidebar.spaces.iter().filter(|sp| !s.is_private_space(&sp.id)).map(|sp| json!({"id": sp.id, "title": sp.title, "icon": sp.icon, "icon_image": sp.icon_image, "accent": sp.accent, "profile_id": sp.profile_id, "bookmarks": sp.bookmarks.iter().flat_map(SidebarNode::tabs).count(), "bookmark_tree": !sp.bookmarks.is_empty(), "pinned": s.plain_pinned(&sp.id).len(), "synced": !s.unsynced_spaces.contains(&sp.id), "keys": space_keys.iter().find_map(|(own, keys)| (own.id == sp.id).then(|| keys.to_string())), "shortcut": sp.shortcut})).collect::<Vec<_>>(),
                         "active_space": s.active_space,
-                        "favorites": s.sidebar.favorites.iter().flat_map(|f| f.items.iter()).map(|t| json!({"id": t.id, "title": t.title, "url": t.url, "home": t.home_url, "profile_id": s.profile_for_tab(&t.id), "only_in": t.only_in.iter().filter(|sp| s.space(sp).is_some()).collect::<Vec<_>>()})).collect::<Vec<_>>(),
+                        "favorites": s.sidebar.favorites_in_order().into_iter().map(|(_, t)| json!({"id": t.id, "title": t.title, "url": t.url, "home": t.home_url, "profile_id": s.profile_for_tab(&t.id), "only_in": t.only_in.iter().filter(|sp| s.space(sp).is_some()).collect::<Vec<_>>()})).collect::<Vec<_>>(),
                         "archive_count": s.archive.len(),
                         "history_count": s.history.len(),
                         "default_browser": default_browser,
@@ -2135,6 +2591,14 @@ impl MagnetiteApp {
                         })).collect::<Vec<_>>(),
                     })
                 }));
+            }
+            UiCommand::PagesDark { dark } => {
+                let changed =
+                    self.with_state(|s| std::mem::replace(&mut s.pages_dark, dark) != dark);
+                if changed {
+                    self.save_soon();
+                    self.push_state(engine);
+                }
             }
             UiCommand::MediaDevices {
                 cameras,
@@ -2227,6 +2691,8 @@ impl MagnetiteApp {
                 let before = self.with_state(|s| s.settings.adblock.clone());
                 let downloads_before = self.with_state(|s| s.settings.downloads.clone());
                 let devices_before = self.with_state(|s| s.settings.device_order.clone());
+                let dns_before = self.with_state(|s| s.settings.system_dns);
+                let cookies_before = self.with_state(|s| s.settings.block_third_party_cookies);
                 let (settings, code_changed) = self.with_state(|s| {
                     let settings = s.settings.patched(patch)?;
                     let code_changed = settings.site_code != s.settings.site_code;
@@ -2237,14 +2703,36 @@ impl MagnetiteApp {
                     }
                     Ok::<_, String>((settings, code_changed))
                 })?;
-                engine.set_sidebar_width(settings.appearance.sidebar_width);
                 Self::apply_layout(engine, &settings.appearance);
+                engine.set_color_mode(settings.appearance.color_mode);
                 engine.set_page_frame(settings.appearance.page_frame);
+                engine.set_notifications_corner(settings.appearance.notifications_corner);
+                engine.set_hover_delay(settings.appearance.hover_delay);
+                engine.set_hover_distance(settings.appearance.hover_distance);
                 engine
                     .set_chrome_toolbar(settings.chrome_toolbar || engine.config().chrome_toolbar);
                 Self::apply_devtools_dock(engine, settings.devtools_dock);
                 engine.set_autofill(settings.autofill);
+                engine.set_extension_new_tabs(settings.new_tab_opens == NewTabOpens::Extension);
                 magnetite_engine::set_global_privacy_control(settings.global_privacy_control);
+                magnetite_engine::set_strip_tracking_parameters(settings.strip_trackers_on_open);
+                // Refused (an extension or a policy decides it), the setting
+                // stays as it was, as for the DNS switch below.
+                let cookies_refused = settings.block_third_party_cookies != cookies_before
+                    && !engine.set_third_party_cookies_blocked(settings.block_third_party_cookies);
+                if cookies_refused {
+                    engine.set_third_party_cookies_blocked(cookies_before);
+                    self.with_state(|s| s.settings.block_third_party_cookies = cookies_before);
+                }
+                // Only when it changed: see `set_system_dns`. Refused, the
+                // setting stays as it was (what Chromium took is undone), and
+                // the page hears so once the rest is applied.
+                let dns_refused = settings.system_dns != dns_before
+                    && !magnetite_engine::set_system_dns(settings.system_dns);
+                if dns_refused {
+                    magnetite_engine::set_system_dns(dns_before);
+                    self.with_state(|s| s.settings.system_dns = dns_before);
+                }
                 // Only when they changed.
                 if settings.downloads != downloads_before {
                     engine.set_downloads(&settings.downloads);
@@ -2273,6 +2761,12 @@ impl MagnetiteApp {
                     self.apply_adblock_sites();
                 }
                 self.push_state(engine);
+                if dns_refused {
+                    return Err("Chromium refused the DNS change".into());
+                }
+                if cookies_refused {
+                    return Err("Chromium refused the third-party cookie change".into());
+                }
             }
             UiCommand::SetShortcut { action, keys } => {
                 if let Err(error) = self.set_shortcut(engine, action, keys.as_deref()) {
@@ -2348,7 +2842,48 @@ impl MagnetiteApp {
                 );
                 engine.open_bar_popup(dev_bar, &url, (x, y), (width, height));
             }
+            UiCommand::MenuWindow {
+                menu,
+                x,
+                y,
+                width,
+                height,
+            } => {
+                *lock(&self.menu_window) = menu;
+                engine.open_sidebar_popup(
+                    "magnetite://ui/popup?kind=menu",
+                    (x, y),
+                    (width, height),
+                );
+            }
+            UiCommand::GetMenu => return Ok(lock(&self.menu_window).clone()),
+            UiCommand::SlimExpand { on } => {
+                let a = self.with_state(|s| s.settings.appearance.clone());
+                if a.slim() {
+                    let full = crate::state::Appearance::sidebar_width(a.sidebar_width);
+                    engine.set_sidebar_width(if on { full } else { a.docked_width() });
+                }
+            }
+            UiCommand::MenuPick { token, path } => {
+                Self::ui_call(engine, "menuPick", &json!({ "token": token, "path": path }));
+            }
             UiCommand::FocusSidebar => engine.focus_sidebar(),
+            UiCommand::BarPressed => {
+                #[cfg(target_os = "linux")]
+                engine.bar_pressed();
+            }
+            UiCommand::SidebarPressed => {
+                #[cfg(target_os = "linux")]
+                engine.sidebar_pressed();
+            }
+            UiCommand::SidebarEdge { inside } => engine.pointer_at_edge(inside),
+            UiCommand::HoverDistance { points, show } => {
+                let (width, shown) = (engine.hover_zone_width(points), engine.sidebar_visible());
+                if show && shown {
+                    Self::ui_call(engine, "hoverDistance", &json!({ "points": width }));
+                }
+                return Ok(json!({ "width": width, "shown": shown }));
+            }
             UiCommand::FloatSidebar { show, touch } => {
                 let had_focus = engine.float_sidebar_shown() && !show;
                 if show && touch {
@@ -2366,58 +2901,27 @@ impl MagnetiteApp {
                 spaces,
                 default_browser,
             } => {
-                // Read everything first: a browser that cannot be read
-                // leaves the sidebar as it is, and the page says which.
-                let installed = magnetite_importer::installed();
-                let mut read = Vec::new();
-                let mut failed = Vec::new();
-                for key in &import {
-                    let browser = installed.iter().find(|b| b.key == key);
-                    let name = browser.map_or(key.as_str(), |b| b.name);
-                    let result = browser
-                        .ok_or_else(|| t!("app.errors.not_on_computer").to_string())
-                        .and_then(|b| magnetite_importer::import(b).map_err(import_error));
-                    match result {
-                        Ok(snap) => read.push(match spaces.get(key) {
-                            Some(chosen) => choose_spaces(snap, chosen),
-                            None => snap,
-                        }),
-                        Err(error) => {
-                            failed.push(json!({ "key": key, "name": name, "error": error }));
-                        }
-                    }
-                }
-                if !failed.is_empty() {
-                    return Ok(json!({ "failed": failed }));
-                }
-                let pages: Vec<String> = self.with_state(|s| {
-                    (s.sidebar.all_tabs())
-                        .filter(|t| t.url.starts_with(WELCOME_URL))
-                        .map(|t| t.id.clone())
-                        .collect()
+                // Read everything first, off the UI thread as in
+                // `read_browser`: a browser that cannot be read leaves the
+                // sidebar as it is, and the page says which.
+                let Some(ticket) = engine.defer_reply() else {
+                    return Ok(Value::Null);
+                };
+                std::thread::spawn(move || {
+                    let read = read_chosen(&import, &spaces);
+                    Engine::post(Box::new(move || {
+                        let engine = Engine::global();
+                        let reply = match (read, global()) {
+                            (Err(failed), _) => Ok(json!({ "failed": failed })),
+                            (Ok(read), Some(app)) => {
+                                app.finish_welcome(engine, read, default_browser);
+                                Ok(json!({}))
+                            }
+                            (Ok(_), None) => Err(t!("app.errors.closing").into()),
+                        };
+                        engine.finish_reply(ticket, reply.map(|v| v.to_string()));
+                    }));
                 });
-                for id in pages {
-                    self.close_tab(engine, &id);
-                }
-                // The first import takes the place of the starter space.
-                let first = self.with_state(|s| {
-                    let mut first = None;
-                    for snap in read {
-                        first = first.or(s.add_first_import(snap).first);
-                    }
-                    first
-                });
-                if let Some(space) = first {
-                    self.activate_space(engine, &space);
-                } else {
-                    // Nothing to show yet: the command bar, for an address.
-                    self.push_state(engine);
-                    Self::open_palette(engine, PaletteMode::New, None, None);
-                }
-                if default_browser {
-                    // macOS asks the user; nothing more to do with the answer.
-                    engine.make_default_browser(Box::new(|_| {}));
-                }
             }
             UiCommand::OpenPalette { mode, side, tab } => {
                 Self::open_palette(engine, mode, side, tab.as_deref());
@@ -2467,7 +2971,22 @@ impl MagnetiteApp {
                     self.open_url_from(engine, &url, false, user, Some(&context));
                 }
             }
-            UiCommand::ShowArchive => Self::ui_call(engine, "openArchive", &json!({})),
+            UiCommand::ManageExtension { id } => {
+                if !magnetite_engine::is_extension_id(&id) {
+                    return Err(t!("app.errors.no_extension").into());
+                }
+                // In the profile it is installed in: that of the page in
+                // front, or the default one behind a private profile, whose
+                // extensions are the default profile's (`""`).
+                let context = self
+                    .with_state(|s| s.front_context())
+                    .filter(|c| !c.ephemeral)
+                    .map_or_else(String::new, |c| c.id);
+                let url = format!("chrome://extensions/?id={id}");
+                let user = url_policy::Source::User;
+                self.open_url_from(engine, &url, false, user, Some(&context));
+            }
+            UiCommand::ShowArchive => self.handle_shortcut(engine, Shortcut::Archive),
             UiCommand::Downloads => return Ok(self.with_state(|s| s.downloads.for_ui())),
             UiCommand::OpenDownload { id, reveal } => {
                 let file = self.with_state(|s| s.downloads.file(&id).map(Path::to_path_buf));
@@ -2476,7 +2995,7 @@ impl MagnetiteApp {
                     .and_then(|f| downloads::open(&f, reveal).map_err(|_| ()));
                 if opened.is_err() {
                     let text = t!("app.notices.file_gone");
-                    Self::ui_call(engine, "notice", &json!({ "text": text }));
+                    self.notice(engine, text);
                     self.show_downloads(engine);
                 }
             }
@@ -2491,7 +3010,7 @@ impl MagnetiteApp {
                 } else {
                     t!("app.notices.copy_failed")
                 };
-                Self::ui_call(engine, "notice", &json!({ "text": text }));
+                self.notice(engine, text);
             }
             UiCommand::CopyDownload { id, what } => {
                 let file = self.with_state(|s| s.downloads.file(&id).map(Path::to_path_buf));
@@ -2509,7 +3028,7 @@ impl MagnetiteApp {
                     }
                     (Some(_), _) => t!("app.notices.copy_failed"),
                 };
-                Self::ui_call(engine, "notice", &json!({ "text": text }));
+                self.notice(engine, text);
             }
             UiCommand::ControlDownload { id, what } => {
                 let running = self.with_state(|s| {
@@ -2536,7 +3055,7 @@ impl MagnetiteApp {
                 let trashed = file.is_some_and(|f| magnetite_engine::move_to_trash(&f).is_ok());
                 if !trashed {
                     let text = t!("app.notices.trash_failed");
-                    Self::ui_call(engine, "notice", &json!({ "text": text }));
+                    self.notice(engine, text);
                 }
                 // The entry stays and shows the file as deleted.
                 self.show_downloads(engine);
@@ -2570,7 +3089,7 @@ impl MagnetiteApp {
                     });
                 } else {
                     let text = t!("app.notices.retry_failed");
-                    Self::ui_call(engine, "notice", &json!({ "text": text }));
+                    self.notice(engine, text);
                 }
                 self.show_downloads(engine);
             }
@@ -2582,26 +3101,42 @@ impl MagnetiteApp {
                 self.show_downloads(engine);
             }
             UiCommand::ShowDownloads => self.handle_shortcut(engine, Shortcut::Downloads),
-            UiCommand::ShowBookmarks => Self::ui_call(engine, "openBookmarks", &json!({})),
+            UiCommand::ShowBookmarks => self.handle_shortcut(engine, Shortcut::Bookmarks),
             UiCommand::AddBookmark { id } => {
-                let saved = self.with_state(|s| {
-                    let tab = id.or_else(|| s.active_tab_id().map(str::to_owned))?;
-                    // The private space's bookmarks would go with it.
-                    if s.in_private_space(&tab) {
-                        return None;
-                    }
-                    let bookmark = s.add_bookmark(&tab)?;
-                    s.bookmark(&bookmark).map(|(space, _)| space.title.clone())
+                let saved = self.add_bookmark(engine, id);
+                return Ok(json!({ "saved": saved }));
+            }
+            UiCommand::MoveToBookmarks { id } => {
+                let moved = self.with_state(|s| {
+                    let moved = s.pinned_item_to_bookmarks(&id)?;
+                    let space = s.space(&moved.space)?.title.clone();
+                    Some((moved, space))
                 });
-                let text = match &saved {
-                    Some(space) => t!("app.notices.bookmark_saved", space = space),
-                    None => t!("app.notices.bookmark_not_saved").to_string(),
+                let Some((moved, space)) = moved.filter(|(m, _)| !m.tabs.is_empty()) else {
+                    let text = t!("app.notices.bookmark_not_moved");
+                    self.notice(engine, text);
+                    return Ok(json!({ "moved": 0 }));
                 };
-                if saved.is_some() {
-                    self.push_state(engine);
+                // Each leaves as "Remove from pinned tabs" takes it: it is
+                // in the archive, should the bookmark not be enough.
+                for tab in &moved.tabs {
+                    self.remove_pinned(engine, tab);
                 }
-                Self::ui_call(engine, "notice", &json!({ "text": text }));
-                return Ok(json!({ "saved": saved.is_some() }));
+                // A folder goes with its tabs. What could not be a bookmark
+                // keeps it.
+                let left = self.with_state(|s| {
+                    s.remove_emptied_folder(&id);
+                    s.folder_mut(&id).is_some()
+                });
+                self.push_state(engine);
+                self.tell_settings_pages(engine);
+                let text = if left {
+                    t!("app.notices.bookmarks_moved_some", space = space)
+                } else {
+                    t!("app.notices.bookmark_moved", space = space)
+                };
+                self.notice(engine, &text);
+                return Ok(json!({ "moved": moved.tabs.len() }));
             }
             UiCommand::OpenBookmark { id, background } => {
                 self.open_bookmark(engine, &id, background);
@@ -2639,7 +3174,15 @@ impl MagnetiteApp {
                 }
             }
             UiCommand::NotificationsResize { height } => engine.set_notifications_height(height),
+            UiCommand::FindQuery => return Ok(json!(engine.find_query())),
+            UiCommand::Find {
+                query,
+                forward,
+                next,
+            } => engine.find(&query, forward, next),
+            UiCommand::FindClose => engine.close_find(true),
             UiCommand::PermissionPrompts => return Ok(self.prompts_json()),
+            UiCommand::PanelNote => return Ok(json!({ "note": self.panel_note_now() })),
             UiCommand::AnswerPermission { id, answer } => {
                 let Ok(id) = id.parse::<u64>() else {
                     return Ok(json!({ "ok": false }));
@@ -2662,16 +3205,23 @@ impl MagnetiteApp {
                 self.show_prompts(engine);
             }
             UiCommand::SidebarWidth { width, done } => {
+                // The slim sidebar has no edge to drag.
+                if self.with_state(|s| s.settings.appearance.slim()) {
+                    return Ok(json!({ "ok": false }));
+                }
                 let width = crate::state::Appearance::sidebar_width(width);
                 engine.set_sidebar_width(width);
                 if done {
                     self.with_state(|s| s.settings.appearance.sidebar_width = width);
                     self.push_state(engine);
+                    // An open Settings page shows the width.
+                    self.tell_settings_pages(engine);
                 }
             }
             // Kept through `EngineEvent::WebPanelResized`.
             UiCommand::WebPanelWidth { width, done } => engine.resize_web_panel(width, done),
             UiCommand::WebPanelGrip { x, done } => engine.drag_web_panel_grip(x, done),
+            UiCommand::PageDivider { key, drag } => engine.drag_page_divider(key, drag),
             UiCommand::UpdateStatus => return Ok(self.update_json()),
             UiCommand::CheckUpdates => {
                 if let Some(ticket) = engine.defer_reply() {
@@ -2723,31 +3273,26 @@ impl MagnetiteApp {
                 return Ok(json!({ "sources": sources }));
             }
             UiCommand::ImportPreview { key } => {
-                let browser = magnetite_importer::installed()
-                    .into_iter()
-                    .find(|b| b.key == key)
-                    .ok_or(t!("app.errors.browser_missing"))?;
-                let snap = magnetite_importer::import(&browser).map_err(import_error)?;
-                let (spaces, favorites) = preview(snap);
-                return Ok(json!({ "spaces": spaces, "favorites": favorites }));
+                read_browser(engine, &key, |_, _, snap| {
+                    let (spaces, favorites) = preview(snap);
+                    json!({ "spaces": spaces, "favorites": favorites })
+                })?;
             }
             UiCommand::ImportFrom { key } => {
-                let browser = magnetite_importer::installed()
-                    .into_iter()
-                    .find(|b| b.key == key)
-                    .ok_or(t!("app.errors.browser_missing"))?;
-                let snap = magnetite_importer::import(&browser).map_err(import_error)?;
-                let added = self.with_state(|s| s.add_import(snap));
-                match &added.first {
-                    Some(space) => self.activate_space(engine, space),
-                    None => self.push_state(engine),
-                }
-                return Ok(json!({
-                    "spaces": added.spaces,
-                    "tabs": added.tabs,
-                    "bookmarks": added.bookmarks,
-                }));
+                read_browser(engine, &key, |app, engine, snap| {
+                    let added = app.with_state(|s| s.add_import(snap));
+                    match &added.first {
+                        Some(space) => app.activate_space(engine, space),
+                        None => app.push_state(engine),
+                    }
+                    json!({
+                        "spaces": added.spaces,
+                        "tabs": added.tabs,
+                        "bookmarks": added.bookmarks,
+                    })
+                })?;
             }
+            UiCommand::OpenFilesAndFolders => open_files_and_folders()?,
             UiCommand::ImportBookmarks { html, space } => {
                 if html.len() > MAX_BOOKMARKS_FILE {
                     return Err(t!("app.errors.bookmarks_file_too_large").into());
@@ -2785,10 +3330,30 @@ impl MagnetiteApp {
                     if spaces.is_empty() {
                         return Err(if named.len() > 1 { t!("app.errors.spaces_gone") } else { t!("app.errors.space_gone") }.to_string());
                     }
+                    // Where there is more than one profile to tell apart,
+                    // each space is named with its own, as its heading in
+                    // the bookmarks view is: two spaces may share a name.
+                    let profiles = &s.sidebar.profiles;
+                    let several =
+                        profiles.iter().filter(|p| !p.ephemeral && !p.isolated).count() > 1;
+                    let profile_of = |sp: &Space| {
+                        let profile = profiles.iter().find(|p| p.id == sp.profile_id)?;
+                        Some(if profile.is_default {
+                            t!("spaces.profile_name.main").to_string()
+                        } else {
+                            profile.name.clone()
+                        })
+                    };
+                    let named: Vec<export::SpaceBookmarks> = (spaces.iter())
+                        .map(|sp| match profile_of(sp).filter(|_| several) {
+                            Some(profile) => export::SpaceBookmarks::named(sp, &profile),
+                            None => (*sp).into(),
+                        })
+                        .collect();
                     let (text, ending) = match format {
-                        BookmarkFormat::Html => (export::space_bookmarks_html(&spaces), "html"),
-                        BookmarkFormat::Json => (export::space_bookmarks_json(&spaces), "json"),
-                        BookmarkFormat::Csv => (export::space_bookmarks_csv(&spaces), "csv"),
+                        BookmarkFormat::Html => (export::space_bookmarks_html(&named), "html"),
+                        BookmarkFormat::Json => (export::space_bookmarks_json(&named), "json"),
+                        BookmarkFormat::Csv => (export::space_bookmarks_csv(&named), "csv"),
                     };
                     let count: usize = (spaces.iter())
                         .map(|sp| sp.bookmarks.iter().flat_map(magnetite_core::SidebarNode::tabs).count())
@@ -2797,10 +3362,14 @@ impl MagnetiteApp {
                 });
             }
             UiCommand::Shortcut { shortcut } => self.handle_shortcut(engine, shortcut),
-            UiCommand::CopyLink { variant, notify } => {
-                let result = self.copy_link(engine, None, variant);
+            UiCommand::CopyLink {
+                variant,
+                notify,
+                from,
+            } => {
+                let result = self.copy_link(engine, from, variant);
                 if notify {
-                    Self::ui_call(engine, "copied", &result);
+                    self.show_copied(engine, &result);
                 }
                 return Ok(result);
             }
@@ -2843,7 +3412,7 @@ impl MagnetiteApp {
                     } else {
                         t!("app.notices.no_capture")
                     };
-                    Self::ui_call(engine, "notice", &json!({ "text": text }));
+                    self.notice(engine, text);
                 }
                 return Ok(json!({ "copied": copied }));
             }
@@ -2962,7 +3531,7 @@ impl MagnetiteApp {
             UiCommand::DevRecordFile { reveal } => {
                 let text = self.record_file(engine, reveal);
                 if !text.is_empty() {
-                    Self::ui_call(engine, "notice", &json!({ "text": text }));
+                    self.notice(engine, text);
                 }
             }
             UiCommand::SetZoom { percent } => {

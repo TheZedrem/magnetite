@@ -39,9 +39,7 @@ fn retain_tabs(snap: &mut SidebarSnapshot, keep: &dyn Fn(&TabItem) -> bool) {
             }
         }
     }
-    for set in &mut snap.favorites {
-        set.items.retain(|t| keep(t));
-    }
+    snap.favorites.retain(|f| keep(&f.tab));
     for space in &mut snap.spaces {
         space.today.retain(|t| keep(t));
         nodes(&mut space.pinned, keep);
@@ -163,9 +161,18 @@ pub fn sanitise_snapshot(snap: &mut SidebarSnapshot) {
     magnetite_core::unread::strip_counts(snap);
     let latest = now() + 24 * 60 * 60;
     let mut seen = HashSet::new();
-    for set in &mut snap.favorites {
-        tabs(&mut set.items, &mut seen, latest, true);
-    }
+    // As one list: an id counts once among them all.
+    let mut favorites: Vec<TabItem> = snap.favorites.iter().map(|f| f.tab.clone()).collect();
+    tabs(&mut favorites, &mut seen, latest, true);
+    let mut checked = favorites.into_iter().peekable();
+    snap.favorites.retain_mut(|f| {
+        // What `tabs` kept comes in the order it stood in.
+        let kept = checked.next_if(|t| t.id == f.tab.id);
+        kept.is_some_and(|t| {
+            f.tab = t;
+            true
+        })
+    });
     let mut profiles = HashSet::new();
     snap.profiles
         .retain(|p| !p.id.is_empty() && profiles.insert(p.id.clone()));
@@ -210,6 +217,14 @@ impl AppState {
             Some(mut remote) => {
                 sanitise_snapshot(&mut remote);
                 drop_unsafe_tabs(&mut remote);
+                // Private favorites do not sync: ones on the chain were sent
+                // by an earlier version. They are not taken, and this device
+                // writes so the chain loses them. Never one of a profile that
+                // is lasting here: whether a profile is private is this
+                // device's.
+                let lasting =
+                    |id: &str| (self.sidebar.profiles.iter()).any(|p| p.id == id && !p.ephemeral);
+                let old_private = drop_private_favorites(&mut remote, &lasting);
                 let old_copy = self.holds_unsynced_space(&remote);
                 let mine = self.sidebar_for_sync();
                 let merged = (self.synced_sidebar.as_ref())
@@ -221,8 +236,8 @@ impl AppState {
                     .filter(|merged| !merged.spaces.is_empty());
                 // What is agreed on is the chain's sidebar as this device
                 // sees it: without what it holds in profiles private here,
-                // which this device leaves there as it is
-                // (`carry_private_tabs`).
+                // whose Today and pinned tabs this device leaves there as
+                // they are (`carry_private_tabs`).
                 if let Some(merged) = merged {
                     contents = self.adopt_sidebar(merged);
                     // The chain holds `remote`: this device's changes are
@@ -240,6 +255,7 @@ impl AppState {
                     // this is worth writing (`sidebar_for_sync`).
                     self.synced_sidebar = Some(self.sidebar_for_sync());
                 }
+                self.sidebar_write_due |= old_private;
             }
             None => {}
         }
@@ -315,13 +331,29 @@ impl AppState {
                 ))
             })
             .collect();
+        // This device's private favorites are never sent (`lasting_sidebar`):
+        // they stay in their lists, and a copy the other device still has
+        // (it changed one just made private here) gives way to them.
+        let private: Vec<(usize, magnetite_core::Favorite)> = (self.sidebar.favorites.iter())
+            .enumerate()
+            .filter(|(_, f)| self.is_private_tab(&f.tab.id))
+            .map(|(at, f)| (at, f.clone()))
+            .collect();
+        let ours: HashSet<&str> = private.iter().map(|(_, f)| f.tab.id.as_str()).collect();
+        retain_tabs(&mut remote, &|t| !ours.contains(t.id.as_str()));
         // Favorites of profiles only this device has stay. For a profile
-        // the other device has too, its list counts: none there means the
-        // last favorite was removed.
-        for set in &self.sidebar.favorites {
-            if !theirs.contains(&set.profile_id) {
-                remote.favorites.push(set.clone());
-            }
+        // the other device has too, its favorites count: none there means
+        // the last one was removed; this device's private ones are added.
+        let only_here = (self.sidebar.favorites.iter().enumerate())
+            .filter(|(_, f)| !theirs.contains(&f.profile_id) && !ours.contains(f.tab.id.as_str()))
+            .map(|(at, f)| (at, f.clone()));
+        // At their places among the favorites, as far as those go.
+        let mut kept: Vec<(usize, magnetite_core::Favorite)> =
+            private.iter().cloned().chain(only_here).collect();
+        kept.sort_by_key(|(at, _)| *at);
+        for (at, favorite) in kept {
+            let to = at.min(remote.favorites.len());
+            remote.favorites.insert(to, favorite);
         }
         let remote_ids: HashSet<String> = remote.all_tabs().map(|t| t.id.clone()).collect();
         // Tabs the other device never had survive as Today tabs: the one in
@@ -407,6 +439,9 @@ impl AppState {
         }
         self.sidebar = remote;
         self.normalise_favorites();
+        // Before the pages are looked at: one that moves to another profile
+        // here loads again there. The chain hears of the move.
+        self.sidebar_write_due |= self.move_spaces_out_of_private_profiles();
         for (id, here, profile, private) in open {
             if !alive.contains(&id) {
                 continue;
@@ -561,7 +596,8 @@ impl AppState {
             return false;
         }
         let mine = self.sidebar_for_sync();
-        !mine.spaces.is_empty() && self.synced_sidebar.as_ref() != Some(&mine)
+        !mine.spaces.is_empty()
+            && (self.sidebar_write_due || self.synced_sidebar.as_ref() != Some(&mine))
     }
 
     /// The archive as sent to the sync server: the newest records
@@ -684,11 +720,11 @@ impl AppState {
                 remote.profiles.insert(at, profile.clone());
             }
         }
-        for list in &self.sidebar.favorites {
-            if here.contains(&list.profile_id) {
-                let mut list = list.clone();
-                list.items.retain(|t| !taken.contains(&t.id));
-                remote.favorites.push(list);
+        // At their places among the favorites, as far as those go.
+        for (at, favorite) in self.sidebar.favorites.iter().enumerate() {
+            if here.contains(&favorite.profile_id) && !taken.contains(&favorite.tab.id) {
+                let at = at.min(remote.favorites.len());
+                remote.favorites.insert(at, favorite.clone());
             }
         }
         for (at, space) in self.sidebar.spaces.iter().enumerate() {
@@ -701,15 +737,19 @@ impl AppState {
         }
     }
 
-    /// The sidebar as saved: Today tabs of private profiles stay in memory,
-    /// like their pages (pinned tabs and favorites, which the user keeps on
-    /// purpose, stay). Nothing of the private space is in it: not the
-    /// space, not its profiles.
+    /// The sidebar as saved: Today tabs and favorites of private profiles
+    /// stay in memory, like their pages, and are gone when Magnetite quits
+    /// (pinned tabs, which a private space keeps, stay). So does a private
+    /// profile no space or tab of a space runs in: one made for a favorite
+    /// is named after its site. Nothing of the private space is in it: not
+    /// the space, not its profiles.
     pub fn lasting_sidebar(&self) -> SidebarSnapshot {
         let mut snap = self.sidebar.clone();
         (snap.spaces).retain(|sp| Some(&sp.id) != self.private_space.as_ref());
         (snap.profiles).retain(|p| !self.private_profiles.contains(&p.id));
         forget_private(&mut snap, &|t, _| self.is_private_tab(&t.id));
+        let in_spaces = space_profiles(&snap);
+        (snap.profiles).retain(|p| !p.ephemeral || in_spaces.contains(&p.id));
         snap
     }
 
@@ -728,17 +768,62 @@ impl AppState {
             Some(own) => profile(own).is_none_or(|p| p.ephemeral),
             None => profile(owner).is_some_and(|p| p.ephemeral),
         });
+        let in_spaces = space_profiles(&snap);
+        let private = |id: &str| profile(id).is_some_and(|p| p.ephemeral);
+        (snap.profiles).retain(|p| !private(&p.id) || in_spaces.contains(&p.id));
         snap
     }
 }
 
+/// The profiles that a space of `snap` or a tab of a space runs in. A
+/// private profile that is not among them runs only what is not kept
+/// (favorites, Today tabs), or nothing: it is not kept either, and its
+/// name, made from the site's, goes with it.
+fn space_profiles(snap: &SidebarSnapshot) -> HashSet<Id> {
+    let mut ids = HashSet::new();
+    for sp in &snap.spaces {
+        let tabs = sp
+            .pinned
+            .iter()
+            .flat_map(SidebarNode::tabs)
+            .chain(&sp.today);
+        ids.extend(tabs.filter_map(|t| t.profile_id.clone()));
+        ids.insert(sp.profile_id.clone());
+    }
+    ids
+}
+
+/// Take out of `snap`, a sidebar from the chain, the favorites of profiles
+/// it marks private, and those profiles where nothing else uses them: an
+/// earlier version sent them, private favorites do not sync. Not those of
+/// a profile `lasting` here. True if there were any.
+fn drop_private_favorites(snap: &mut SidebarSnapshot, lasting: &dyn Fn(&str) -> bool) -> bool {
+    let private: HashSet<Id> = (snap.profiles.iter())
+        .filter(|p| p.ephemeral && !lasting(&p.id))
+        .map(|p| p.id.clone())
+        .collect();
+    if private.is_empty() {
+        return false;
+    }
+    let before = snap.favorites.len();
+    (snap.favorites).retain(|f| !private.contains(&f.profile_id));
+    if snap.favorites.len() == before {
+        return false;
+    }
+    let used: HashSet<Id> = snap.profiles_in_use().cloned().collect();
+    (snap.profiles).retain(|p| !private.contains(&p.id) || used.contains(&p.id));
+    true
+}
+
 /// Take out of `snap` what private profiles keep in memory: the Today tabs
-/// `private` names go, and such pinned tabs and favorites keep their home
-/// address, not where they went (the page's later addresses and titles are
-/// browsing in a private profile). `private` gets a tab and the profile of
-/// the space or favorites list it is in.
+/// and favorites `private` names go (a list of favorites with them), and
+/// such pinned tabs keep their home address, not where they went (the
+/// page's later addresses and titles are browsing in a private profile).
+/// `private` gets a tab and the profile of the space or favorites list it
+/// is in.
 fn forget_private(snap: &mut SidebarSnapshot, private: &dyn Fn(&TabItem, &str) -> bool) {
-    each_pinned_or_favorite(snap, &mut |t, owner| {
+    snap.favorites.retain(|f| !private(&f.tab, &f.profile_id));
+    each_pinned(snap, &mut |t, owner| {
         if private(t, owner) {
             if let Some(home) = &t.home_url {
                 t.url.clone_from(home);
@@ -755,13 +840,13 @@ fn forget_private(snap: &mut SidebarSnapshot, private: &dyn Fn(&TabItem, &str) -
 
 /// Put back into `snap`, the sidebar about to be written over `chain` (the
 /// one on the sync server), what `chain` holds in profiles that are private
-/// on this device. This device never sends their Today tabs, and their
-/// pinned tabs and favorites only at their home address (`lasting_sidebar`):
+/// on this device and still in `snap`. This device never sends their Today
+/// tabs or favorites, and their pinned tabs only at their home address
+/// (`lasting_sidebar`):
 /// left out, they would count as closed, or gone home, on the devices where
 /// the profile is not private. So they are written as the chain has them:
 /// its Today tabs that `snap` lacks go back to their places, and pinned tabs
-/// and favorites take the chain's address, and its title unless this device
-/// named them. Nothing of this device's browsing in them is sent. Which
+/// take the chain's address, and its title unless this device named them. Nothing of this device's browsing in them is sent. Which
 /// profiles are private is read from `snap`, whose profiles are this
 /// device's.
 pub fn carry_private_tabs(snap: &mut SidebarSnapshot, chain: &SidebarSnapshot) {
@@ -774,17 +859,11 @@ pub fn carry_private_tabs(snap: &mut SidebarSnapshot, chain: &SidebarSnapshot) {
     }
     let runs_private =
         |t: &TabItem, owner: &str| private.contains(t.profile_id.as_deref().unwrap_or(owner));
-    let there: HashMap<&str, &TabItem> = (chain.favorites.iter())
-        .flat_map(|set| &set.items)
-        .chain(
-            chain
-                .spaces
-                .iter()
-                .flat_map(|sp| sp.pinned.iter().flat_map(SidebarNode::tabs)),
-        )
+    let there: HashMap<&str, &TabItem> = (chain.spaces.iter())
+        .flat_map(|sp| sp.pinned.iter().flat_map(SidebarNode::tabs))
         .map(|t| (t.id.as_str(), t))
         .collect();
-    each_pinned_or_favorite(snap, &mut |t, owner| {
+    each_pinned(snap, &mut |t, owner| {
         if let Some(theirs) = there.get(t.id.as_str())
             && runs_private(t, owner)
         {
@@ -807,20 +886,14 @@ pub fn carry_private_tabs(snap: &mut SidebarSnapshot, chain: &SidebarSnapshot) {
     }
 }
 
-/// Call `f` with each pinned tab and favorite of `snap`, and the profile of
-/// the space or favorites list it is in.
-fn each_pinned_or_favorite(snap: &mut SidebarSnapshot, f: &mut dyn FnMut(&mut TabItem, &str)) {
+/// Call `f` with each pinned tab of `snap`, and the profile of its space.
+fn each_pinned(snap: &mut SidebarSnapshot, f: &mut dyn FnMut(&mut TabItem, &str)) {
     fn walk(nodes: &mut [SidebarNode], owner: &str, f: &mut dyn FnMut(&mut TabItem, &str)) {
         for node in nodes {
             match node {
                 SidebarNode::Tab(t) => f(t, owner),
                 SidebarNode::Folder(folder) => walk(&mut folder.children, owner, f),
             }
-        }
-    }
-    for set in &mut snap.favorites {
-        for t in &mut set.items {
-            f(t, &set.profile_id);
         }
     }
     for space in &mut snap.spaces {
@@ -869,6 +942,7 @@ mod tests {
             name: "Private".into(),
             is_default: false,
             ephemeral: true,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -883,6 +957,158 @@ mod tests {
         };
         assert_eq!(t.url, "https://example.org/p");
         assert_eq!(t.title, "https://example.org/p");
+    }
+
+    #[test]
+    fn a_private_favorite_and_its_profile_are_neither_saved_nor_synced() {
+        use crate::state::profiles::ChosenProfile;
+        let mut s = state();
+        let (kept, _) = (s.add_favorite("https://example.org/mail", "example.org", None)).unwrap();
+        let (secret, profile) = (s.add_favorite(
+            "https://example.net/",
+            "example.net",
+            Some(ChosenProfile::Private),
+        ))
+        .unwrap();
+        // A space switched to Private keeps its profile on disk: the space
+        // comes back, signed out.
+        s.sidebar.profiles.push(Profile {
+            id: "space".into(),
+            name: "Journal (private)".into(),
+            is_default: false,
+            ephemeral: true,
+            isolated: false,
+            color: None,
+            other: magnetite_core::Other::new(),
+        });
+        s.sidebar.spaces.push(magnetite_core::Space {
+            id: "journal".into(),
+            profile_id: "space".into(),
+            pinned: vec![],
+            today: vec![],
+            ..s.sidebar.spaces[0].clone()
+        });
+        let profiles = |snap: &SidebarSnapshot| -> Vec<String> {
+            snap.profiles.iter().map(|p| p.id.clone()).collect()
+        };
+        for snap in [s.lasting_sidebar(), s.sidebar_for_sync()] {
+            assert!(snap.all_tabs().any(|t| t.id == kept));
+            assert!(snap.all_tabs().all(|t| t.id != secret));
+            assert!(snap.favorites.iter().all(|f| f.profile_id != profile));
+            assert!(!profiles(&snap).contains(&profile), "{:?}", profiles(&snap));
+        }
+        let lasting = profiles(&s.lasting_sidebar());
+        assert!(lasting.contains(&"space".to_string()), "{lasting:?}");
+        let saved = serde_json::to_string(&s.saved_form()).unwrap();
+        assert!(!saved.contains("example.net"), "{saved}");
+
+        // A tab opened from its page runs in the profile: neither is kept.
+        s.sidebar.spaces[0].today.push(TabItem {
+            profile_id: Some(profile.clone()),
+            ..tab("opened")
+        });
+        for snap in [s.lasting_sidebar(), s.sidebar_for_sync()] {
+            assert!(snap.profiles.iter().all(|p| p.id != profile));
+        }
+
+        // A pull leaves it a favorite here, in its profile, until Magnetite
+        // quits; also when the arriving sidebar names the profile.
+        let mut sent = s.sidebar_for_sync();
+        let named = s.sidebar.profiles.iter().find(|p| p.id == profile);
+        sent.profiles.push(named.unwrap().clone());
+        s.adopt_pull(Some(sent), None, vec![]);
+        assert!(s.is_favorite(&secret) && s.is_private_tab(&secret));
+        assert_eq!(s.profile_for_tab(&secret), Some(profile));
+        assert_eq!(s.sidebar.all_tabs().filter(|t| t.id == secret).count(), 1);
+    }
+
+    #[test]
+    fn a_favorite_just_made_private_here_wins_over_the_chains_copy() {
+        let mut s = state();
+        let (fav, _) = (s.add_favorite("https://example.org/mail", "example.org", None)).unwrap();
+        s.settings.sync.enabled = true;
+        s.synced_sidebar = Some(s.sidebar_for_sync());
+        // Made private here; meanwhile another device opened it.
+        let mut theirs = s.sidebar_for_sync();
+        let lists = theirs.favorites.iter_mut().map(|f| &mut f.tab);
+        let there = lists.into_iter().find(|t| t.id == fav).unwrap();
+        there.title = "Inbox".into();
+        let private = s.add_profile("example.org (private)", true);
+        s.find_tab_mut(&fav).unwrap().profile_id = Some(private.clone());
+        s.normalise_favorites();
+        s.adopt_pull(Some(theirs), None, vec![]);
+        assert_eq!(
+            s.sidebar.all_tabs().filter(|t| t.id == fav).count(),
+            1,
+            "once"
+        );
+        assert_eq!(s.profile_for_tab(&fav), Some(private));
+        assert!(s.lasting_sidebar().all_tabs().all(|t| t.id != fav));
+    }
+
+    #[test]
+    fn a_favorite_whose_own_profile_is_gone_stays_a_favorite_through_a_pull() {
+        let mut s = state();
+        crate::state::testing::favorite(
+            &mut s,
+            TabItem {
+                profile_id: Some("gone".into()),
+                home_url: Some("https://example.org/f".into()),
+                ..tab("f")
+            },
+        );
+        assert!(s.is_private_tab("f"));
+        s.adopt_pull(Some(s.sidebar_for_sync()), None, vec![]);
+        assert!(s.is_favorite("f"));
+        assert_eq!(s.sidebar.all_tabs().filter(|t| t.id == "f").count(), 1);
+    }
+
+    #[test]
+    fn private_favorites_an_earlier_version_synced_are_written_off_the_chain() {
+        let mut s = state();
+        s.settings.sync.enabled = true;
+        let mut chain = s.sidebar_for_sync();
+        s.synced_sidebar = Some(chain.clone());
+        chain.profiles.push(Profile {
+            id: "old".into(),
+            name: "example.net (private)".into(),
+            is_default: false,
+            ephemeral: true,
+            isolated: false,
+            color: None,
+            other: magnetite_core::Other::new(),
+        });
+        chain.favorites.push(magnetite_core::Favorite {
+            profile_id: "old".into(),
+            tab: TabItem {
+                home_url: Some("https://example.net/".into()),
+                ..TabItem::new("old-fav", "https://example.net/", "example.net")
+            },
+        });
+        // One the chain marks private but that is lasting here stays.
+        s.sidebar.profiles.push(Profile {
+            id: "work".into(),
+            name: "Work".into(),
+            is_default: false,
+            ephemeral: false,
+            isolated: false,
+            color: None,
+            other: magnetite_core::Other::new(),
+        });
+        let mut work = s.sidebar.profiles.last().unwrap().clone();
+        work.ephemeral = true;
+        chain.profiles.push(work);
+        chain.favorites.push(magnetite_core::Favorite {
+            profile_id: "work".into(),
+            tab: tab("w"),
+        });
+        s.adopt_pull(Some(chain), None, vec![]);
+        assert!(s.find_tab("old-fav").is_none(), "not taken");
+        assert!(s.sidebar.profiles.iter().all(|p| p.id != "old"));
+        assert!(s.is_favorite("w") && !s.is_private_tab("w"));
+        assert!(s.sidebar_to_write(), "the chain loses it");
+        let saved = serde_json::to_string(&s.saved_form()).unwrap();
+        assert!(!saved.contains("example.net"), "{saved}");
     }
 
     /// A snapshot as another device would sync it: one space, its own tabs.
@@ -901,6 +1127,7 @@ mod tests {
             name: "Private".into(),
             is_default: false,
             ephemeral: true,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -1133,6 +1360,7 @@ mod tests {
             name: "Secret".into(),
             is_default: false,
             ephemeral: true,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -1179,6 +1407,7 @@ mod tests {
             name: "Private".into(),
             is_default: false,
             ephemeral: true,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -1224,11 +1453,13 @@ mod tests {
             name: "Private".into(),
             is_default: false,
             ephemeral: true,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
-        s.sidebar.spaces[0].profile_id = "secret".into();
+        // Private through a profile of its own: a space is never private.
         if let SidebarNode::Tab(t) = &mut s.sidebar.spaces[0].pinned[0] {
+            t.profile_id = Some("secret".into());
             t.url = "https://example.org/p/secret-page".into();
         }
         s.runtime.insert(
@@ -1256,6 +1487,7 @@ mod tests {
             name: "Private".into(),
             is_default: false,
             ephemeral: true,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -1266,6 +1498,7 @@ mod tests {
             name: "Private".into(),
             is_default: true,
             ephemeral: false,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -1283,6 +1516,7 @@ mod tests {
             name: "Work".into(),
             is_default: false,
             ephemeral: false,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -1320,29 +1554,60 @@ mod tests {
             name: "Work".into(),
             is_default: false,
             ephemeral: false,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
-        s.sidebar.favorites.push(magnetite_core::FavoriteSet {
+        s.sidebar.favorites.push(magnetite_core::Favorite {
             profile_id: "work".into(),
-            items: vec![TabItem {
+            tab: TabItem {
                 home_url: Some("https://example.org/chat".into()),
                 ..tab("chat")
-            }],
-            other: magnetite_core::Other::new(),
+            },
         });
         // The other device moved the last favorite of "work" into Today.
         let mut theirs = s.lasting_sidebar();
         theirs.favorites.retain(|f| f.profile_id != "work");
         theirs.spaces[0].today.push(tab("chat"));
         s.adopt_pull(Some(theirs), None, vec![]);
-        assert!(
-            !s.sidebar
-                .favorites
-                .iter()
-                .any(|f| f.items.iter().any(|t| t.id == "chat"))
-        );
+        assert!(!s.sidebar.favorites.iter().any(|f| f.tab.id == "chat"));
         assert_eq!(s.sidebar.all_tabs().filter(|t| t.id == "chat").count(), 1);
+    }
+
+    #[test]
+    fn a_space_from_a_device_with_private_spaces_arrives_in_a_lasting_profile() {
+        let mut s = state();
+        s.settings.sync.enabled = true;
+        // An earlier version elsewhere switched one of its spaces to Private.
+        let mut theirs = remote(&["a"]);
+        theirs.profiles.push(Profile {
+            id: "theirs".into(),
+            name: "Journal (private)".into(),
+            is_default: false,
+            ephemeral: true,
+            isolated: false,
+            color: None,
+            other: magnetite_core::Other::new(),
+        });
+        theirs.spaces.push(magnetite_core::Space {
+            id: "journal".into(),
+            title: "Journal".into(),
+            profile_id: "theirs".into(),
+            today: vec![tab("j")],
+            ..theirs.spaces[0].clone()
+        });
+        s.adopt_pull(Some(theirs), None, vec![]);
+        assert_eq!(s.space("journal").unwrap().profile_id, "journal-kept");
+        assert!(!s.is_private_tab("j"));
+        assert!(s.sidebar.profiles.iter().all(|p| p.id != "theirs"));
+        // And so it is sent, at once: the other devices take that profile.
+        assert!(s.sidebar_to_write());
+        let sent = s.sidebar_for_sync();
+        assert!(
+            sent.profiles
+                .iter()
+                .any(|p| p.id == "journal-kept" && !p.ephemeral)
+        );
     }
 
     #[test]
@@ -1353,6 +1618,7 @@ mod tests {
             name: "Private".into(),
             is_default: false,
             ephemeral,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         };
@@ -1396,6 +1662,7 @@ mod tests {
             name: "Work".into(),
             is_default: false,
             ephemeral: false,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -1567,6 +1834,7 @@ mod tests {
             name: "Work".into(),
             is_default: false,
             ephemeral: false,
+            isolated: false,
             color: Some(magnetite_core::PROFILE_COLORS[0]),
             other: magnetite_core::Other::new(),
         }
@@ -1657,13 +1925,12 @@ mod tests {
         office.today = vec![tab("w2")];
         let hobby = space("hobby", &default_id);
         s.sidebar.spaces.extend([office, hobby]);
-        s.sidebar.favorites.push(magnetite_core::FavoriteSet {
+        s.sidebar.favorites.push(magnetite_core::Favorite {
             profile_id: "work".into(),
-            items: vec![TabItem {
+            tab: TabItem {
                 home_url: Some("https://example.org/wf".into()),
                 ..tab("wf")
-            }],
-            other: magnetite_core::Other::new(),
+            },
         });
         s
     }
@@ -1733,16 +2000,22 @@ mod tests {
         // It writes later, still naming the profile and other favorites
         // for it. This device takes that and keeps what is its own, in place.
         let mut theirs = p.sidebar_for_sync();
-        let list = theirs.favorites.iter_mut().find(|f| f.profile_id == "work");
-        list.expect("its own list").items = vec![tab("elsewhere")];
+        assert!(
+            theirs.favorites_of("work").next().is_some(),
+            "its own favorites"
+        );
+        theirs.favorites.retain(|f| f.profile_id != "work");
+        theirs.favorites.push(magnetite_core::Favorite {
+            profile_id: "work".into(),
+            tab: tab("elsewhere"),
+        });
         let before = w.sidebar.clone();
         w.adopt_pull(Some(theirs), None, vec![]);
         assert_eq!(space_ids(&w.sidebar), space_ids(&before));
         assert_eq!(w.sidebar.spaces[1], before.spaces[1], "the space as it was");
         assert_eq!(w.sidebar.profiles, before.profiles);
-        let favorites: Vec<&str> = (w.sidebar.favorites.iter())
-            .filter(|f| f.profile_id == "work")
-            .flat_map(|f| f.items.iter().map(|t| t.id.as_str()))
+        let favorites: Vec<&str> = (w.sidebar.favorites_of("work"))
+            .map(|t| t.id.as_str())
             .collect();
         assert_eq!(
             favorites,

@@ -13,7 +13,7 @@ export function DeveloperSection({ settings, update }: { settings: Settings; upd
     <>
       <Toggle
         label={t("settings.developer.bar.label")}
-        hint={t("settings.developer.bar.hint")}
+        hint={t("settings.developer.bar.hint")} help={t("settings.developer.bar.hint_help")}
         checked={dev.enabled}
         onChange={(enabled) => update({ developer: { ...dev, enabled } })}
       />

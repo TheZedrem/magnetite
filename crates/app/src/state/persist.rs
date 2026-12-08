@@ -42,6 +42,9 @@ pub(super) struct Persisted {
     /// `AppState::synced_sidebar`, as it may be saved (`lasting_copy`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     synced_sidebar: Option<SidebarSnapshot>,
+    /// `AppState::sidebar_write_due`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    sidebar_write_due: bool,
     /// `AppState::synced_archive`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     synced_archive: Option<Vec<magnetite_core::archive::Key>>,
@@ -51,6 +54,10 @@ pub(super) struct Persisted {
     /// The windows besides the one `active_space` and `active_tab` are of.
     #[serde(default)]
     windows: Vec<super::windows::SavedWindow>,
+    /// `AppState::pages_dark`, so the window starts in the colours it
+    /// had. Missing before light colours existed: dark.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pages_dark: Option<bool>,
 }
 
 /// Reads saved splits in the current shape (a list) and the earlier one
@@ -85,15 +92,12 @@ pub(super) fn default_sidebar() -> SidebarSnapshot {
     let mut snap = SidebarSnapshot::new();
     snap.profiles.push(Profile {
         id: "default".into(),
-        name: magnetite_ui::t!("app.names.default_profile").into(),
+        // Never shown: the UI names the default profile in the language it runs in.
+        name: magnetite_ui::t!("spaces.profile_name.main").into(),
         is_default: true,
         ephemeral: false,
+        isolated: false,
         color: None,
-        other: magnetite_core::Other::new(),
-    });
-    snap.favorites.push(magnetite_core::FavoriteSet {
-        profile_id: "default".into(),
-        items: vec![],
         other: magnetite_core::Other::new(),
     });
     snap.spaces.push(Space {
@@ -137,6 +141,10 @@ impl AppState {
             .map(|p| p.windows.clone())
             .unwrap_or_default();
         let placement = persisted.as_ref().and_then(|p| p.placement);
+        let pages_dark = persisted
+            .as_ref()
+            .and_then(|p| p.pages_dark)
+            .unwrap_or(true);
         // Only while the device syncs: a chain joined later is another one.
         let synced_sidebar = persisted
             .as_ref()
@@ -146,6 +154,8 @@ impl AppState {
             .as_ref()
             .filter(|p| p.settings.sync.enabled)
             .and_then(|p| p.synced_archive.clone());
+        let sidebar_write_due =
+            (persisted.as_ref()).is_some_and(|p| p.settings.sync.enabled && p.sidebar_write_due);
         let closed_here = (persisted.as_ref())
             .map(|p| {
                 p.closed_here.clone().unwrap_or_else(|| {
@@ -241,6 +251,8 @@ impl AppState {
             content_to_tab: HashMap::new(),
             archive,
             closed_here,
+            closed_together: Vec::new(),
+            closing_together: None,
             history: super::History::load(data_dir),
             splits,
             peeks: HashMap::new(),
@@ -262,8 +274,12 @@ impl AppState {
             private_home: 1,
             private_alone: false,
             private_profiles: BTreeSet::new(),
+            pruned_private: Vec::new(),
+            fresh_private: BTreeSet::new(),
+            sidebar_write_due,
             unsynced_spaces,
             first_start,
+            pages_dark,
             recent_tabs: Vec::new(),
             closed_folders: std::collections::HashSet::new(),
             switcher: None,
@@ -302,6 +318,16 @@ impl AppState {
             state.settings.smart_allowed = Some(keys);
         }
         state.normalise_favorites();
+        // Private tabs were not saved: what grew from them is at the top level.
+        state.tidy_trees();
+        state.move_spaces_out_of_private_profiles();
+        // A private profile whose tabs were not saved has nothing left, and
+        // one an earlier version kept after its favorite was removed neither.
+        state.prune_private_profiles();
+        // An isolated tab's profile whose tab was not saved, or that nothing
+        // uses any more: gone, a kept one's folder at this start.
+        state.prune_isolated_profiles();
+        state.keep_space_keys();
         // A tab that was not saved (a private one) cannot be a space's
         // active tab at the next start.
         let gone: Vec<Id> = (state.active_tab.values())
@@ -412,8 +438,10 @@ impl AppState {
             deleted_profiles: self.deleted_profiles.clone(),
             unsynced_spaces: self.unsynced_spaces.clone(),
             synced_sidebar: self.synced_sidebar.as_ref().map(|s| self.lasting_copy(s)),
+            sidebar_write_due: self.sidebar_write_due,
             synced_archive: self.synced_archive.clone(),
             windows,
+            pages_dark: Some(self.pages_dark),
         }
     }
 }
@@ -627,6 +655,7 @@ mod tests {
             name: "Secret".into(),
             is_default: false,
             ephemeral: true,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
@@ -651,8 +680,23 @@ mod tests {
             None,
             "the unsaved tab is not active"
         );
+        // The private profile of that tab is not saved, like the tab.
         assert_eq!(loaded.deleted_profiles, ["old"]);
+        assert!(!loaded.sidebar.profiles.iter().any(|p| p.id == "secret"));
         assert_eq!(loaded.unsynced_spaces, [space, "deleted".into()].into());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_due_write_survives_a_restart() {
+        let mut s = state();
+        s.settings.sync.enabled = true;
+        s.synced_sidebar = Some(s.sidebar_for_sync());
+        s.sidebar_write_due = true;
+        s.persist();
+        let dir = s.data_dir().to_path_buf();
+        let loaded = AppState::load_or_default(&dir, ArcImport::Never);
+        assert!(loaded.sidebar_write_due && loaded.sidebar_to_write());
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -689,10 +733,14 @@ mod tests {
             name: "Secret".into(),
             is_default: false,
             ephemeral: true,
+            isolated: false,
             color: None,
             other: magnetite_core::Other::new(),
         });
         let mut agreed = s.sidebar_for_sync();
+        // The other device lists it: its tabs run in it.
+        let secret = s.sidebar.profiles.iter().find(|p| p.id == "secret");
+        agreed.profiles.push(secret.unwrap().clone());
         let space = &mut agreed.spaces[0];
         space.today.push(TabItem {
             profile_id: Some("secret".into()),
@@ -703,6 +751,19 @@ mod tests {
         };
         pinned.profile_id = Some("secret".into());
         pinned.url = "https://example.org/went".into();
+        // A private favorite an earlier version sent, in a profile named
+        // after its site.
+        let favorite = Profile {
+            id: "fav".into(),
+            name: "fav.example (private)".into(),
+            ..s.sidebar.profiles.last().unwrap().clone()
+        };
+        s.sidebar.profiles.push(favorite.clone());
+        agreed.profiles.push(favorite);
+        agreed.favorites.push(magnetite_core::Favorite {
+            profile_id: "fav".into(),
+            tab: TabItem::new("f", "https://fav.example/", "f"),
+        });
         s.synced_sidebar = Some(agreed.clone());
         s.persist();
         let dir = s.data_dir().to_path_buf();
@@ -712,6 +773,16 @@ mod tests {
             "no private Today tab"
         );
         assert!(!saved.contains("example.org/went"), "a pinned one at home");
+        assert!(
+            !saved.contains("fav.example"),
+            "no private favorite or its profile"
+        );
+        let saved: serde_json::Value = serde_json::from_str(&saved).unwrap();
+        let agreed_profiles = saved["synced_sidebar"]["profiles"].as_array().unwrap();
+        assert!(
+            agreed_profiles.iter().any(|p| p["id"] == "secret"),
+            "the profile the agreed copy's tabs run in stays"
+        );
         // What this device and the chain agree on stays as it was.
         assert_eq!(s.synced_sidebar, Some(agreed));
         let _ = std::fs::remove_dir_all(dir);

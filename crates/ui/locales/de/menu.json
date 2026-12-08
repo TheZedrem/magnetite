@@ -11,6 +11,7 @@
   "file": {
     "title": "Ablage",
     "new_tab": "Neuer Tab",
+    "new_isolated_tab": "Neuer isolierter Tab",
     "new_window": "Neues Fenster",
     "new_space": "Neuer Space …",
     "private_space": "Privater Space",
@@ -59,13 +60,20 @@
     "back": "Zurück",
     "forward": "Vorwärts",
     "show_history": "Verlauf anzeigen",
+    "show_archive": "Archiv anzeigen",
     "reopen_closed_tab": "Geschlossenen Tab wieder öffnen"
+  },
+  "bookmarks": {
+    "title": "Lesezeichen",
+    "show_bookmarks": "Lesezeichen anzeigen",
+    "bookmark_page": "Lesezeichen für diese Seite hinzufügen"
   },
   "tabs": {
     "title": "Tabs",
     "next_tab": "Nächster Tab",
     "previous_tab": "Vorheriger Tab",
     "toggle_pin": "Tab anheften oder lösen",
+    "toggle_tree": "Links als Baum öffnen",
     "site_controls": "Website-Einstellungen …"
   },
   "spaces": {

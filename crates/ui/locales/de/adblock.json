@@ -5,7 +5,8 @@
   },
   "lists": {
     "title": "Filterlisten",
-    "hint": "Diese Listen werden von Freiwilligen gepflegt. Magnetite lädt jede ausgewählte Liste direkt beim Herausgeber und aktualisiert sie alle vier Tage. Der Herausgeber sieht dabei wie jede Website deine IP-Adresse, aber nie, welche Seiten du besuchst.",
+    "hint": "Diese Listen werden von Freiwilligen gepflegt. Welche Seiten du besuchst, wird nie gesendet.",
+    "hint_help": "Magnetite lädt jede ausgewählte Liste direkt beim Herausgeber und aktualisiert sie alle vier Tage. Der Herausgeber sieht dabei wie jede Website deine IP-Adresse.",
     "none_chosen": "Wähle mindestens eine Liste aus, sonst wird nichts blockiert.",
     "from": "Von {host}.",
     "downloading": "Wird heruntergeladen …",

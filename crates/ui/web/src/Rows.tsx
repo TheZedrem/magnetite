@@ -1,15 +1,17 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Favicon } from "./Favicon";
-import { Close, FolderIcon, HomeArrow, KeepActiveIcon, Minus, PhoneIcon, ScreenShareIcon, SmartFolderIcon, SnoozeIcon, Speaker, SpeakerOff, WakeIcon, WarningIcon } from "./Icons";
+import { ChevronDown, ChevronRight, Close, FolderIcon, HomeArrow, KeepActiveIcon, Minus, PhoneIcon, ScreenShareIcon, SmartFolderIcon, SnoozeIcon, Speaker, SpeakerOff, TreeIcon, WakeIcon, WarningIcon } from "./Icons";
 import { ago, findFolder, localInputValue, snoozeChoices, wakeLabel } from "./smart";
 import { Glyph, glyphFor } from "./Glyphs";
-import { dragging, dropIndex, endDrag, indexAfterTaking, movedIds, overRowMiddle, rowZone, sideOf, splittable, startDrag } from "./dnd";
+import { dragging, dropIndex, dropTab, endDrag, indexAfterTaking, movedIds, overRowMiddle, rowZone, sideOf, splittable, startDrag } from "./dnd";
 import { UnreadCount } from "./UnreadCount";
 import { countLabel } from "./DevBar";
-import { accentCss, findTab, hostOf, send, splitGroup, splitIds, type DeviceTab, type FavoriteList, type Folder, type SidebarNode, type Side, type Snapshot, type Snoozed, type SplitNode, type TabItem, type TabRuntime, type UiState } from "./bridge";
+import { accentCss, findTab, findTabInSpace, hostOf, profileName, send, splitGroup, splitIds, type DeviceTab, type FavoriteList, type Folder, type SidebarNode, type Side, type Snapshot, type Snoozed, type SplitNode, type TabItem, type TabRuntime, type UiState } from "./bridge";
 import { SEPARATOR, type MenuItem } from "./ContextMenu";
-import { MAX_PANES, menuOf, moveRow, tabMenu } from "./menus";
+import { MAX_PANES, menuOf, moveRow, selectionMenu, tabMenu } from "./menus";
+import { chosen, type Selection } from "./selection";
 import { language, t } from "./i18n";
+import { treeIndent, type TreePlace } from "./trees";
 
 export type Section = "favorites" | "pinned" | "today";
 
@@ -27,6 +29,12 @@ export interface RowContext {
   inSplit: Set<string>;
   /** Open the glyph picker at `at`; `onPick(null)` asks for the default icon. */
   pickIcon: (at: { x: number; y: number }, current: string | undefined, onPick: (glyph: string | null) => void, allowDefault?: boolean) => void;
+  /** The slim sidebar: rows show their icon only, and the system's label names them. */
+  slim: boolean;
+  /** The tabs chosen together (`selection.ts`). */
+  selection: Selection;
+  /** Where each Today tab of the space stands in its tree (`trees.ts`). */
+  trees: Map<string, TreePlace>;
 }
 
 
@@ -103,6 +111,13 @@ export function profileColor(profiles: Snapshot["profiles"], id: string): string
   return color && accentCss(color);
 }
 
+/** A profile's name in its colour, beside the space's name or the history's title. */
+export function ProfileBadge({ profiles, profile }: { profiles: Snapshot["profiles"]; profile: Snapshot["profiles"][number] }) {
+  const color = profileColor(profiles, profile.id);
+  const name = profileName(profile);
+  return <span className="space-profile" data-profile={color ? true : undefined} style={{ ["--profile" as string]: color }} title={t("sidebar.space.profile", { name })}>{name}</span>;
+}
+
 /** Where the tab or split carried over the favorites (`id` stands for it) would go: before tile `index` of list `list`'s other tiles. */
 interface FavPlace {
   id: string;
@@ -121,22 +136,26 @@ interface FavJoin {
 
 /**
  * The favorites above the space list, the same in every space: one grid of
- * tiles, profile after profile. A tile carries its profile's colour
+ * tiles in the favorites' one order, profiles mixed (`lists` is that one
+ * list). A tile carries its profile's colour
  * (`profileColor`); with favorites of more than one profile, or of another
  * than the default one, its label names the profile too.
  *
  * The grid takes the drags, gaps and edges included (a list has no box of its
  * own). A tab dragged over a tile joins it in a split, or goes between two
- * tiles, where a line marks its place; it takes the profile of that tile's
- * list. Off the tiles the place stays where the last tile said, or is after
+ * tiles, where a line marks its place; it keeps the profile it runs in.
+ * Off the tiles the place stays where the last tile said, or is after
  * the last tile when the tab was over none yet.
  */
 export function FavoriteLists({ ctx, lists }: { ctx: RowContext; lists: FavoriteList[] }) {
   const { state } = ctx;
   const { profiles } = state.sidebar;
-  const profile = (id: string) => profiles.find((p) => p.id === id);
-  const mixed = lists.length > 1 || lists.some((l) => !profile(l.profile_id)?.is_default);
-  const grid = lists.map((list) => ({ list, tiles: favoriteTiles(state, list) }));
+  const profile = (id: string | undefined) => profiles.find((p) => p.id === id);
+  // The profile a favorite runs in: that of the list it is kept in.
+  const profileOf = (tab: TabItem) => state.sidebar.favorites.find((f) => f.items.some((t) => t.id === tab.id))?.profile_id;
+  const shown = lists.flatMap((l) => l.items.map(profileOf));
+  const mixed = new Set(shown).size > 1 || shown.some((id) => !profile(id)?.is_default);
+  const grid = lists.map((list) => ({ list, tiles: favoriteTiles(state, list, profileOf) }));
   const listOf = (id: string | undefined) => grid.find((g) => g.list.profile_id === id);
   const [place, setPlace] = useState<FavPlace | null>(null);
   const [join, setJoin] = useState<FavJoin | null>(null);
@@ -146,7 +165,8 @@ export function FavoriteLists({ ctx, lists }: { ctx: RowContext; lists: Favorite
   };
   /** A tab the favorites take: nothing of the private space is kept. */
   const takes = (d: ReturnType<typeof dragging>): d is NonNullable<typeof d> =>
-    d?.kind === "tab" && (state.private_space !== ctx.spaceId || state.sidebar.favorites.some((f) => f.items.some((t) => t.id === d.id)));
+    // Several chosen tabs move among the tabs, not into the favorites.
+    d?.kind === "tab" && !d.several && (state.private_space !== ctx.spaceId || state.sidebar.favorites.some((f) => f.items.some((t) => t.id === d.id)));
   // What a drag shows. The tiles stay where they are: a line between two of
   // them marks where the carried one would go, and a tile it would join
   // previews the pair. A place left over from a drag that ended elsewhere
@@ -237,7 +257,7 @@ export function FavoriteLists({ ctx, lists }: { ctx: RowContext; lists: Favorite
           // Beside the page it joins, in that list, then into a split with it.
           const items = joined.items.filter((t) => t.id !== d.id);
           const at = items.findIndex((t) => t.id === join.cell) + (join.side === "right" ? 1 : 0);
-          send({ cmd: "move_tab", id: d.id, space: ctx.spaceId, section: "favorites", index: at, profile: joined.profile_id });
+          send({ cmd: "move_tab", id: d.id, space: ctx.spaceId, section: "favorites", index: at });
           send({ cmd: "split_insert", target: join.cell, tab: d.id, side: join.side });
         } else if (takes(d)) {
           // The index counts the list without what moves, as the app takes it
@@ -249,7 +269,7 @@ export function FavoriteLists({ ctx, lists }: { ctx: RowContext; lists: Favorite
             const moved = movedIds(d);
             const items = into.list.items.filter((t) => !moved.includes(t.id));
             const tile = to?.list === into.list.profile_id ? without(into.tiles, moved)[to.index] : undefined;
-            send({ cmd: "move_tab", id: d.id, space: ctx.spaceId, section: "favorites", index: tile ? items.findIndex((t) => tile.includes(t)) : items.length, profile: into.list.profile_id, split: d.pair });
+            send({ cmd: "move_tab", id: d.id, space: ctx.spaceId, section: "favorites", index: tile ? items.findIndex((t) => tile.includes(t)) : items.length, split: d.pair });
           }
         }
         leave();
@@ -267,8 +287,8 @@ export function FavoriteLists({ ctx, lists }: { ctx: RowContext; lists: Favorite
           flow={flow}
           before={before?.list === list.profile_id ? before.index : null}
           joining={joining?.list === list.profile_id ? joining : null}
-          color={profileColor(profiles, list.profile_id)}
-          profile={mixed ? (profile(list.profile_id)?.name ?? t("sidebar.profile.fallback")) : undefined}
+          color={(tab) => profileColor(profiles, profileOf(tab) ?? "")}
+          profile={(tab) => (mixed ? (profileName(profile(profileOf(tab))) ?? t("sidebar.profile.fallback")) : undefined)}
         />
       ))}
       {tipped && (
@@ -311,11 +331,12 @@ function asTile(tabs: TabItem[]): Tile[] {
 }
 
 /** The tiles of `list`: the favorites of one split are one tile, where the first of them stands, with its pages in reading order. */
-function favoriteTiles(state: UiState, list: FavoriteList): Tile[] {
+function favoriteTiles(state: UiState, list: FavoriteList, profileOf: (tab: TabItem) => string | undefined): Tile[] {
   return list.items.flatMap((t) => {
     const split = state.splits.find((s) => splitIds(s).includes(t.id));
     if (!split) return asTile([t]);
-    const pages = splitIds(split).flatMap((id) => list.items.find((x) => x.id === id) ?? []);
+    // Only favorites of one profile are one item of a split (`split_group` in the app).
+    const pages = splitIds(split).flatMap((id) => list.items.find((x) => x.id === id && profileOf(x) === profileOf(t)) ?? []);
     return list.items.find((x) => pages.includes(x)) === t ? asTile(pages) : [];
   });
 }
@@ -326,13 +347,13 @@ function without(tiles: Tile[], moved: string[]): Tile[] {
 }
 
 /**
- * The favorites of one profile: an icon per favorite, in the grid all
- * profiles share (`FavoriteLists`, which takes the drags). `before` is the
+ * The tiles of the favorites: an icon per favorite, in the one grid
+ * (`FavoriteLists`, which takes the drags). `before` is the
  * place a line marks for what is carried, before tile `before` of the
  * others, `joining` the tile it would join. `profile` is the profile's name
  * where the tiles say which one they are of, `color` its colour on each tile.
  */
-function Favorites({ ctx, list, tiles, flow, before, joining, profile, color }: { ctx: RowContext; list: FavoriteList; tiles: Tile[]; flow: FavFlow; before: number | null; joining: FavJoin | null; profile?: string; color?: string }) {
+function Favorites({ ctx, list, tiles, flow, before, joining, profile: profileOf, color: colorOf }: { ctx: RowContext; list: FavoriteList; tiles: Tile[]; flow: FavFlow; before: number | null; joining: FavJoin | null; profile: (tab: TabItem) => string | undefined; color: (tab: TabItem) => string | undefined }) {
   const { state } = ctx;
   const d = dragging();
   const moved = d ? movedIds(d) : [];
@@ -345,6 +366,8 @@ function Favorites({ ctx, list, tiles, flow, before, joining, profile, color }: 
   return (<>
     {tiles.map((tile) => {
       const page = (fav: TabItem) => {
+        const profile = profileOf(fav);
+        const color = colorOf(fav);
         const rt = state.runtime[fav.id];
         const unread = rt?.unread_count;
         const notes = [fav.panel && t("sidebar.favorites.panel"), rt?.shared && t("sidebar.favorites.shared"), unread && t("sidebar.tab_row.unread", { count: unread })].filter((note): note is string => !!note);
@@ -355,13 +378,16 @@ function Favorites({ ctx, list, tiles, flow, before, joining, profile, color }: 
           onClick: () => send(fav.panel ? { cmd: "toggle_web_panel", id: fav.id } : { cmd: "activate_tab", id: fav.id }),
           onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); flow.noTip(); ctx.openMenu(e.clientX, e.clientY, tabMenu(ctx, fav, "favorites", { x: e.screenX, y: e.screenY })); },
           // The name and the profile show in a label of the lists' own, sooner than the system's would.
-          onMouseEnter: (e: React.MouseEvent<HTMLElement>) => flow.tip(fav, e.currentTarget, profile, color, notes),
+          // The slim sidebar has no room for it: the system's label there.
+          onMouseEnter: (e: React.MouseEvent<HTMLElement>) => !ctx.slim && flow.tip(fav, e.currentTarget, profile, color, notes),
           onMouseLeave: flow.noTip,
+          title: ctx.slim ? [fav.title || hostOf(fav.url), profile, ...notes].filter(Boolean).join(" · ") : undefined,
           "aria-label": [fav.title || hostOf(fav.url), profile, ...notes].filter(Boolean).join(" · "),
           children: <><Favicon url={fav.url} src={rt?.favicon} loading={rt?.loading} />{!!unread && <span className="fav-unread" aria-hidden>{countLabel(unread)}</span>}</>,
         };
       };
       const [lead] = tile;
+      const color = colorOf(lead);
       const drag = {
         "data-profile": color ? true : undefined,
         style: color ? { ["--profile" as string]: color } : undefined,
@@ -430,32 +456,70 @@ export function TabRow({ ctx, tab, section, index, folderId, onDropAt }: {
     const split = ctx.splitAt.get(tab.id);
     return split ? <SplitRow ctx={ctx} split={split} owner={tab.id} index={index} onDropAt={onDropAt} /> : null;
   }
+  const place = section === "today" ? ctx.trees.get(tab.id) : undefined;
   return (
     <TabRowInner
       tab={tab}
       rt={ctx.state.runtime[tab.id]}
       active={ctx.state.active_tab === tab.id || ctx.state.web_panel === tab.id}
+      selected={ctx.selection.ids.has(tab.id)}
       renaming={ctx.renaming === tab.id}
       section={section}
       index={index}
       folderId={folderId}
       snoozable={isSmartItem(ctx.state, tab, folderId)}
       shareTarget={ctx.state.share_targets.includes(tab.id)}
+      isolated={isolated(ctx.state, ctx.spaceId, tab)}
+      depth={place?.depth ?? 0}
+      branch={place?.branch ?? 0}
+      folded={place?.folded ?? 0}
+      // Only while the menu's choice is what makes the tree.
+      treeMark={!!place && tab.tree === true && !tab.tree_parent && !ctx.state.settings.link_trees}
       ctx={ctx}
       onDropAt={onDropAt}
     />
   );
 }
 
+/** The tabs that are chosen themselves (not through their folder), in the order of the sidebar: what a drag of one of them moves. */
+function carried(ctx: RowContext): string[] {
+  const space = ctx.state.sidebar.spaces.find((sp) => sp.id === ctx.spaceId);
+  return chosen(space, ctx.selection.ids).tabs.map((x) => x.id).filter((id) => ctx.selection.ids.has(id));
+}
+
+/**
+ * An isolated tab: one of an ordinary space with a profile of its own, so it
+ * shares cookies and storage with nothing but what it opens. `"kept"` once
+ * its data is kept, `"forgotten"` while it goes with the tab, `null` for any
+ * other tab (the private space's are all isolated, and not marked).
+ */
+function isolated(state: UiState, spaceId: string, tab: TabItem): Isolation {
+  if (!tab.profile_id || spaceId === state.private_space) return null;
+  const profile = state.sidebar.profiles.find((p) => p.id === tab.profile_id);
+  return profile?.isolated ? (profile.ephemeral ? "forgotten" : "kept") : null;
+}
+
+type Isolation = "kept" | "forgotten" | null;
+
 interface InnerProps {
   tab: TabItem;
   rt: TabRuntime | undefined;
   active: boolean;
+  /** Chosen together with other tabs (`selection.ts`). */
+  selected: boolean;
   renaming: boolean;
   /** An item its smart folder got from its source: the row offers snooze in place of close. */
   snoozable: boolean;
   /** A page shares another tab: the row offers to share this one instead. */
   shareTarget: boolean;
+  /** Runs in a profile of its own (`isolated`): its icon sits in a dashed frame. */
+  isolated: Isolation;
+  /** How deep the Today tab is in its tree, how many tabs its branch holds and how many of those its collapse hides (`trees.ts`). */
+  depth: number;
+  branch: number;
+  folded: number;
+  /** A tree started from the tab's menu: the tree mark shows. */
+  treeMark: boolean;
   section: Section;
   index: number;
   folderId?: string;
@@ -466,7 +530,7 @@ interface InnerProps {
 // Re-render only when this row's own data changes, or what its menu reads
 // (spaces, the active tab, the pages on screen).
 const TabRowInner = memo(
-  function TabRowInner({ tab, rt, active, renaming, snoozable, shareTarget, section, index, folderId, ctx, onDropAt }: InnerProps) {
+  function TabRowInner({ tab, rt, active, selected, renaming, snoozable, shareTarget, isolated, depth, branch, folded, treeMark, section, index, folderId, ctx, onDropAt }: InnerProps) {
     // `left`/`right`: a tab hovers the middle and would open beside this one.
     const [over, setOver] = useState<"before" | "after" | Side | null>(null);
     // The user picks a time of their own to snooze until, in the title's place.
@@ -502,6 +566,27 @@ const TabRowInner = memo(
       if (section === "pinned" && e.detail > 0) setJustClosed(true);
       send({ cmd: "close_tab", id: tab.id });
     };
+    const icon = <Favicon url={tab.url} src={rt?.favicon} loading={rt?.loading} />;
+    // A box of its own around the icon: an isolated tab, in every sidebar width.
+    const ownIcon = isolated ? <span className="isolated-frame" title={t(`sidebar.tab_row.isolated_${isolated}`)}>{icon}</span> : icon;
+    // A tab with a branch: hovering turns its icon into the arrow that
+    // collapses the branch or shows it again. Not in the slim sidebar,
+    // where the icon is all there is to click.
+    const branchLabel = !tab.collapsed ? t("sidebar.tab_row.collapse_branch")
+      : folded > 0 ? t("sidebar.tab_row.expand_branch", { count: folded })
+      : t("sidebar.tab_menu.expand_branch");
+    const branchIcon = branch > 0 && !ctx.slim ? (
+      <button
+        className="branch-btn"
+        title={branchLabel}
+        aria-label={branchLabel}
+        aria-expanded={!tab.collapsed}
+        onClick={(e) => { e.stopPropagation(); send({ cmd: "set_collapsed", id: tab.id, collapsed: !tab.collapsed }); }}
+      >
+        {ownIcon}
+        <span className="branch-arrow">{tab.collapsed ? <ChevronRight width={13} height={13} /> : <ChevronDown width={13} height={13} />}</span>
+      </button>
+    ) : ownIcon;
     const joining = over === "left" || over === "right" ? findTab(ctx.state, dragging()?.id) : null;
     const preview = joining && [<SplitCell key={tab.id} tab={tab} rt={rt} />, <SplitCell key="ghost" tab={joining} rt={ctx.state.runtime[joining.id]} ghost />];
 
@@ -509,13 +594,20 @@ const TabRowInner = memo(
       <div
         className={"row drop"}
         data-active={active || undefined}
+        data-selected={selected || undefined}
+        data-select={snoozable ? undefined : tab.id}
         data-dev={(rt?.dev?.local && ctx.state.settings.developer.enabled) || undefined}
         data-unloaded={!rt?.loaded || undefined}
         data-before={over === "before" || undefined}
         data-after={over === "after" || undefined}
         data-split-preview={joining ? true : undefined}
         draggable={!renaming}
-        onDragStart={(e) => startDrag(e, { kind: "tab", id: tab.id })}
+        onDragStart={(e) => {
+          // One of several chosen tabs carries them all (`selection.ts`); a
+          // chosen folder stays where it is, with its tabs.
+          const together = selected ? carried(ctx) : [];
+          startDrag(e, together.length > 1 ? { kind: "tab", id: tab.id, group: together, several: true } : { kind: "tab", id: tab.id });
+        }}
         onDragEnd={endDrag}
         onDragOver={(e) => {
           const d = dragging();
@@ -545,6 +637,11 @@ const TabRowInner = memo(
         }}
         onClick={(e) => {
           if (renaming) return;
+          // With Ctrl, ⌘ or Shift the click chooses the tab, not opens it
+          // (`selection.ts`). An item of a smart folder is its source's: it
+          // is not chosen.
+          if (snoozable) ctx.selection.clear();
+          else if (ctx.selection.click(e, tab.id)) return;
           // A pinned tab that opens as a web panel: the click opens and closes it.
           if (tab.panel && section === "pinned") send({ cmd: "toggle_web_panel", id: tab.id });
           else if (e.altKey) send({ cmd: "add_split", id: tab.id });
@@ -559,10 +656,14 @@ const TabRowInner = memo(
         onMouseLeave={() => setJustClosed(false)}
         onContextMenu={(e) => {
           e.preventDefault();
+          // On one of several chosen tabs: the menu of them all. Elsewhere the menu is the row's, and nothing stays chosen.
+          if (selected && ctx.selection.ids.size > 1) return ctx.openMenu(e.clientX, e.clientY, selectionMenu(ctx));
+          ctx.selection.clear();
           ctx.openMenu(e.clientX, e.clientY, tabMenu(ctx, tab, section, { x: e.screenX, y: e.screenY }, snoozable));
         }}
-        title={tab.url}
+        title={ctx.slim ? `${tab.title || hostOf(tab.url)}\n${tab.url}` : tab.url}
         data-folder={folderId}
+        style={depth > 0 && !ctx.slim ? { marginLeft: treeIndent(depth) } : undefined}
       >
         {preview ? (
           over === "left" ? preview.reverse() : preview
@@ -575,11 +676,11 @@ const TabRowInner = memo(
               aria-label={t("sidebar.tab_row.back_to_home_label", { host: hostOf(tab.home_url!) })}
               onClick={(e) => { e.stopPropagation(); send({ cmd: "reset_tab", id: tab.id }); }}
             >
-              <Favicon url={tab.url} src={rt?.favicon} loading={rt?.loading} />
+              {ownIcon}
               <span className="home-arrow"><HomeArrow width={13} height={13} /></span>
             </button>
           ) : (
-            <Favicon url={tab.url} src={rt?.favicon} loading={rt?.loading} />
+            branchIcon
           )}
           {pickingTime ? (
             <SnoozeUntilInput
@@ -620,6 +721,14 @@ const TabRowInner = memo(
           )}
           {tab.panel && section === "pinned" && (
             <span className="panel-mark" data-open={active || undefined} title={t("sidebar.tab_row.web_panel")} aria-label={t("sidebar.tab_row.web_panel")} />
+          )}
+          {tab.collapsed && folded > 0 && section === "today" && (
+            <span className="branch-count" aria-hidden>{folded}</span>
+          )}
+          {treeMark && (
+            <span className="tree-mark" title={t("sidebar.tab_row.tree")} aria-label={t("sidebar.tab_row.tree")}>
+              <TreeIcon width={12} height={12} />
+            </span>
           )}
           {tab.keep_active && section === "today" && (
             <span className="kept" title={t("sidebar.tab_row.kept_active")} aria-label={t("sidebar.tab_row.kept_active_label")}>
@@ -696,7 +805,10 @@ const TabRowInner = memo(
     );
   },
   (a, b) =>
-    a.tab === b.tab && a.rt === b.rt && a.active === b.active && a.renaming === b.renaming && a.snoozable === b.snoozable && a.shareTarget === b.shareTarget &&
+    a.tab === b.tab && a.rt === b.rt && a.active === b.active && a.renaming === b.renaming &&
+    // A chosen row's menu is that of all the chosen tabs.
+    a.selected === b.selected && (!a.selected || a.ctx.selection.ids === b.ctx.selection.ids) && a.snoozable === b.snoozable && a.shareTarget === b.shareTarget && a.isolated === b.isolated &&
+    a.depth === b.depth && a.branch === b.branch && a.folded === b.folded && a.treeMark === b.treeMark &&
     a.section === b.section && a.index === b.index && a.folderId === b.folderId &&
     a.ctx.spaceId === b.ctx.spaceId && a.ctx.state.sidebar.spaces === b.ctx.state.sidebar.spaces &&
     a.ctx.state.active_tab === b.ctx.state.active_tab && a.ctx.state.panes === b.ctx.state.panes,
@@ -790,6 +902,7 @@ function takesFolder(state: UiState, target: string, dragged: string): boolean {
 /** A folder's row with what it holds below; `parentId`: the folder it is in. */
 export function FolderRow({ ctx, folder, index, depth, parentId, onDropAt }: { ctx: RowContext; folder: Folder; index: number; depth: number; parentId?: string; onDropAt: (index: number) => void }) {
   const [open, setOpen] = useState(() => localStorage.getItem("folder:" + folder.id) !== "closed");
+  const selected = ctx.selection.ids.has(folder.id);
   // The app skips the tabs of closed folders on Ctrl+Tab.
   useEffect(() => {
     send({ cmd: "set_folder_open", id: folder.id, open });
@@ -830,7 +943,12 @@ export function FolderRow({ ctx, folder, index, depth, parentId, onDropAt }: { c
       { label: t("sidebar.folder_menu.copy_share_link"), onClick: () => send({ cmd: "share_folder", id: folder.id }) },
     ],
     // To the top of Pinned there.
-    place: [moveRow(ctx, (sp) => send({ cmd: "move_folder", id: folder.id, space: sp.id, index: 0 }))],
+    place: [
+      // A bookmark folder beside it or in its place, with what it holds. A smart folder fills itself.
+      !smart && { label: t("sidebar.folder_menu.add_to_bookmarks"), onClick: () => send({ cmd: "add_bookmark", id: folder.id }) },
+      !smart && { label: t("sidebar.folder_menu.move_to_bookmarks"), onClick: () => send({ cmd: "move_to_bookmarks", id: folder.id }) },
+      moveRow(ctx, (sp) => send({ cmd: "move_folder", id: folder.id, space: sp.id, index: 0 })),
+    ],
     view: [{ label: open ? t("sidebar.folder_menu.collapse") : t("sidebar.folder_menu.expand"), onClick: toggle }],
     edit: [
       { label: t("sidebar.folder_menu.rename"), onClick: () => ctx.setRenaming(folder.id) },
@@ -857,6 +975,8 @@ export function FolderRow({ ctx, folder, index, depth, parentId, onDropAt }: { c
     <div>
       <div
         className="row drop"
+        data-selected={selected || undefined}
+        data-select={smart ? undefined : folder.id}
         data-active={over === "inside" || undefined}
         data-before={over === "before" || undefined}
         data-after={over === "after" || undefined}
@@ -890,17 +1010,25 @@ export function FolderRow({ ctx, folder, index, depth, parentId, onDropAt }: { c
           const zone = over;
           setOver(null);
           if (!d || !zone) return;
-          if (d.kind === "tab") send({ cmd: "move_tab", id: d.id, space: ctx.spaceId, section: "pinned", index: 0, folder: folder.id, split: d.pair });
+          if (d.kind === "tab") dropTab(d, { space: ctx.spaceId, section: "pinned", index: 0, folder: folder.id });
           else if (zone === "inside") send({ cmd: "move_folder", id: d.id, index: 0, folder: folder.id });
           else onDropAt(zone === "before" ? index : index + 1);
           endDrag();
         }}
         onClick={(e) => {
-          if (!renaming && !movedUnder(e)) toggle();
+          if (renaming || movedUnder(e)) return;
+          // With Ctrl, ⌘ or Shift the click chooses the folder and so its tabs;
+          // not a smart folder, whose items are its source's.
+          if (smart) ctx.selection.clear();
+          else if (ctx.selection.click(e, folder.id)) return;
+          toggle();
         }}
         onDoubleClick={(e) => !movedUnder(e) && ctx.setRenaming(folder.id)}
         onContextMenu={(e) => {
           e.preventDefault();
+          // On one of several chosen rows: the menu of them all.
+          if (selected && ctx.selection.ids.size > 1) return ctx.openMenu(e.clientX, e.clientY, selectionMenu(ctx));
+          ctx.selection.clear();
           menuAt.current = { x: e.clientX, y: e.clientY };
           ctx.openMenu(e.clientX, e.clientY, menu);
         }}
@@ -946,7 +1074,7 @@ export function FolderRow({ ctx, folder, index, depth, parentId, onDropAt }: { c
         {!open && count > 0 && <span className="meta">{count}</span>}
       </div>
       {open && (
-        <div style={{ paddingLeft: depth < 2 ? 16 : 8 }}>
+        <div className="folder-kids" style={{ paddingLeft: ctx.slim ? 0 : depth < 2 ? 16 : 8 }}>
           <NodeList ctx={ctx} nodes={folder.children} depth={depth + 1} folderId={folder.id} />
           {showSnoozed && snoozed.map((s) => <SnoozedRow key={s.url} folderId={folder.id} item={s} />)}
         </div>
@@ -959,12 +1087,17 @@ export function countTabs(nodes: SidebarNode[]): number {
   return nodes.reduce((n, x) => n + (x.kind === "tab" ? 1 : countTabs(x.children)), 0);
 }
 
+/** How many folders `nodes` hold, folders inside folders included. */
+export function countFolders(nodes: SidebarNode[]): number {
+  return nodes.reduce((n, x) => n + (x.kind === "folder" ? 1 + countFolders(x.children) : 0), 0);
+}
+
 /** What is being dragged goes to place `index` of `nodes`: the pinned items of space `spaceId`, or of its folder `folderId`. */
 export function dropAmongPinned(spaceId: string, nodes: SidebarNode[], folderId: string | undefined, index: number) {
   const d = dragging();
   if (!d) return;
   const at = indexAfterTaking(nodes, movedIds(d), index);
-  if (d.kind === "tab") send({ cmd: "move_tab", id: d.id, space: spaceId, section: "pinned", index: at, folder: folderId, split: d.pair });
+  if (d.kind === "tab") dropTab(d, { space: spaceId, section: "pinned", index: at, folder: folderId });
   else send({ cmd: "move_folder", id: d.id, index: at, folder: folderId });
 }
 
@@ -1008,6 +1141,14 @@ export function SplitRow({ ctx, split, owner, index, onDropAt }: { ctx: RowConte
   // stand with the row; nothing of the private space is kept.
   const today = !!owner && ctx.state.sidebar.spaces.some((sp) => sp.id === ctx.spaceId && sp.today.some((t) => t.id === owner));
   const kept = !!owner && ctx.state.private_space !== ctx.spaceId;
+  // The pages that are tabs of this space: those can be chosen (`selection.ts`).
+  const space = ctx.state.sidebar.spaces.find((sp) => sp.id === ctx.spaceId);
+  const here = (id: string) => !!space && findTabInSpace(space, id) !== null;
+  // A Today tab with a branch shows it again or hides it from here too.
+  const branchOf = owner && today ? space?.today.find((t) => t.id === owner) : undefined;
+  const place = branchOf && ctx.trees.get(branchOf.id);
+  const branch = !!branchOf && (place?.branch ?? 0) > 0;
+  const depth = place ? place.depth : 0;
   const menu = (e: React.MouseEvent, id: string) => {
     e.preventDefault();
     ctx.openMenu(e.clientX, e.clientY, menuOf({
@@ -1020,12 +1161,14 @@ export function SplitRow({ ctx, split, owner, index, onDropAt }: { ctx: RowConte
         { label: t("sidebar.tab_menu.separate_all"), onClick: () => send({ cmd: "separate_all", id }) },
         onScreen && { label: t("sidebar.split_menu.even_out"), onClick: () => send({ cmd: "split_equalize", path: [] }) },
         onScreen && { label: t("sidebar.split_menu.grid"), onClick: () => send({ cmd: "split_grid" }) },
+        branch && { label: branchOf.collapsed ? t("sidebar.tab_menu.expand_branch") : t("sidebar.tab_menu.collapse_branch"), onClick: () => send({ cmd: "set_collapsed", id: branchOf.id, collapsed: !branchOf.collapsed }) },
       ],
     }));
   };
   return (
     <div
       className="split-row drop"
+      style={depth > 0 && !ctx.slim ? { marginLeft: treeIndent(depth) } : undefined}
       data-on-screen={onScreen || undefined}
       data-before={over === "before" || undefined}
       data-after={over === "after" || undefined}
@@ -1097,9 +1240,25 @@ export function SplitRow({ ctx, split, owner, index, onDropAt }: { ctx: RowConte
             tab={tab}
             rt={ctx.state.runtime[id]}
             active={onScreen && id === ctx.state.active_tab}
-            onClick={(e) => !movedUnder(e) && send({ cmd: "activate_tab", id })}
+            selected={ctx.selection.ids.has(id)}
+            selectable={here(id)}
+            onClick={(e) => {
+              if (movedUnder(e)) return;
+              // A favorite in the split is no tab of the space: it is not chosen.
+              if (!here(id)) ctx.selection.clear();
+              else if (ctx.selection.click(e, id)) return;
+              send({ cmd: "activate_tab", id });
+            }}
             onAuxClick={(e) => e.button === 1 && !movedUnder(e) && send({ cmd: "remove_split", id })}
-            onContextMenu={(e) => menu(e, id)}
+            onContextMenu={(e) => {
+              // On one of several chosen rows: the menu of them all.
+              if (ctx.selection.ids.has(id) && ctx.selection.ids.size > 1) {
+                e.preventDefault();
+                return ctx.openMenu(e.clientX, e.clientY, selectionMenu(ctx));
+              }
+              ctx.selection.clear();
+              menu(e, id);
+            }}
             onRemove={() => send({ cmd: "remove_split", id })}
           />
         );
@@ -1110,10 +1269,14 @@ export function SplitRow({ ctx, split, owner, index, onDropAt }: { ctx: RowConte
 }
 
 /** One page of a split row; `ghost`: where a dragged tab would land. */
-function SplitCell({ tab, rt, active, ghost, lifted, onRemove, ...events }: {
+function SplitCell({ tab, rt, active, selected, selectable, ghost, lifted, onRemove, ...events }: {
   tab: TabItem;
   rt: TabRuntime | undefined;
   active?: boolean;
+  /** Chosen together with other rows (`selection.ts`). */
+  selected?: boolean;
+  /** A tab of the space, which can be chosen; not a favorite that shares the split. */
+  selectable?: boolean;
   ghost?: boolean;
   /** Being dragged: its place stays, empty. */
   lifted?: boolean;
@@ -1123,7 +1286,7 @@ function SplitCell({ tab, rt, active, ghost, lifted, onRemove, ...events }: {
   onContextMenu?: (e: React.MouseEvent) => void;
 }) {
   return (
-    <div className="split-cell" data-cell={ghost ? undefined : tab.id} data-ghost={ghost || undefined} data-lifted={lifted || undefined} data-active={active || undefined} data-unloaded={!ghost && !rt?.loaded ? true : undefined} title={tab.url} {...events}>
+    <div className="split-cell" data-select={!ghost && selectable ? tab.id : undefined} data-selected={selected || undefined} data-cell={ghost ? undefined : tab.id} data-ghost={ghost || undefined} data-lifted={lifted || undefined} data-active={active || undefined} data-unloaded={!ghost && !rt?.loaded ? true : undefined} title={tab.url} {...events}>
       <Favicon url={tab.url} src={rt?.favicon} loading={rt?.loading} />
       <span className="title">{tab.title || hostOf(tab.url)}</span>
       {!ghost && <UnreadCount count={rt?.unread_count} />}

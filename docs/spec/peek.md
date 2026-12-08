@@ -53,9 +53,9 @@ it as a tab, or put it beside the current tab in split view.
 - While a peek is open, reload, back and forward (the sidebar's buttons and
   the menu bar's commands), zoom, Copy Link, the capture tool, developer
   tools and extension popups act on the peeked page. `Cmd+W` closes the
-  peek; the tab behind it stays open. `Cmd+D` does nothing while a peek is
-  in front. The sidebar's back and forward buttons are lit by the peek's
-  own history.
+  peek; the tab behind it stays open. `Cmd+D` and `Cmd+Shift+B` do nothing
+  while a peek is in front. The sidebar's back and forward buttons are lit
+  by the peek's own history.
 - A new address for the tab (`Cmd+L`) and adding a page to a split close
   the peek.
 
@@ -64,7 +64,7 @@ it as a tab, or put it beside the current tab in split view.
 | Action | How | Result |
 |---|---|---|
 | Close | `Esc`, a click on the dimmed area, the close button | The page is dropped: not archived, nothing saved |
-| Keep as tab | `Cmd+O`, "Open as tab", "Keep" in the sidebar | A Today tab at the top of the active space |
+| Keep as tab | `Cmd+O`, "Open as tab", "Keep" in the sidebar | A new Today tab of the active space, at the top or bottom as new tabs go (`sidebar.md`) |
 | Open in split view | The split button | A Today tab right of the current tab |
 
 - On macOS and Linux the buttons are a column of round buttons right of

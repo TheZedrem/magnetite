@@ -6,10 +6,10 @@
 // lists what only other profiles have with a button that opens its store
 // page in the profile chosen.
 import { useEffect, useState } from "react";
-import { send, type ExtensionInfo } from "../bridge";
+import { profileName, send, type ExtensionInfo } from "../bridge";
 import { language, t } from "../i18n";
 import { Field, Group, Switch } from "./fields";
-import { ProfilePick, profileName } from "./SpacesSection";
+import { ProfilePick } from "./SpacesSection";
 import type { Info } from "./types";
 
 export function ExtensionsSection({ info, reload }: { info: Info; reload: () => Promise<unknown> }) {
@@ -19,12 +19,12 @@ export function ExtensionsSection({ info, reload }: { info: Info; reload: () => 
     const again = window.setInterval(() => document.visibilityState === "visible" && void reload(), 3000);
     return () => window.clearInterval(again);
   }, [reload]);
-  const profiles = info.profiles.filter((p) => !p.ephemeral);
+  const profiles = info.profiles.filter((p) => !p.ephemeral && !p.isolated);
   const several = profiles.length > 1;
   const inFront = info.spaces.find((s) => s.id === info.active_space)?.profile_id;
   const [chosen, setChosen] = useState<string>();
   const profile = (profiles.find((p) => p.id === chosen) ?? profiles.find((p) => p.id === inFront) ?? profiles.find((p) => p.is_default))?.id;
-  const name = profileName(profiles.find((p) => p.id === profile));
+  const name = profileName(profiles.find((p) => p.id === profile)) ?? t("spaces.profile_name.gone");
   const own = info.profile_extensions.find((x) => x.profile === profile);
   const here = own?.extensions ?? [];
   // The pins of the profile chosen; a change shows at once, the app's answer follows.
@@ -43,7 +43,7 @@ export function ExtensionsSection({ info, reload }: { info: Info; reload: () => 
     for (const extension of extensions) {
       if (here.some((e) => e.id === extension.id)) continue;
       const entry = elsewhere.get(extension.id) ?? { extension, inProfiles: [] };
-      entry.inProfiles.push(profileName(profiles.find((p) => p.id === other)));
+      entry.inProfiles.push(profileName(profiles.find((p) => p.id === other)) ?? t("spaces.profile_name.gone"));
       elsewhere.set(extension.id, entry);
     }
   }
@@ -70,7 +70,7 @@ export function ExtensionsSection({ info, reload }: { info: Info; reload: () => 
         )}
       </Field>
       {missing.length > 0 && (
-        <Field label={t("extensions.elsewhere.label")} hint={t("extensions.elsewhere.hint", { profile: name })}>
+        <Field label={t("extensions.elsewhere.label")} hint={t("extensions.elsewhere.hint", { profile: name })} help={t("extensions.elsewhere.hint_help", { profile: name })}>
           <div className="list">
             {missing.map(({ extension: e, inProfiles }) => (
               <div key={e.id} className="list-row" data-search-row>

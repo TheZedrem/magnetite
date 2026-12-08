@@ -24,18 +24,36 @@ export const Reload = icon(L.RotateCw);
 export const Reset = icon(L.RotateCcw);
 export const SidebarIcon = icon(L.PanelLeft);
 export const Close = icon(L.X);
-/** The bar before a docked web panel (Empty.tsx): put the panel away. */
 /** The private space. */
 export const MaskIcon = icon(L.VenetianMask);
+/** An isolated tab: a box of its own, as its row's dashed frame. */
+export const IsolatedIcon = icon(L.SquareDashed);
 /** The top bar's maximize button (Linux, Windows). */
 export const Maximize = icon(L.Square, { size: 13 });
 export const ChevronDown = icon(L.ChevronDown);
+export const ChevronUp = icon(L.ChevronUp);
+export const ChevronRight = icon(L.ChevronRight);
+export const TreeIcon = icon(L.ListTree);
+/** The find bar's options: match case, whole word, diacritics, regular expression. */
+export const CaseIcon = icon(L.CaseSensitive);
+export const WholeWordIcon = icon(L.WholeWord);
+/** A small "a" with an accent over it: Lucide has no icon for diacritics. */
+export const DiacriticsIcon = icon(
+  L.createLucideIcon("diacritics", [
+    ["circle", { cx: "11", cy: "15", r: "4", key: "bowl" }],
+    ["path", { d: "M15 11v8", key: "stem" }],
+    ["path", { d: "m10.5 8 3-4", key: "acute" }],
+  ]),
+);
+export const RegexIcon = icon(L.Regex);
+export const PinIcon = icon(L.Pin);
 export const Plus = icon(L.Plus);
 export const BookmarkIcon = icon(L.Bookmark);
 export const KeepActiveIcon = icon(L.Zap);
 export const Minus = icon(L.Minus);
 export const Check = icon(L.Check);
 export const Archive = icon(L.Archive);
+export const Trash = icon(L.Trash2);
 export const HistoryIcon = icon(L.History);
 export const DownloadIcon = icon(L.Download);
 export const FileIcon = icon(L.File);
@@ -44,7 +62,7 @@ export const Search = icon(L.Search);
 export const Arrow = icon(L.ArrowUpRight);
 export const Command = icon(L.Command);
 export const Dots = icon(L.Ellipsis);
-export const Pin = icon(L.Pin);
+export const StarIcon = icon(L.Star);
 export const Play = icon(L.Play, filled);
 export const Pause = icon(L.Pause, filled);
 export const SkipBack = icon(L.SkipBack, filled);

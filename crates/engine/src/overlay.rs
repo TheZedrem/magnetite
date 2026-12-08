@@ -4,8 +4,8 @@
 //! sized to its content). At most one exists; it closes when its task is done.
 //! The quick search is the palette in a window of its own (not the frame's
 //! child), on the screen with the pointer and above other apps' windows.
-//! The notification panel (`notifications.rs`) is built the same way but
-//! has a slot of its own.
+//! The notification panel (`notifications.rs`) and the find bar
+//! (`find.rs`) are built the same way but have slots of their own.
 
 use cef::*;
 
@@ -239,6 +239,8 @@ pub(crate) enum Slot {
     Overlay,
     /// The notification panel: never takes the keyboard.
     Notifications,
+    /// The find bar (`find.rs`).
+    Find,
 }
 
 impl Slot {
@@ -246,6 +248,7 @@ impl Slot {
         match self {
             Self::Overlay => &mut inner.overlay,
             Self::Notifications => &mut inner.notifications,
+            Self::Find => &mut inner.find.window,
         }
     }
 }
@@ -277,6 +280,11 @@ wrap_window_delegate! {
             {
                 crate::mac::mark_as_part(window.window_handle());
                 crate::mac::no_key_loop_focus(window.window_handle());
+            }
+            // A find bar whose page went while it was being made.
+            if self.slot == Slot::Find && Engine::global().find_page().is_none() {
+                window.close();
+                return;
             }
             *self.slot.get(&mut Engine::global().lock()) = Some(window.clone());
             if self.slot == Slot::Notifications {
@@ -312,12 +320,20 @@ wrap_window_delegate! {
         }
         fn on_window_destroyed(&self, window: Option<&mut Window>) {
             let engine = Engine::global();
-            let mut inner = engine.lock();
-            let slot = self.slot.get(&mut inner);
-            if let (Some(w), Some(open)) = (window, slot.as_ref())
-                && View::from(open).is_same(Some(&mut View::from(&*w))) != 0
-            {
-                *slot = None;
+            let open = {
+                let mut inner = engine.lock();
+                let slot = self.slot.get(&mut inner);
+                let open = matches!((window, slot.as_ref()), (Some(w), Some(open))
+                    if View::from(open).is_same(Some(&mut View::from(&*w))) != 0);
+                if open {
+                    *slot = None;
+                }
+                open
+            };
+            // A find bar closed another way than `close_find` (Alt+F4, the
+            // window manager): its search ends with it.
+            if open && self.slot == Slot::Find {
+                engine.close_find(false);
             }
         }
         fn parent_window(

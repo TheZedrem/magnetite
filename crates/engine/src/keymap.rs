@@ -19,12 +19,14 @@ const MAC: bool = cfg!(target_os = "macos");
 #[serde(rename_all = "snake_case")]
 pub enum Action {
     NewTab,
+    NewIsolatedTab,
     FocusAddress,
     CloseTab,
     ReopenClosed,
     NextTab,
     PrevTab,
     TogglePin,
+    ToggleTree,
     NewSplit,
     NewWindow,
     CloseWindow,
@@ -39,13 +41,16 @@ pub enum Action {
     WebPanel,
     SitePanel,
     CopyLink,
+    BookmarkPage,
     Capture,
     Find,
     FindNext,
     FindPrevious,
     Print,
+    Bookmarks,
     History,
     Downloads,
+    Archive,
     Settings,
     ToggleDevTools,
     DevConsole,
@@ -57,14 +62,16 @@ pub enum Action {
 impl Action {
     /// Every action, in the order Settings lists them. Of two actions on
     /// the same keys the earlier one gets them.
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 39] = [
         Self::NewTab,
+        Self::NewIsolatedTab,
         Self::FocusAddress,
         Self::CloseTab,
         Self::ReopenClosed,
         Self::NextTab,
         Self::PrevTab,
         Self::TogglePin,
+        Self::ToggleTree,
         Self::NewSplit,
         Self::NewWindow,
         Self::CloseWindow,
@@ -79,13 +86,16 @@ impl Action {
         Self::WebPanel,
         Self::SitePanel,
         Self::CopyLink,
+        Self::BookmarkPage,
         Self::Capture,
         Self::Find,
         Self::FindNext,
         Self::FindPrevious,
         Self::Print,
+        Self::Bookmarks,
         Self::History,
         Self::Downloads,
+        Self::Archive,
         Self::Settings,
         Self::ToggleDevTools,
         Self::DevConsole,
@@ -98,12 +108,14 @@ impl Action {
     pub fn shortcut(self) -> Shortcut {
         match self {
             Self::NewTab => Shortcut::NewTab,
+            Self::NewIsolatedTab => Shortcut::NewIsolatedTab,
             Self::FocusAddress => Shortcut::FocusAddress,
             Self::CloseTab => Shortcut::CloseTab,
             Self::ReopenClosed => Shortcut::ReopenClosed,
             Self::NextTab => Shortcut::NextTab,
             Self::PrevTab => Shortcut::PrevTab,
             Self::TogglePin => Shortcut::TogglePin,
+            Self::ToggleTree => Shortcut::ToggleTree,
             Self::NewSplit => Shortcut::NewSplit,
             Self::NewWindow => Shortcut::NewWindow,
             Self::CloseWindow => Shortcut::CloseWindow,
@@ -118,13 +130,16 @@ impl Action {
             Self::WebPanel => Shortcut::WebPanel,
             Self::SitePanel => Shortcut::SitePanel,
             Self::CopyLink => Shortcut::CopyLink,
+            Self::BookmarkPage => Shortcut::BookmarkPage,
             Self::Capture => Shortcut::Capture,
             Self::Find => Shortcut::Find,
             Self::FindNext => Shortcut::FindNext,
             Self::FindPrevious => Shortcut::FindPrevious,
             Self::Print => Shortcut::Print,
+            Self::Bookmarks => Shortcut::Bookmarks,
             Self::History => Shortcut::History,
             Self::Downloads => Shortcut::Downloads,
+            Self::Archive => Shortcut::Archive,
             Self::Settings => Shortcut::Settings,
             Self::ToggleDevTools => Shortcut::ToggleDevTools,
             Self::DevConsole => Shortcut::DevPanel(DevPanel::Console),
@@ -147,6 +162,7 @@ impl Action {
     pub fn default_first(self) -> First {
         match self {
             Self::NewTab
+            | Self::NewIsolatedTab
             | Self::FocusAddress
             | Self::CloseTab
             | Self::ReopenClosed
@@ -172,6 +188,9 @@ impl Action {
     fn default_keys(self, mac: bool) -> Option<&'static str> {
         Some(match self {
             Self::NewTab => "primary+T",
+            // Ctrl+Alt+T opens a terminal on many Linux desktops.
+            Self::NewIsolatedTab if mac => "primary+alt+T",
+            Self::NewIsolatedTab => "primary+shift+E",
             Self::FocusAddress => "primary+L",
             Self::CloseTab => "primary+W",
             Self::ReopenClosed => "primary+shift+T",
@@ -194,17 +213,23 @@ impl Action {
             Self::WebPanel => "primary+alt+P",
             Self::SitePanel => "primary+shift+O",
             Self::CopyLink => "primary+shift+C",
+            // Cmd+D, the key other browsers bookmark with, pins.
+            Self::BookmarkPage => "primary+shift+B",
             Self::Capture => "primary+shift+2",
             Self::Find => "primary+F",
             Self::FindNext => "primary+G",
             Self::FindPrevious => "primary+shift+G",
             Self::Print => "primary+P",
+            Self::Bookmarks => "primary+B",
             Self::History if mac => "primary+Y",
             Self::History => "primary+H",
             Self::Downloads if mac => "primary+alt+L",
             Self::Downloads => "primary+J",
+            Self::Archive => "primary+shift+A",
             Self::Settings if mac => "primary+,",
-            Self::Settings => return None,
+            // Keys of the user's choice. For trees: every free combination
+            // is some page's or system's.
+            Self::Settings | Self::ToggleTree => return None,
             Self::ToggleDevTools if mac => "primary+alt+I",
             Self::ToggleDevTools => "primary+shift+I",
             Self::DevConsole if mac => "primary+alt+J",
@@ -627,6 +652,19 @@ impl Overrides {
     /// no action (a space).
     pub fn release(&mut self, combo: Combo) {
         self.take_from_others(None, combo);
+    }
+
+    /// Keys a space has (`combo`) that an action has only by default: the
+    /// default came with a later version than the space's keys (a space
+    /// given an action's keys takes them, `release`), so the space keeps
+    /// them and the action gets none.
+    pub fn yield_default(&mut self, combo: Combo) {
+        let combo = combo.here();
+        for action in Action::ALL {
+            if !self.0.contains_key(&action) && action.default_combo() == Some(combo) {
+                self.0.insert(action, None);
+            }
+        }
     }
 
     /// Every action but `keeper` that has `combo` gets no keys: all of

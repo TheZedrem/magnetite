@@ -69,7 +69,8 @@ A row above the page holds, from left to right:
   to the page, and so does `Esc`, which leaves the page where it is and
   the field showing its address again.
 - The copied link is the one Copy Link gives: without tracking parameters
-  while Settings → "Remove trackers from copied links" is on.
+  while Settings → "Remove trackers from copied links" is on. Copied by key or
+  from the menu bar, the link button shows the tick too.
 - The page runs in the profile of the space in front of the main window
   when it opens, like a peek opened by a link from another app.
 - A link in the page navigates it. A link that asks for a new tab or window
@@ -79,16 +80,17 @@ A row above the page holds, from left to right:
   Reload, back, forward, zoom, find, Copy Link, Print and developer tools, by key
   or from the menu bar, act on the mini window's page; `Cmd+L` goes to its
   address field. Developer tools open
-  in a window of their own. Every other Magnetite shortcut brings the main
-  window to the front and acts there.
+  in a window of their own. `Cmd+Shift+B` (bookmark the page) does nothing
+  there. Every other Magnetite shortcut brings the main window to the front
+  and acts there.
 - A page that asks for a permission (location, notifications, camera…)
   asks with Chromium's own prompt in the mini window; the notification
   panel belongs to the main window.
 
 ## Moving into a space
 
-"Open in <space>", the menu or `Cmd+O` makes the page a Today tab at the
-top of that space. The page keeps its window, so it does not reload, and
+"Open in <space>", the menu or `Cmd+O` makes the page a new Today tab of
+that space, at the top or bottom as new tabs go (`sidebar.md`). The page keeps its window, so it does not reload, and
 the tab knows at once what the page was doing (history, media, connection),
 as a kept peek does. It stays in its profile, also when that is not the
 space's. The main window comes to the front with the tab active, switching
@@ -104,8 +106,8 @@ window.
 
 A mini window lives in memory only: it is not written to `state.json`, not
 synced, and gone when Magnetite quits. Its page uses the profile's cookies
-and cache like any tab, and its visits go into the history like a tab's
-(`history.md`); a private profile's leave none. The choice for links from
+and cache like any tab, and its visits go into its profile's history like
+a tab's (`history.md`); a private profile's leave none. The choice for links from
 other apps is `settings.external_links` (`"tab"`, `"peek"` or `"mini"`) in
 `<data-dir>/state.json`; it syncs between devices (`sync.md`). The quick
 search switch is `settings.quick_search`, this device's own.

@@ -10,7 +10,7 @@ Settings.
 
 | Place | What it offers |
 |---|---|
-| Sidebar, top row | Pinned extensions, after the sidebar button. Click: open the extension. Right-click: "Options" (if it has some), "Remove from Sidebar" ("Remove from Top Bar" while the top bar holds the icons) |
+| Sidebar, top row | Pinned extensions, after the sidebar button. Click: open the extension. Right-click: "Options" (if it has some), "Manage extension", "Remove from Sidebar" ("Remove from Top Bar" while the top bar holds the icons) |
 | Sidebar, extension bar | With Settings → Appearance → "Extension bar" on: the same icons in a row of their own below the address, not in the top row. A button at its right edge lists the extensions without an icon |
 | Top bar | The same icons, after the address. A button after them lists the extensions without an icon |
 | Menu bar → Extensions (macOS) | Every extension (click opens it), "Show in Sidebar" to pin or unpin each, "Manage Extensions…", "Chrome Web Store…" |
@@ -39,7 +39,7 @@ Settings.
   in the profile chosen, so what is installed, turned off or removed there
   counts for it. The switches are the pins of the profile chosen. With one profile and several
   spaces the page says that all spaces share its extensions.
-- A private profile (a space or favorite set to "Private" and the tabs of the
+- A private profile (a favorite set to "Private", and the tabs of the
   private space, `spaces.md`) has no extensions of its own. Those of the
   default profile with "Allow in Incognito" switched on (Manage extensions
   → Details) run in it and are listed, without "Options"; the others do not
@@ -68,7 +68,7 @@ Settings.
   as tabs. `--load-extension <dir>` (repeatable) loads an unpacked one.
 - Manifest V2 extensions install and run as Manifest V3 ones do. Chromium
   switches them off; Magnetite's CEF leaves them on
-  (`extension-manifest-v2.patch` in magnetite-cef). The Chrome Web Store
+  (`extension-manifest-v2.patch` in Magnetite's CEF). The Chrome Web Store
   no longer offers them, so one is loaded unpacked: "Developer mode" and
   "Load unpacked" on Manage extensions, or `--load-extension`. Both of
   Manifest V2's toolbar actions, `browser_action` and `page_action`, put
@@ -98,15 +98,21 @@ Settings.
   opens the same way on macOS and is told the page's address, but the
   extension does not reach the page: nothing is filled in.
 - That page is also what Chromium tells the extension when it asks for
-  the tab in front (the active tab of the window focused last): to
-  Chromium every page is a window of its own, and the page is made the one
-  focused last as its action runs. Between two actions an extension that
-  asks in the background is told the page of the last action; on macOS a
-  click into a page or choosing a tab makes it the one focused last too, on
+  the tab in front (the active tab of the window focused last). To
+  extensions a Magnetite window is one window, and its active tab is the
+  page it shows. Which window was focused last goes by its pages: the page
+  is made the one focused last as its action runs, and on macOS a click
+  into a page or choosing a tab makes it the one focused last too, on
   Linux it does not.
 - With no page open, a notice asks to open one first.
 - "Options" opens the extension's options page as a tab, in the profile of
   the page in front, where the extension is installed.
+- "Manage extension" opens the extension's details on Chromium's extensions
+  page (`chrome://extensions/?id=<id>`) as a tab, in the profile it is
+  installed in: that of the page in front, or the default profile behind a
+  private one. There are its site access, its permissions, "Allow in
+  Incognito", removing it and, for one from the Chrome Web Store, its page
+  there.
 - Pages an extension opens itself (a welcome page, `chrome.tabs.create`, a
   normal window) open as Magnetite tabs in the profile they came from (on
   Linux, an options page meant to open in a tab stays a window, see
@@ -114,26 +120,79 @@ Settings.
   window of its own, as in other browsers.
 - A tab from `chrome.tabs.create` is the tab the extension got back: its id
   stays good for `chrome.tabs.get`, `update` and `remove`, and
-  `active: false` opens it in the background, marked unread. To Chromium
-  every page is a window holding one tab, so `index` counts in the window
-  of one page (the one named with `windowId`, else the page in front): 0
-  opens the tab right above that page, 1 or more right below it, in the
-  same list; next to a pinned page or a favorite it stays at the top of
-  Today. `pinned: true` opens it among the space's pinned tabs, beside
+  `active: false` opens it in the background, marked unread. Every page is
+  index 0 of its window to extensions, so `index` counts from one page, the
+  one in front of the window (the one named with `windowId`, else the
+  current one): 0 opens the tab right above that page, 1 or more right
+  below it, in the
+  same list; next to a pinned page or a favorite it stays with the other
+  new tabs of Today (`sidebar.md`). `pinned: true` opens it among the space's pinned tabs, beside
   that page when it is pinned too (`index`), else at the top, as a tab
   pinned by hand.
 - A normal window from `chrome.windows.create` opens its addresses as tabs
   in the same way: the first where a new tab goes, each further one right
-  below the one before. The window the extension got back is the first
-  tab's, and its id stays good: `chrome.windows.get` finds it, with that
-  tab in it. `focused: false` and `state: "minimized"` open the tabs in
+  below the one before. The window the extension got back is the
+  Magnetite window they opened in, and its id stays good:
+  `chrome.windows.get` finds it, with them among its tabs. `focused: false`
+  and `state: "minimized"` open the tabs in
   the background; the window's size, place and other states do not apply
   to tabs.
+- The tabs of a Magnetite window, to extensions, are its loaded pages,
+  those of every space in it with the extension's profile, with one window
+  id for as long as one of them is open; the pages of another profile in
+  it (the private space, a space with a profile of its own) are a window
+  of their own: `chrome.tabs.query({currentWindow: true})`,
+  `chrome.windows.getAll({populate: true})` (one entry per Magnetite
+  window) and the tabs' `windowId` agree, so a tab manager such as OneTab
+  saves and closes all of them. A tab that is not loaded has no page and
+  is left out. `chrome.tabs.onActivated` comes when another page of the
+  window is shown. `chrome.tabs.update` with `active` shows the tab, as a
+  click on its row. `chrome.tabs.remove` closes a tab as the user's close does: a
+  Today tab goes to the archive, a pinned tab or favorite is unloaded and
+  stays. `chrome.windows.remove` closes every page of the window that way
+  and leaves the window open.
 - To extensions, pinned tabs and favorites are pinned (`tab.pinned`,
   `chrome.tabs.query({pinned: true})`), and other tabs are not.
   `chrome.tabs.update` with `pinned` pins a tab at the top of its space's
   pinned tabs or moves it back to Today, as by hand; a favorite stays a
   favorite, and the private space keeps only Today tabs.
+
+## New tab page
+
+An extension can replace Chromium's new tab page (`chrome_url_overrides.newtab`
+in its manifest, as Momentum, Bonjourr or Tabliss do). Magnetite has no new
+tab page: New Tab opens the command bar (`command-bar.md`). Settings → Tabs
+and archive → "New Tab opens" offers the extension's page instead.
+
+- The choice shows while the profile of a space (other than the private
+  one) has such an extension:
+  "Command bar" (the default) or the extension's name. With different ones
+  in different profiles the second choice is "Extension's page", and the
+  line below names each with its profile ("Momentum in Main, Bonjourr in
+  Work").
+- With the extension chosen, New Tab (`Cmd+T`, File → New Tab, the New Tab
+  row, "+" → New Tab) opens the page of the extension in the active space's
+  profile as a new Today tab, at its `chrome-extension://` address. A Today
+  tab of the space that shows the page already comes to the front instead:
+  New Tab does not pile up copies. With several such extensions there, the
+  one Chromium shows: the first of its overrides, which Settings reads from
+  the profile's preferences file while the profile has no page open, so it
+  names the page New Tab then opens.
+- A tab an extension asks for without an address (`chrome.tabs.create({})`)
+  follows the choice: with the extension chosen it opens that page as a
+  Today tab, with "Command bar", or where the profile has no such
+  extension, it opens nothing. An explicit `about:blank` opens nothing
+  either way.
+- A space whose profile has no such extension, and the private space, keep
+  the command bar: Chromium shows no extension's page as a private
+  profile's new tab page either. `Cmd+L` and a click on the address open the
+  command bar whatever the choice.
+- The tab shows the extension's icon, and the address row the page's title,
+  as for the extension's other pages.
+- Removing the extension hides the choice, which stays: New Tab opens the
+  command bar until such an extension is there again.
+- Chromium's own new tab page is not offered: the command bar takes its
+  place.
 
 ## Checked extensions
 
@@ -216,7 +275,10 @@ Tried by hand:
   `chrome.tabs.create` and the tabs of a normal window from
   `chrome.windows.create` keep their ids, and Magnetite is told the index
   and pinning asked for and when an extension pins or unpins a tab
-  (`extension-tab.patch`). Chromium's tab of each page is pinned as the
+  (`extension-tab.patch`). The pages of a Magnetite window are the tabs of
+  one window, and Magnetite is told when an extension activates, removes
+  or closes them (`extension-window-tabs`, `pinning.rs`). Chromium's tab of
+  each page is pinned as the
   page's tab is in Magnetite (`tab-strip-pinned.patch`, `pinning.rs`).
   Manifest V2 stays on (`extension-manifest-v2.patch`). A build from source with the
   official CEF has none of this.
@@ -227,6 +289,10 @@ Tried by hand:
   `settings.profile_pins` (the others) in `<data-dir>/state.json`, with
   Chromium's pins as last seen in `settings.chromium_pins_seen`. Neither is
   synced.
+- What New Tab opens: `settings.new_tab_opens` (`"command_bar"` or
+  `"extension"`), this device's own, not synced. The page itself is read
+  from the extension's manifest and Chromium's
+  `extensions.chrome_url_overrides`.
 - Extensions and their data stay in Chromium's profile folders under
   `<data-dir>/cef`.
 - Magnetite's own extension UI reads names and icons from disk and sends
@@ -237,6 +303,12 @@ Tried by hand:
 
 - Popup placement follows Chromium: at a top corner of the page, not
   under the icon itself.
+- An icon's right-click menu is Magnetite's own: the site access submenu
+  and the items an extension adds to its icon's menu itself
+  (`chrome.contextMenus` for its action) are missing. An extension that adds
+  them to a page's menu too, as OneTab does, has them there. The Chrome
+  toolbar inside pages ("Show the Chrome toolbar inside pages") has
+  Chromium's own menu with all of them.
 - Popups open two seconds or more late: CEF holds each popup's page until a
   timeout ([CEF #4350](https://github.com/chromiumembedded/cef/issues/4350),
   see `docs/development/upstream.md`). A second click during the wait would
@@ -244,9 +316,16 @@ Tried by hand:
   the keyboard, for at most five seconds.
 - With no page open, `chrome.tabs.create` fails ("No current window") and
   opens nothing.
-- A tab an extension closes with `chrome.tabs.remove` stays in the sidebar
-  without its page, as a tab does whose page closed itself; it loads again
-  when chosen.
+- Every tab is index 0 of its window, so an extension that sorts or moves
+  tabs by their index sees no order, and moving a tab to another window
+  fails.
+- An extension's "all tabs of this window" (OneTab's button) takes the
+  loaded pages of the window's other spaces too.
+- The window an extension gets from `chrome.windows.create` is the
+  Magnetite window its tabs opened in, so closing that window again
+  (`chrome.windows.remove`) closes every page of it, not only those tabs.
+- `chrome.tabs.update` with `active` on a tab of another space goes to that
+  space, as a click on the tab's row does.
 - An extension's pop-up window is a plain Chromium window outside
   Magnetite's layout. On Linux an options page meant to open in a tab
   stays a window too.
@@ -269,6 +348,7 @@ Tried by hand:
 Code: `crates/engine/src/extensions.rs`, `devpipe.rs`, `stray.rs`,
 `pinning.rs`, `content.rs` (`attach_toolbar`) and `menubar.rs`;
 `crates/app/src/app/extensions.rs`, `crates/app/src/app/tabs.rs`
-(`keep_extension_tab`, `extension_pinned_tab`) and
+(`keep_extension_tab`, `extension_pinned_tab`),
+`crates/app/src/app/shortcuts.rs` (`new_tab`) and
 `crates/app/src/state.rs` (`follow_chromium_pins`);
 `crates/ui/web/src/PinnedExtensions.tsx` and `SettingsPage.tsx`.

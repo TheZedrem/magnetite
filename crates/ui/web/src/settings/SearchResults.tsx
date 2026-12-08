@@ -41,7 +41,8 @@ function filter(root: HTMLElement, query: string): string[] {
         const all = [...unit.querySelectorAll("[data-search-row]")];
         // The card's own name: what names it outside its rows. A card of
         // rows without a name of its own is found by its rows only.
-        const named = [...unit.querySelectorAll(".set-label, .set-hint")].filter((n) => !n.closest("[data-search-row]"));
+        // Its help counts too (`Hint`), though it shows on demand only.
+        const named = [...unit.querySelectorAll(".set-label, .set-hint, .set-help")].filter((n) => !n.closest("[data-search-row]"));
         const own = whole || (named.length > 0 ? has(named.map((n) => n.textContent).join(" ")) : all.length === 0 && has(unit.textContent));
         // A row's name: what it marks as such (its label and description),
         // the words on its buttons and its notes, not those of a row

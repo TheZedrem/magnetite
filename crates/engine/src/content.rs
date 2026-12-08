@@ -10,9 +10,9 @@ use magnetite_core::split::{Bounds, SplitNode};
 use crate::SidebarSide;
 use crate::client::{Kind, MagnetiteClient};
 use crate::engine::Engine;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use crate::events::DividerAction;
-use crate::events::{ContentId, EngineEvent, ExtensionTabPlace, OpenedBy, Shortcut};
+use crate::events::{ContentId, EngineEvent, ExtensionTabPlace, OpenedBy};
 
 pub(crate) struct ContentState {
     /// The window the page lives in: its frame is the page window's parent.
@@ -338,7 +338,10 @@ impl Engine {
     /// CEF asks whether the tab an extension opens for `url`, from the page
     /// in `opener`, may come to us as a view. True for a page of ours (or
     /// a system page's shadow) and an address to show; the view follows at
-    /// once (`adopt_extension_tab`). `index` (-1: none) and `pinned` are
+    /// once (`adopt_extension_tab`). A tab without an address, which
+    /// Chromium gives its new tab page, has one to show only where new tabs
+    /// open an extension's page (`set_extension_new_tabs`): that page, which
+    /// Chromium loads in it. An empty page (`about:blank`) opens nothing. `index` (-1: none) and `pinned` are
     /// what the extension asked for in `opener`'s window
     /// (`extension_tab_wishes`).
     pub(crate) fn expect_extension_tab(
@@ -348,11 +351,18 @@ impl Engine {
         background: bool,
         (index, pinned): (i32, bool),
     ) -> bool {
-        let Some(ours) = self
-            .tab_owner(opener)
-            .filter(|_| !crate::stray::opens_nothing(opener, &url))
-        else {
+        let Some(ours) = self.tab_owner(opener) else {
             return false;
+        };
+        let url = if crate::stray::asks_new_tab_page(opener, &url) {
+            let Some(page) = self.new_tab_page_beside(ours) else {
+                return false;
+            };
+            page.url
+        } else if crate::stray::opens_nothing(opener, &url) {
+            return false;
+        } else {
+            url
         };
         self.lock().pending_tab = Some(PendingTab {
             url,
@@ -360,6 +370,24 @@ impl Engine {
             by: OpenedBy::Extension(ExtensionTabPlace::new(ours, index, pinned)),
         });
         true
+    }
+
+    /// The page a new tab without an address shows in the profile of page
+    /// `id`, where such tabs open an extension's page
+    /// (`set_extension_new_tabs`).
+    fn new_tab_page_beside(&self, id: ContentId) -> Option<crate::NewTabPage> {
+        let profile = {
+            let inner = self.lock();
+            let page = inner
+                .contents
+                .get(&id)
+                .filter(|_| inner.extension_new_tabs)?;
+            crate::ContextProfile {
+                id: page.profile.clone(),
+                ephemeral: page.ephemeral,
+            }
+        };
+        self.new_tab_page(Some(&profile))
     }
 
     /// Whether the tab the page in `opener` asks for, in front and showing
@@ -468,7 +496,7 @@ impl Engine {
 
     /// Run `f` in the window page `id` lives in (in the current one if that
     /// window is gone).
-    fn at_home<R>(&self, id: ContentId, f: impl Fn() -> R) -> R {
+    pub(crate) fn at_home<R>(&self, id: ContentId, f: impl Fn() -> R) -> R {
         let home = self.lock().home_of(id);
         self.in_window(home, &f).unwrap_or_else(f)
     }
@@ -588,7 +616,7 @@ impl Engine {
         window.bring_to_top();
         self.show_docked(id, true);
         self.update_grab_strip();
-        self.place_notifications();
+        self.place_floats();
         #[cfg(target_os = "macos")]
         crate::mac::hide_status_pill();
         // On Linux before the keyboard goes to the page: under Wayland the
@@ -633,7 +661,7 @@ impl Engine {
         }
         self.update_dividers(Some(tree));
         self.update_grab_strip();
-        self.place_notifications();
+        self.place_floats();
         self.update_focus_ring(focus);
         #[cfg(target_os = "macos")]
         crate::mac::hide_status_pill();
@@ -689,6 +717,8 @@ impl Engine {
         // The outline follows the resized page.
         let focus = self.lock().win.focused_pane;
         self.update_focus_ring(focus);
+        // So does a find bar.
+        self.place_find();
     }
 
     /// Place the pages of `tree` in the content area.
@@ -717,7 +747,7 @@ impl Engine {
         window.bring_to_top();
         self.show_docked(id, true);
         self.update_peek_backdrop();
-        self.place_notifications();
+        self.place_floats();
         view.request_focus();
     }
 
@@ -783,6 +813,8 @@ impl Engine {
         #[cfg(target_os = "windows")]
         if ended {
             crate::win::hide_peek_backdrop();
+            // The web panel's grip, left out under the peek, is back.
+            self.show_dividers();
         }
         #[cfg(target_os = "linux")]
         if ended {
@@ -854,12 +886,10 @@ impl Engine {
             hide_before();
             return;
         };
-        if WEB_PANEL_DOCKED {
-            // The pages make room beside it.
-            self.dock_web_panel();
-        } else {
-            self.place(id, &self.web_panel_window_place(width));
-        }
+        self.place(id, &self.web_panel_window_place(width));
+        // Its close button on the page behind the tabs takes clicks.
+        #[cfg(not(target_os = "macos"))]
+        self.apply_drag_regions();
         // A shadow sets it off from the page it lies on.
         #[cfg(target_os = "macos")]
         crate::mac::round_window_corners(window.window_handle(), 10.0, true);
@@ -895,6 +925,8 @@ impl Engine {
             self.raise_hidden_sidebar(true);
         }
         hide_before();
+        // Raised over by the panel: the find bar and the notifications.
+        self.place_floats();
         view.request_focus();
         self.raise_peek(true);
     }
@@ -1000,6 +1032,22 @@ impl Engine {
         }
     }
 
+    /// Page `id` got the keyboard. On Windows a click into a page that was
+    /// not active raises its window, over the web panel lying on it: the
+    /// panel goes back above, with its grip and docked `DevTools`. Called
+    /// once the click is done, so the page is raised by then.
+    #[cfg(target_os = "windows")]
+    pub(crate) fn keep_web_panel_above(&self, id: ContentId) {
+        // Under a peek it stays where it is.
+        let raise = {
+            let inner = self.lock();
+            (inner.win.web_panel).is_some_and(|p| p != id && inner.win.peek.is_none())
+        };
+        if raise {
+            self.raise_web_panel(false);
+        }
+    }
+
     /// Under X11, after a page was newly shown, a peek ended, or a pane of
     /// a split got the keyboard. `KWin` finishes mapping a page after the
     /// panel was raised and then has it on top, and does not restack the
@@ -1046,8 +1094,8 @@ impl Engine {
         for docked in self.docked_windows(panel) {
             docked.bring_to_top();
         }
-        // Raised over by the page: the notifications.
-        self.place_notifications();
+        // Raised over by the page: the find bar and the notifications.
+        self.place_floats();
     }
 
     /// The dividers were put above everything (`show_dividers`): the web
@@ -1063,10 +1111,14 @@ impl Engine {
         // back here.
         if let Some((window, _)) = self.content_handles(id) {
             window.bring_to_top();
+            // Its grip lies on the page beside it: right below the panel,
+            // so above the pages, and below what is above the panel.
+            #[cfg(target_os = "windows")]
+            crate::win::put_panel_grip_below(window.window_handle());
         }
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     /// Where the open web panel lies over the pages, once it has a window
     /// (a page waiting for its profile has none yet).
     pub(crate) fn web_panel_bounds(&self) -> Option<Rect> {
@@ -1079,7 +1131,7 @@ impl Engine {
         Some(self.web_panel_place(width))
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     /// The grip at the web panel's edge was dragged to screen position
     /// `Move` (the panel follows), let go or double-clicked (the usual
     /// width again).
@@ -1101,7 +1153,7 @@ impl Engine {
     /// Where the current window's web panel lies, `width` points wide (none:
     /// the usual width): at the page area's edge on the sidebar's side.
     pub(crate) fn web_panel_place(&self, width: Option<u32>) -> Rect {
-        web_panel_rect(&self.page_area(), width, self.sidebar_side())
+        web_panel_rect(&self.content_rect(), width, self.sidebar_side())
     }
 
     /// Where the current window's web panel's window goes: its place, and on
@@ -1114,7 +1166,7 @@ impl Engine {
     /// points wide, at `x` on the screen: from the page area's edge on the
     /// sidebar's side to the grip.
     pub(crate) fn web_panel_width_at(&self, x: i32, grip: i32) -> i32 {
-        let area = self.page_area();
+        let area = self.content_rect();
         match self.sidebar_side() {
             SidebarSide::Left => x - area.x - grip / 2,
             SidebarSide::Right => area.x + area.width - x - grip / 2,
@@ -1128,24 +1180,22 @@ impl Engine {
         let Some(id) = self.lock().win.web_panel else {
             return;
         };
-        let (area, side) = (self.page_area(), self.sidebar_side());
+        let (area, side) = (self.content_rect(), self.sidebar_side());
         // What it comes to within the bounds, so a drag past them does not
         // leave a width to drag back from.
         let width =
             width.and_then(|w| u32::try_from(web_panel_rect(&area, Some(w), side).width).ok());
         self.lock().win.web_panel_width = width;
-        if WEB_PANEL_DOCKED {
-            self.dock_web_panel();
-        } else {
-            self.place(
-                id,
-                &web_panel_window_rect(&web_panel_rect(&area, width, side), side),
-            );
-            self.show_dividers();
-            // The gap and button of the page behind the tabs moved with it.
-            #[cfg(target_os = "linux")]
-            self.apply_drag_regions();
-        }
+        self.place(
+            id,
+            &web_panel_window_rect(&web_panel_rect(&area, width, side), side),
+        );
+        self.show_dividers();
+        // The button of the page behind the tabs moved with it.
+        #[cfg(not(target_os = "macos"))]
+        self.apply_drag_regions();
+        // A find bar over the panel, too.
+        self.place_find();
         if done {
             self.emit(EngineEvent::WebPanelResized { id, width });
             // A drag or double click on the strip, which took the keyboard
@@ -1178,12 +1228,10 @@ impl Engine {
             crate::panel_stack::release(&window, &frame);
         }
         if ended.is_some() {
-            // Its grip goes with it.
+            // Its grip and button go with it.
             self.show_dividers();
-            if WEB_PANEL_DOCKED {
-                // The pages take its room again.
-                self.dock_web_panel();
-            }
+            #[cfg(not(target_os = "macos"))]
+            self.apply_drag_regions();
         }
     }
 
@@ -1193,6 +1241,7 @@ impl Engine {
     }
 
     fn hide_here(&self, id: ContentId) {
+        self.end_find_for(id);
         self.end_peek_if(|p| p == id);
         self.end_web_panel_if(|p| p == id);
         // A split that loses a page is no longer on screen.
@@ -1243,8 +1292,14 @@ impl Engine {
     /// get their error. Returns whether the page had a view. Never call it
     /// with the engine locked.
     fn forget_content(&self, id: ContentId) -> bool {
-        // A page can close itself (`window.close()`) while it is the peek.
+        // While it is still known: a private page's search is forgotten.
+        self.end_find_for(id);
+        // A page can close itself (`window.close()`) while it is the peek,
+        // or while in its own full screen.
         self.at_home(id, || self.end_peek_if(|p| p == id));
+        if self.at_home(id, || self.lock().win.fullscreen_page == Some(id)) {
+            self.page_window_fullscreen(id, false);
+        }
         // The window it was the web panel of.
         let mut panel_of = None;
         let (home, state, shares) = {
@@ -1275,13 +1330,11 @@ impl Engine {
             (home, inner.contents.remove(&id), shares)
         };
         if let Some(home) = panel_of {
-            // A panel that closed itself: its grip and button go with it,
-            // and beside a docked one the pages take its room again.
+            // A panel that closed itself: its grip and button go with it.
             self.in_window(home, || {
                 self.show_dividers();
-                if WEB_PANEL_DOCKED {
-                    self.dock_web_panel();
-                }
+                #[cfg(not(target_os = "macos"))]
+                self.apply_drag_regions();
             });
         }
         if matches!(&state, Some(c) if matches!(c.view, PageView::System(_))) {
@@ -1296,6 +1349,8 @@ impl Engine {
     }
 
     pub fn content_load_url(&self, id: ContentId, url: &str) {
+        // Not a click: no rule routes it (`take_app_load`).
+        self.lock().app_loads.insert(id, std::time::Instant::now());
         // An address for the other engine: the page changes engine. A page
         // without a window yet is made for the address it has by then.
         let system = self.is_system_page(id);
@@ -1365,24 +1420,6 @@ impl Engine {
     pub fn content_print(&self, id: ContentId) {
         if let Some(host) = self.content_browser_host(id) {
             host.print();
-        }
-    }
-    /// Find in page `id` with Chromium's find bar: open it (`Find`), or go
-    /// to the next or previous match of what was searched last. Chromium
-    /// binds these keys through its own main menu on macOS, which ours
-    /// replaces, so the commands are run by hand.
-    pub fn content_find(&self, id: ContentId, shortcut: Shortcut) {
-        let name = match shortcut {
-            Shortcut::Find => "IDC_FIND",
-            Shortcut::FindNext => "IDC_FIND_NEXT",
-            Shortcut::FindPrevious => "IDC_FIND_PREVIOUS",
-            _ => return,
-        };
-        if let (Some(host), Some(command)) = (
-            self.content_browser_host(id),
-            crate::keys::command_id_for(name),
-        ) {
-            host.execute_chrome_command(command, WindowOpenDisposition::CURRENT_TAB);
         }
     }
     pub fn content_stop(&self, id: ContentId) {
@@ -1834,6 +1871,19 @@ wrap_window_delegate! {
         // size, in a split and as a web panel too. A frameless child window
         // has no resize handles anyway.
         fn can_resize(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { (self.mini.is_some() || cfg!(target_os = "linux")).into() }
+        // Chromium takes a page's window into the page's own full screen
+        // and back; the page then takes its place again, and under Wayland
+        // the main window follows (`fullscreen.rs`). Posted: on macOS
+        // Chromium is still putting the window back here, at the size it had
+        // in full screen. A mini window is a window of its own.
+        fn on_window_fullscreen_transition(&self, window: Option<&mut Window>, is_completed: ::std::os::raw::c_int) {
+            if is_completed == 0 || self.mini.is_some() {
+                return;
+            }
+            let Some(window) = window else { return };
+            let (id, fullscreen) = (self.id, window.is_fullscreen() != 0);
+            Engine::post(Box::new(move || Engine::global().page_window_fullscreen(id, fullscreen)));
+        }
         // A web panel's strip stays along the window's far edge, and a peek's
         // dim covers the window, also when the window manager chose the
         // size. Posted: this runs inside the call that sized the window.
@@ -1855,7 +1905,8 @@ wrap_window_delegate! {
             #[cfg(target_os = "linux")]
             if active == 0 && self.mini.is_none() {
                 let id = self.id;
-                Engine::post(Box::new(move || Engine::global().page_lost_keyboard(id)));
+                let place = crate::page_keyboard::KeyboardPlace::Page(id);
+                Engine::post(Box::new(move || Engine::global().lost_keyboard(place)));
             }
             #[cfg(not(target_os = "linux"))]
             let _ = active;
@@ -1894,11 +1945,12 @@ const WEB_PANEL_MIN: i32 = 280;
 /// The least of the page behind a web panel that stays in sight.
 const WEB_PANEL_REST: i32 = 80;
 /// Width of the grip beside a web panel's far edge: the native divider on
-/// macOS, the strip in the panel's window on Linux (`panel_close.rs`).
+/// macOS and Windows, the strip in the panel's window on Linux
+/// (`panel_close.rs`).
 pub(crate) const WEB_PANEL_GRIP: i32 = 8;
-/// Where the grip to resize web panel `panel` lies on macOS: a strip
-/// beside its far edge from the sidebar's `side`, over the page.
-#[cfg(target_os = "macos")]
+/// Where the grip to resize web panel `panel` lies on macOS and Windows: a
+/// strip beside its far edge from the sidebar's `side`, over the page.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) fn web_panel_grip(panel: &Rect, side: SidebarSide) -> Rect {
     Rect {
         x: match side {
@@ -1909,11 +1961,6 @@ pub(crate) fn web_panel_grip(panel: &Rect, side: SidebarSide) -> Rect {
         ..panel.clone()
     }
 }
-
-/// Whether a web panel sits beside the pages, which make room for it,
-/// instead of lying over them: on Windows, where floating is not built
-/// yet. macOS orders child windows itself, Linux has `panel_stack.rs`.
-pub(crate) const WEB_PANEL_DOCKED: bool = cfg!(target_os = "windows");
 
 /// A web panel's place: the full height of the content area, at the edge
 /// the sidebar is on (`side`), `width` points wide (none: the usual width)
@@ -1952,25 +1999,10 @@ pub(crate) fn web_panel_window_rect(panel: &Rect, side: SidebarSide) -> Rect {
     }
 }
 
-/// What a docked web panel, `width` points wide (none: the usual width),
-/// leaves of `area` for the pages: the rest beyond the panel and a gap,
-/// where the grip to resize it is (`Empty.tsx`).
-pub(crate) fn beside_web_panel(area: &Rect, width: Option<u32>, side: SidebarSide) -> Rect {
-    let taken = web_panel_rect(area, width, side).width + SPLIT_GAP;
-    Rect {
-        x: match side {
-            SidebarSide::Left => area.x + taken,
-            SidebarSide::Right => area.x,
-        },
-        width: (area.width - taken).max(1),
-        ..area.clone()
-    }
-}
-
 /// 86% of the content area, centred.
 pub(crate) fn peek_rect(area: &Rect) -> Rect {
     // Room on both sides for the peek's button column (mac::show_peek_backdrop).
-    // In a narrow area (beside a wide docked web panel) it keeps half of it.
+    // In a narrow area it keeps half of it.
     let w = (area.width * 86 / 100)
         .min(area.width - 2 * 52)
         .max(area.width / 2);
@@ -2172,24 +2204,5 @@ mod tests {
         // With the sidebar on the right, at the area's right edge.
         let right = web_panel_rect(&area(1000), Some(500), Right);
         assert_eq!((right.x, right.width), (200 + 1000 - 500, 500));
-    }
-
-    #[test]
-    fn pages_get_the_rest_beside_a_docked_web_panel() {
-        let area = Rect {
-            x: 200,
-            y: 10,
-            width: 1000,
-            height: 800,
-        };
-        let rest = beside_web_panel(&area, Some(500), Left);
-        assert_eq!(
-            (rest.x, rest.width),
-            (200 + 500 + SPLIT_GAP, 500 - SPLIT_GAP)
-        );
-        assert_eq!((rest.y, rest.height), (10, 800));
-        // The panel on the right: the pages keep the left part.
-        let rest = beside_web_panel(&area, Some(500), Right);
-        assert_eq!((rest.x, rest.width), (200, 500 - SPLIT_GAP));
     }
 }

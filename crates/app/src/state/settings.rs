@@ -51,15 +51,22 @@ pub struct Settings {
     /// What a link a page opens in a new tab (Open Link in New Tab,
     /// ⌘-click, middle click) does. This device's own choice, never synced.
     pub new_tab_links: NewTabLinks,
-    /// Where the tab of such a link goes in Today: at the top, or below the
-    /// tab whose page opened it. This device's own choice, never synced.
+    /// Where the tab of such a link goes in Today: with the other new tabs
+    /// (`new_tabs_at`), or below the tab whose page opened it. This
+    /// device's own choice, never synced.
     pub new_tab_place: NewTabPlace,
+    /// Such a link's tab grows a tree: it goes indented below the Today
+    /// tab whose page opened it, and the links it opens go below it in turn
+    /// (`AppState::grows_tree`). A tab's menu turns this off or on for that
+    /// tab alone. This device's own choice, never synced.
+    pub link_trees: bool,
     /// Links from other apps: "mini" (a mini window, the default), "tab" or
     /// "peek". Synced: a version that does not know a value takes the
     /// default (`sanitised`).
     pub external_links: String,
-    /// Which space a link from another app opens in, by its site
-    /// (`LinkRule`). This device's own, never synced.
+    /// Where a link opens, by its site (`LinkRule`): one from another app
+    /// in a space, or one from another app or a page as an isolated tab.
+    /// This device's own, never synced.
     pub link_rules: Vec<LinkRule>,
     /// The user's own CSS and JavaScript per site (Settings → User scripts
     /// and styles). This device's own, never synced.
@@ -99,6 +106,10 @@ pub struct Settings {
     pub private_window: bool,
     /// Remove tracking parameters (utm_*, fbclid, …) when copying links.
     pub strip_trackers: bool,
+    /// Remove them from the address of a page before it loads, unless the
+    /// user came from the page's own site (`tracking-protection.md`). Not
+    /// synced, as the other settings of this kind.
+    pub strip_trackers_on_open: bool,
     /// A web panel closes by itself when a page behind it is used
     /// (`web-panels.md`); off: it stays until it is closed.
     pub panel_autoclose: bool,
@@ -124,10 +135,22 @@ pub struct Settings {
     /// Chromium's own pins as last seen, per profile id (`""`: default), so
     /// only changes made there carry over (`follow_chromium_pins`).
     pub chromium_pins_seen: HashMap<String, Vec<String>>,
-    /// Look for a new release at start and once a day (`update.rs`).
+    /// Look for a new release at start and every five hours (`update.rs`).
     pub check_updates: bool,
     /// What a click on the sidebar's archive and downloads button opens.
     pub library_opens: LibraryView,
+    /// What New Tab opens (⌘T, the New Tab row, "+" → New Tab): the command
+    /// bar, or the page an extension shows in place of Chromium's new tab
+    /// page (`MagnetiteApp::new_tab`). This device's own choice, never synced.
+    pub new_tab_opens: NewTabOpens,
+    /// Which end of Today new tabs go to, and the New Tab row with them.
+    /// Tabs that come back (restored, unpinned, moved) go to the top
+    /// either way. This device's own choice, never synced.
+    pub new_tabs_at: TodayEnd,
+    /// Clear, on the divider above Today, leaves the tab in front and the
+    /// other pages of its split; off: it archives every Today tab. This
+    /// device's own choice, never synced.
+    pub clear_keeps_current: bool,
     /// The order `Ctrl+Tab` goes through the tabs in. This device's own
     /// choice, never synced.
     pub tab_order: TabOrder,
@@ -137,6 +160,14 @@ pub struct Settings {
     /// Tell websites not to sell or share the user's data (Global Privacy
     /// Control). Not synced, as the other settings of this kind.
     pub global_privacy_control: bool,
+    /// Block the cookies of sites embedded in other sites' pages, in every
+    /// profile (`tracking-protection.md`). On unless turned off. Not synced,
+    /// as the other settings of this kind.
+    pub block_third_party_cookies: bool,
+    /// Look up website addresses with the system's resolver only, not with
+    /// Chromium's own DNS client or its Secure DNS (`set_system_dns`). Not
+    /// synced: networks differ from device to device.
+    pub system_dns: bool,
     /// Where downloads go, and whether to ask each time. Not synced: a
     /// folder is this computer's.
     pub downloads: magnetite_engine::DownloadPrefs,
@@ -403,6 +434,17 @@ fn site_names(sites: &[String]) -> Vec<String> {
     sites
 }
 
+/// What the slim sidebar adds to the width of its icons, in points at the
+/// default text size: 8 on each side of an icon in its tile, and 8 on each
+/// side of the tile (`index.css`, `[data-slim]`).
+const SLIM_AROUND_ICONS: u32 = 32;
+
+/// The longest hover delay (`Appearance::hover_delay`), in milliseconds.
+const MAX_HOVER_DELAY: u32 = 1000;
+
+/// The widest hover zone (`Appearance::hover_distance`), in points.
+const MAX_HOVER_DISTANCE: u32 = 50;
+
 /// How the sidebar and Magnetite's own pages look (Settings → Appearance).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -423,9 +465,29 @@ pub struct Appearance {
     /// A row of extension icons below the sidebar's address, in place of
     /// the icons in its title band.
     pub extension_bar: bool,
+    /// The docked sidebar shows only icons (`docked_width`). Counts only
+    /// with the top bar (`slim`), which holds what needs the width: the
+    /// window's buttons, navigation and the address.
+    pub slim_sidebar: bool,
+    /// How big the slim sidebar's icons are; it is as wide as they need.
+    pub slim_icons: SlimIcons,
     /// When the frame shows around the pages; without it they reach the
     /// window's edges.
     pub page_frame: magnetite_engine::PageFrame,
+    /// The corner of the page area the notification panel sits in, with
+    /// every message, download and permission request.
+    pub notifications_corner: magnetite_engine::NotificationsCorner,
+    /// How long the pointer rests at the window's edge before the hidden
+    /// sidebar slides out, in milliseconds, 0 to `MAX_HOVER_DELAY`. A delay
+    /// lets the pointer pass on to a window or screen beside this one.
+    pub hover_delay: u32,
+    /// How close to the window's edge the pointer has to come before the
+    /// hidden sidebar slides out, in points, 1 to `MAX_HOVER_DISTANCE`; 0
+    /// leaves it to the window (8, or 3 where a page reaches the edge).
+    pub hover_distance: u32,
+    /// Light or dark: the system's mode, or one chosen for Magnetite and
+    /// the pages it shows.
+    pub color_mode: magnetite_engine::ColorMode,
     /// How each space looks beyond its colour, by space id. A space without
     /// an entry has the default look. Kept on this device.
     pub looks: BTreeMap<String, SpaceLook>,
@@ -467,7 +529,13 @@ impl Default for Appearance {
             top_bar: false,
             sidebar_side: magnetite_engine::SidebarSide::Left,
             extension_bar: false,
+            slim_sidebar: false,
+            slim_icons: SlimIcons::Medium,
             page_frame: magnetite_engine::PageFrame::Always,
+            notifications_corner: magnetite_engine::NotificationsCorner::TopRight,
+            hover_delay: 0,
+            hover_distance: 0,
+            color_mode: magnetite_engine::ColorMode::System,
             looks: BTreeMap::new(),
         }
     }
@@ -485,10 +553,29 @@ impl Appearance {
         }
     }
 
+    /// Whether the docked sidebar is slim now: chosen, and the top bar on.
+    pub fn slim(&self) -> bool {
+        self.slim_sidebar && self.top_bar
+    }
+
+    /// The docked sidebar's width in points: the slim one, as wide as its
+    /// icons need and growing with the text size as they do, or the one
+    /// dragged or chosen.
+    pub fn docked_width(&self) -> u32 {
+        if self.slim() {
+            let width = self.slim_icons.size() + SLIM_AROUND_ICONS;
+            (width * self.text_scale.clamp(85, 130)).div_ceil(100)
+        } else {
+            Self::sidebar_width(self.sidebar_width)
+        }
+    }
+
     /// Keep values inside what the layout handles.
     pub fn clamped(mut self) -> Self {
         self.text_scale = self.text_scale.clamp(85, 130);
         self.sidebar_width = Self::sidebar_width(self.sidebar_width);
+        self.hover_delay = self.hover_delay.min(MAX_HOVER_DELAY);
+        self.hover_distance = self.hover_distance.min(MAX_HOVER_DISTANCE);
         for look in self.looks.values_mut() {
             look.tint = look.tint.min(30);
         }
@@ -518,6 +605,33 @@ pub enum SidebarEffect {
     Fade,
     /// The stored image (`SpaceLook::sidebar_image`).
     Image,
+}
+
+/// How big the slim sidebar's icons are (Settings → Appearance). A value
+/// this version does not know reads as the default, as for `NewTabLinks`.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SlimIcons {
+    VerySmall,
+    Small,
+    Large,
+    /// Last: `serde(other)` has to be.
+    #[default]
+    #[serde(other)]
+    Medium,
+}
+
+impl SlimIcons {
+    /// An icon's size in points at the default text size (`--slim-icon` in
+    /// the sidebar page, `App.tsx`).
+    pub fn size(self) -> u32 {
+        match self {
+            Self::VerySmall => 16,
+            Self::Small => 20,
+            Self::Medium => 24,
+            Self::Large => 28,
+        }
+    }
 }
 
 /// Row height and spacing in the sidebar.
@@ -566,10 +680,39 @@ pub enum NewTabPlace {
     /// Below the tab whose page opened it, after the tabs that page opened
     /// before and the tabs those opened (`AppState::place_below_opener`).
     Below,
-    /// At the top of Today, as every new tab. Last: `serde(other)` has to be.
+    /// With the other new tabs, at the end of Today they go to
+    /// (`Settings::new_tabs_at`); stored as "top", the only end there was.
+    /// Last: `serde(other)` has to be.
     #[default]
     #[serde(other)]
     Top,
+}
+
+/// The end of Today that new tabs go to (Settings → Tabs and archive). A
+/// value this version does not know reads as the default, as for
+/// `NewTabLinks`.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TodayEnd {
+    Bottom,
+    /// Last: `serde(other)` has to be.
+    #[default]
+    #[serde(other)]
+    Top,
+}
+
+/// What New Tab opens (Settings → Tabs and archive). A value this version
+/// does not know reads as the default, as for `NewTabLinks`.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum NewTabOpens {
+    /// The page of the extension that replaces the new tab page in the
+    /// space's profile, as a Today tab; the command bar where there is none.
+    Extension,
+    /// Last: `serde(other)` has to be.
+    #[default]
+    #[serde(other)]
+    CommandBar,
 }
 
 /// A view behind the sidebar's archive and downloads button. While something
@@ -657,13 +800,18 @@ impl SiteSearch {
     }
 }
 
-/// A rule for links from other apps: one to `site` opens in space `space`.
-/// `site` is a host, or a host and the start of a path (`github.com/acme`),
-/// in lower case without `www.`; it stands for its subdomains too.
+/// A rule for links to `site`: one from another app opens in space `space`;
+/// with `isolated`, one from another app or a page opens as a new isolated
+/// tab instead (`space` is empty then). `site` is a host, or a host and the
+/// start of a path (`github.com/acme`), in lower case without `www.`; it
+/// stands for its subdomains too.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LinkRule {
     pub site: String,
+    #[serde(default)]
     pub space: Id,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub isolated: bool,
 }
 
 /// The most link rules kept.
@@ -720,8 +868,14 @@ impl LinkRule {
         let (host, path) = host_and_path(self.site.trim())?;
         Some(Self {
             site: format!("{host}{path}"),
-            space: self.space,
+            space: if self.isolated { Id::new() } else { self.space },
+            isolated: self.isolated,
         })
+    }
+
+    /// Whether the rule fits `url` (`fit`).
+    pub fn fits(&self, url: &str) -> bool {
+        self.fit(url).is_some()
     }
 
     /// How closely the rule fits `url`, if it does: the lengths of its host
@@ -745,16 +899,42 @@ impl LinkRule {
 }
 
 impl Settings {
-    /// The space a link from another app to `url` opens in, if a rule says
-    /// so: of several rules that fit, the one with the longest host, then
-    /// the longest path. Only rules whose space `exists` count: one whose
-    /// space is gone must not stand in the way of a less exact rule.
-    pub fn link_space(&self, url: &str, exists: impl Fn(&Id) -> bool) -> Option<&Id> {
+    /// The rule a link to `url` follows, if one fits: of several, the one
+    /// with the longest host, then the longest path. A rule whose space is
+    /// gone (`exists`) does not count: it must not stand in the way of a
+    /// less exact rule.
+    fn link_rule(&self, url: &str, exists: impl Fn(&Id) -> bool) -> Option<&LinkRule> {
         (self.link_rules.iter())
-            .filter(|rule| exists(&rule.space))
+            .filter(|rule| rule.isolated || exists(&rule.space))
             .filter_map(|rule| Some((rule.fit(url)?, rule)))
             .max_by_key(|(fit, _)| *fit)
-            .map(|(_, rule)| &rule.space)
+            .map(|(_, rule)| rule)
+    }
+
+    /// The space a link from another app to `url` opens in, if the rule it
+    /// follows names one (`link_rule`).
+    pub fn link_space(&self, url: &str, exists: impl Fn(&Id) -> bool) -> Option<&Id> {
+        (self.link_rule(url, exists))
+            .filter(|rule| !rule.isolated)
+            .map(|rule| &rule.space)
+    }
+
+    /// Whether a link from another app to `url` opens as a new isolated
+    /// tab: the rule it follows says so (`link_rule`).
+    pub fn link_isolated(&self, url: &str, exists: impl Fn(&Id) -> bool) -> bool {
+        self.link_rule(url, exists)
+            .is_some_and(|rule| rule.isolated)
+    }
+
+    /// The rule for an isolated tab a link clicked in a page to `url`
+    /// follows: of those rules alone the one that fits best, since a rule
+    /// that names a space counts for links from other apps only.
+    pub fn isolated_rule(&self, url: &str) -> Option<&LinkRule> {
+        (self.link_rules.iter())
+            .filter(|rule| rule.isolated)
+            .filter_map(|rule| Some((rule.fit(url)?, rule)))
+            .max_by_key(|(fit, _)| *fit)
+            .map(|(_, rule)| rule)
     }
 }
 
@@ -963,6 +1143,7 @@ impl Default for Settings {
             site_searches: builtin_site_searches(),
             new_tab_links: NewTabLinks::Inactive,
             new_tab_place: NewTabPlace::Top,
+            link_trees: false,
             external_links: "mini".into(),
             link_rules: Vec::new(),
             site_code: Vec::new(),
@@ -977,6 +1158,7 @@ impl Default for Settings {
             several_windows: false,
             private_window: false,
             strip_trackers: true,
+            strip_trackers_on_open: true,
             panel_autoclose: false,
             load_pinned_at_start: false,
             devtools_dock: magnetite_engine::DevToolsDock::Right,
@@ -987,9 +1169,14 @@ impl Default for Settings {
             chromium_pins_seen: HashMap::new(),
             check_updates: true,
             library_opens: LibraryView::Archive,
+            new_tab_opens: NewTabOpens::CommandBar,
+            new_tabs_at: TodayEnd::Top,
+            clear_keeps_current: true,
             tab_order: TabOrder::Recent,
             autofill: magnetite_engine::AutofillPrefs::default(),
             global_privacy_control: false,
+            block_third_party_cookies: true,
+            system_dns: false,
             downloads: magnetite_engine::DownloadPrefs::default(),
             page_zoom: 100,
             languages: magnetite_engine::LanguagePrefs::default(),
@@ -1009,6 +1196,7 @@ mod tests {
 
     fn rule(site: &str, space: &str) -> LinkRule {
         LinkRule {
+            isolated: false,
             site: site.into(),
             space: space.into(),
         }
@@ -1087,6 +1275,70 @@ mod tests {
         // The space of the closest rule is gone: the next one counts.
         let without_work = settings.link_space("https://github.com/acme/app", |id| id != "work");
         assert_eq!(without_work.map(String::as_str), Some("personal"));
+    }
+
+    #[test]
+    fn a_rule_can_open_its_site_as_an_isolated_tab() {
+        let isolated = LinkRule {
+            isolated: true,
+            ..rule("bank.example", "")
+        };
+        let settings = Settings {
+            link_rules: vec![
+                rule("example", "home"),
+                rule("example.org", "home"),
+                isolated,
+            ],
+            ..Settings::default()
+        };
+        let exists = |_: &String| true;
+        assert!(settings.link_isolated("https://online.bank.example/login", exists));
+        // An isolated rule names no space; where it fits best, a less exact
+        // space rule does not count for links from other apps.
+        assert_eq!(settings.link_space("https://bank.example/", exists), None);
+        assert!(!settings.link_isolated("https://example.org/", exists));
+        let both = Settings {
+            link_rules: vec![
+                rule("bank.example", "home"),
+                LinkRule {
+                    isolated: true,
+                    ..rule("online.bank.example", "")
+                },
+            ],
+            ..Settings::default()
+        };
+        assert_eq!(
+            both.link_space("https://online.bank.example/", exists),
+            None
+        );
+        // For a link in a page only rules for an isolated tab count: a more
+        // exact space rule does not take the isolation away.
+        let under = Settings {
+            link_rules: vec![
+                LinkRule {
+                    isolated: true,
+                    ..rule("bank.example", "")
+                },
+                rule("online.bank.example", "home"),
+            ],
+            ..Settings::default()
+        };
+        assert!(
+            under
+                .isolated_rule("https://online.bank.example/login")
+                .is_some()
+        );
+        // Kept with no space, whatever was sent with it.
+        let kept = Settings {
+            link_rules: vec![LinkRule {
+                isolated: true,
+                ..rule("https://www.Bank.example/", "home")
+            }],
+            ..Settings::default()
+        }
+        .sanitised();
+        assert_eq!(kept.link_rules[0].site, "bank.example");
+        assert_eq!(kept.link_rules[0].space, "");
     }
 
     #[test]
@@ -1312,6 +1564,10 @@ mod tests {
         assert_eq!(odd.new_tab_place, NewTabPlace::Top);
         let below: Settings = serde_json::from_str(r#"{"new_tab_place":"below"}"#).unwrap();
         assert_eq!(below.new_tab_place, NewTabPlace::Below);
+        let side: Settings = serde_json::from_str(r#"{"new_tabs_at":"left"}"#).unwrap();
+        assert_eq!(side.new_tabs_at, TodayEnd::Top);
+        let bottom: Settings = serde_json::from_str(r#"{"new_tabs_at":"bottom"}"#).unwrap();
+        assert_eq!(bottom.new_tabs_at, TodayEnd::Bottom);
     }
 
     /// Appearance saved before the top bar existed keeps its values and
@@ -1355,6 +1611,35 @@ mod tests {
         // Saved before the choice existed: on the left.
         let older: Appearance = serde_json::from_str(r#"{"top_bar":true}"#).unwrap();
         assert_eq!(older.docked_side(), SidebarSide::Left);
+    }
+
+    /// The slim sidebar counts only with the top bar, which holds the
+    /// window's buttons and the address. It is as wide as its icons need,
+    /// and grows with the text size.
+    #[test]
+    fn the_sidebar_is_slim_only_with_the_top_bar() {
+        let slim: Appearance =
+            serde_json::from_str(r#"{"slim_sidebar":true,"sidebar_width":300}"#).unwrap();
+        assert_eq!(slim.docked_width(), 300);
+        let bar = Appearance {
+            top_bar: true,
+            ..slim
+        };
+        assert_eq!(bar.docked_width(), 56);
+        let very_small: Appearance = serde_json::from_str(
+            r#"{"slim_sidebar":true,"top_bar":true,"slim_icons":"very_small"}"#,
+        )
+        .unwrap();
+        assert_eq!(very_small.docked_width(), 48);
+        let large = Appearance {
+            slim_icons: SlimIcons::Large,
+            text_scale: 130,
+            ..bar
+        };
+        assert_eq!(large.docked_width(), 78);
+        // A size a later version adds reads as the default one.
+        let later: Appearance = serde_json::from_str(r#"{"slim_icons":"huge"}"#).unwrap();
+        assert_eq!(later.slim_icons, SlimIcons::Medium);
     }
 
     #[test]

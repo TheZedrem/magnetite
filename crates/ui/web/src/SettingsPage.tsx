@@ -2,28 +2,28 @@
 import { DeveloperSection } from "./settings/DeveloperSection";
 import { ProtectedVideoSection } from "./settings/ProtectedVideoSection";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AdblockIcon, Archive, Back, BookmarkIcon, BracesIcon, CameraIcon, Close, CodeIcon, CookieIcon, DevicesIcon, InfoIcon, PaletteIcon, Pin, PrivacyIcon, PuzzleIcon, Search, SettingsIcon, SharedIcon, SmartFolderIcon, type IconComponent, KeyIcon, KeyboardIcon, LinkIcon, VideoIcon } from "./Icons";
+import { AdblockIcon, Archive, Back, BookmarkIcon, BracesIcon, CameraIcon, Close, CodeIcon, CookieIcon, DevicesIcon, InfoIcon, IsolatedIcon, NetworkIcon, PaletteIcon, PrivacyIcon, PuzzleIcon, Search, SettingsIcon, SharedIcon, SmartFolderIcon, StarIcon, type IconComponent, KeyIcon, KeyboardIcon, LinkIcon, VideoIcon } from "./Icons";
 import { SEARCH_ENGINES } from "./settings/searchEngines";
 import { EXTERNAL_LINKS } from "./settings/externalLinks";
 import { ARCHIVE_AFTER, UNLOAD_AFTER } from "./settings/tabTimes";
-import { accentCss, applyAppearance, IS_MAC, keyLabel, send, type DefaultBrowser, type LinkRule, type Settings, type SiteSearch } from "./bridge";
+import { accentCss, applyAppearance, IS_MAC, keyLabel, profileName, send, type DefaultBrowser, type LinkRule, type Settings, type SiteSearch } from "./bridge";
 import { About } from "./settings/AboutSection";
 import { AdblockSection } from "./settings/AdblockSection";
 import { AutofillSection } from "./settings/AutofillSection";
 import { AppearanceSection } from "./settings/AppearanceSection";
 import { ExtensionsSection } from "./settings/ExtensionsSection";
-import { Field, Group, Toggle } from "./settings/fields";
+import { Field, Group, Hint, Toggle } from "./settings/fields";
 import { SpaceIcon } from "./Glyphs";
 import { BookmarksSection } from "./settings/BookmarksSection";
 import { ImportBrowsers } from "./settings/ImportBrowsers";
 import { LanguageField } from "./settings/LanguageField";
-import { PickList } from "./settings/PickList";
+import { PickList, type PickOption } from "./settings/PickList";
 import { PermissionsSection } from "./settings/PermissionsSection";
 import { SearchedSection, SearchResults } from "./settings/SearchResults";
 import { ShortcutsSection } from "./settings/ShortcutsSection";
 import { SiteCodeSection } from "./settings/SiteCodeSection";
 import { Favicon } from "./Favicon";
-import { favoriteName, FavoritesSection, ProfilePick, profileName, ProfilesSection, spaceOptions, SpacesSection } from "./settings/SpacesSection";
+import { favoriteName, FavoritesSection, ProfilePick, ProfilesSection, spaceOptions, SpacesSection } from "./settings/SpacesSection";
 import { SmartFoldersSection } from "./settings/SmartFoldersSection";
 import { SyncSection, type SyncJob } from "./settings/SyncSection";
 import type { Info, SettingsPatch } from "./settings/types";
@@ -31,7 +31,8 @@ import { t } from "./i18n";
 
 /** The Chrome Web Store's extensions section. */
 
-type Section = { id: string; label: string; Icon: IconComponent; title: string; intro: string };
+/** `help`: more about the section, shown on demand under its intro. */
+type Section = { id: string; label: string; Icon: IconComponent; title: string; intro: string; help?: string };
 
 /** The groups of the list; the first one, the overall settings, has no name. */
 const GROUPS: { label: string; sections: Section[] }[] = [
@@ -51,18 +52,18 @@ const GROUPS: { label: string; sections: Section[] }[] = [
       { id: "search", label: t("settings.sections.search.label"), Icon: Search, title: t("settings.sections.search.label"), intro: t("settings.sections.search.intro") },
       { id: "adblock", label: t("settings.sections.adblock.label"), Icon: AdblockIcon, title: t("settings.sections.adblock.label"), intro: t("settings.sections.adblock.intro") },
       { id: "video", label: t("settings.sections.video.label"), Icon: VideoIcon, title: t("settings.sections.video.label"), intro: t("settings.sections.video.intro") },
-      { id: "permissions", label: t("settings.sections.permissions.label"), Icon: CameraIcon, title: t("settings.sections.permissions.label"), intro: t("settings.sections.permissions.intro") },
+      { id: "permissions", label: t("settings.sections.permissions.label"), Icon: CameraIcon, title: t("settings.sections.permissions.label"), intro: t("settings.sections.permissions.intro"), help: t("settings.sections.permissions.intro_help") },
       { id: "autofill", label: t("settings.sections.autofill.label"), Icon: KeyIcon, title: t("settings.sections.autofill.label"), intro: t("settings.sections.autofill.intro") },
-      { id: "code", label: t("settings.sections.code.label"), Icon: BracesIcon, title: t("settings.sections.code.label"), intro: t("settings.sections.code.intro") },
+      { id: "code", label: t("settings.sections.code.label"), Icon: BracesIcon, title: t("settings.sections.code.label"), intro: t("settings.sections.code.intro"), help: t("settings.sections.code.intro_help") },
     ],
   },
   {
     label: t("settings.groups.organization"),
     sections: [
-      { id: "spaces", label: t("settings.sections.spaces.label"), Icon: SharedIcon, title: t("settings.sections.spaces.label"), intro: t("settings.sections.spaces.intro") },
-      { id: "profiles", label: t("settings.sections.profiles.label"), Icon: CookieIcon, title: t("settings.sections.profiles.label"), intro: t("settings.sections.profiles.intro") },
-      { id: "favorites", label: t("settings.sections.favorites.label"), Icon: Pin, title: t("settings.sections.favorites.label"), intro: t("settings.sections.favorites.intro") },
-      { id: "bookmarks", label: t("settings.sections.bookmarks.label"), Icon: BookmarkIcon, title: t("settings.sections.bookmarks.label"), intro: t("settings.sections.bookmarks.intro") },
+      { id: "spaces", label: t("settings.sections.spaces.label"), Icon: SharedIcon, title: t("settings.sections.spaces.label"), intro: t("settings.sections.spaces.intro"), help: t("settings.sections.spaces.intro_help") },
+      { id: "profiles", label: t("settings.sections.profiles.label"), Icon: CookieIcon, title: t("settings.sections.profiles.label"), intro: t("settings.sections.profiles.intro"), help: t("settings.sections.profiles.intro_help") },
+      { id: "favorites", label: t("settings.sections.favorites.label"), Icon: StarIcon, title: t("settings.sections.favorites.label"), intro: t("settings.sections.favorites.intro"), help: t("settings.sections.favorites.intro_help") },
+      { id: "bookmarks", label: t("settings.sections.bookmarks.label"), Icon: BookmarkIcon, title: t("settings.sections.bookmarks.label"), intro: t("settings.sections.bookmarks.intro"), help: t("settings.sections.bookmarks.intro_help") },
       { id: "smart", label: t("settings.sections.smart.label"), Icon: SmartFolderIcon, title: t("settings.sections.smart.label"), intro: t("settings.sections.smart.intro") },
     ],
   },
@@ -78,6 +79,7 @@ const GROUPS: { label: string; sections: Section[] }[] = [
     sections: [
       { id: "developer", label: t("settings.sections.developer.label"), Icon: CodeIcon, title: t("settings.sections.developer.label"), intro: t("settings.sections.developer.intro") },
       { id: "data", label: t("settings.sections.data.label"), Icon: PrivacyIcon, title: t("settings.sections.data.label"), intro: t("settings.sections.data.intro") },
+      { id: "network", label: t("settings.sections.network.label"), Icon: NetworkIcon, title: t("settings.sections.network.label"), intro: t("settings.sections.network.intro") },
       { id: "about", label: t("settings.sections.about.label"), Icon: InfoIcon, title: t("settings.sections.about.title"), intro: t("settings.sections.about.intro") },
     ],
   },
@@ -182,11 +184,12 @@ export function SettingsPage() {
     document.title = t("common.settings");
     void reload();
   }, [reload]);
-  // The app does not tell this page what changes elsewhere (the sidebar's
-  // edge its width, a closed tab the archive, the Web Store the extensions),
-  // and a change here is saved on top of this page's copy: ask again
-  // whenever the page comes back. The one change the app does tell about is
-  // a setting changed on one of Chromium's own pages (`SETTINGS_CHANGED`).
+  // The app does not tell this page what changes elsewhere (a closed tab
+  // the archive, the Web Store the extensions), and a change here is saved
+  // on top of this page's copy: ask again whenever the page comes back.
+  // The changes the app does tell about (`SETTINGS_CHANGED`): a setting
+  // changed on one of Chromium's own pages, and the sidebar's width once
+  // its edge is let go, which shows beside this page.
   useEffect(() => {
     const back = () => {
       if (document.visibilityState === "visible") void reload();
@@ -213,24 +216,32 @@ export function SettingsPage() {
     edits.current++;
     setInfo({ ...info, settings: next });
     // Only what changed: the app keeps the rest as it has it.
-    send({ cmd: "set_settings", settings: patch });
+    return send({ cmd: "set_settings", settings: patch });
   };
   const section = SECTIONS.find((s) => s.id === sectionId) ?? SECTIONS[0]!;
   // A space's own page is headed by the space.
   const ownSpace = sectionId === "spaces" && place.item ? info.spaces.find((sp) => sp.id === place.item) : undefined;
   const ownFavorite = sectionId === "favorites" && place.item ? info.favorites.find((f) => f.id === place.item) : undefined;
-  const ownProfile = sectionId === "profiles" && place.item ? info.profiles.find((p) => p.id === place.item && !p.ephemeral) : undefined;
+  const ownProfile = sectionId === "profiles" && place.item ? info.profiles.find((p) => p.id === place.item && !p.ephemeral && !p.isolated) : undefined;
   // One section is on the page: always, but for the list of what a search found.
   const shown = !searching || picked;
   // Ctrl+Tab is the Control key on a Mac too; elsewhere that key has its name in the page's language.
   const ctrl = IS_MAC ? "Ctrl" : t("settings.keys.ctrl");
+  // What New Tab can open besides the command bar: the extension that replaces the new tab page, by name, in each profile that has one.
+  const newTabNames = [...new Set(info.new_tab_pages.map((p) => p.name))];
+  const newTabName = newTabNames.length === 1 ? newTabNames[0] : undefined;
+  const newTabHint = newTabName !== undefined
+    ? t("settings.tabs.getting_around.new_tab_opens.hint", { name: newTabName })
+    : t("settings.tabs.getting_around.new_tab_opens.hint_several", {
+        names: info.new_tab_pages.map((p) => t("settings.tabs.getting_around.new_tab_opens.named_in", { name: p.name, profile: profileName(info.profiles.find((x) => x.id === p.profile)) ?? "" })).join(", "),
+      });
   /** The settings of one section. Among the results of a search, Favorites is its list, not the page of the favorite that was open: every favorite is found. */
   const body = (sectionId: string) => (
     <>
       {sectionId === "general" && (
         <>
           <Group title={t("settings.general.windows.title")}>
-          <Toggle label={t("settings.general.windows.several.label")} hint={t("settings.general.windows.several.hint")} checked={settings.several_windows} onChange={(v) => update({ several_windows: v })} />
+          <Toggle label={t("settings.general.windows.several.label")} hint={t("settings.general.windows.several.hint")} help={t("settings.general.windows.several.hint_help")} checked={settings.several_windows} onChange={(v) => update({ several_windows: v })} />
           {settings.several_windows && <Toggle label={t("settings.general.windows.private_window.label")} hint={t("settings.general.windows.private_window.hint")} checked={settings.private_window} onChange={(v) => update({ private_window: v })} />}
           <Toggle label={t("settings.general.windows.panel_autoclose.label")} hint={t("settings.general.windows.panel_autoclose.hint")} checked={settings.panel_autoclose} onChange={(v) => update({ panel_autoclose: v })} />
           <Toggle label={t("settings.general.windows.auto_pip.label")} hint={t("settings.general.windows.auto_pip.hint")} checked={settings.auto_pip} onChange={(v) => update({ auto_pip: v })} />
@@ -264,7 +275,7 @@ export function SettingsPage() {
               {EXTERNAL_LINKS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </Field>
-          <LinkRules saved={settings.link_rules} spaces={info.spaces} save={(rules) => update({ link_rules: rules })} />
+          <LinkRules saved={settings.link_rules} spaces={info.spaces} profiles={info.profiles} save={(rules) => update({ link_rules: rules })} />
           </Group>
           <Group title={t("settings.links.pages.title")}>
           <Field side label={t("settings.links.pages.new_tab.label")} hint={t("settings.links.pages.new_tab.hint", { key: keyLabel("⌘") })}>
@@ -274,15 +285,17 @@ export function SettingsPage() {
               <option value="switch">{t("settings.links.pages.new_tab.switch")}</option>
             </select>
           </Field>
-          <Field side label={t("settings.links.pages.place.label")} hint={t("settings.links.pages.place.hint")}>
+          <Field side label={t("settings.links.pages.place.label")} hint={t("settings.links.pages.place.hint")} help={t("settings.links.pages.place.hint_help")}>
             <select className="field" value={settings.new_tab_place} onChange={(e) => update({ new_tab_place: e.target.value as Settings["new_tab_place"] })}>
               <option value="top">{t("settings.links.pages.place.top")}</option>
               <option value="below">{t("settings.links.pages.place.below")}</option>
             </select>
           </Field>
+          <Toggle label={t("settings.links.pages.tree.label")} hint={t("settings.links.pages.tree.hint")} help={t("settings.links.pages.tree.hint_help")} checked={settings.link_trees} onChange={(v) => update({ link_trees: v })} />
           </Group>
-          <Group title={t("settings.links.copied.title")}>
-          <Toggle label={t("settings.links.copied.strip_trackers.label")} hint={t("settings.links.copied.strip_trackers.hint")} checked={settings.strip_trackers} onChange={(v) => update({ strip_trackers: v })} />
+          <Group title={t("settings.links.trackers.title")}>
+          <Toggle label={t("settings.links.trackers.opened.label")} hint={t("settings.links.trackers.opened.hint")} help={t("settings.links.trackers.opened.hint_help")} checked={settings.strip_trackers_on_open} onChange={(v) => update({ strip_trackers_on_open: v })} />
+          <Toggle label={t("settings.links.trackers.copied.label")} hint={t("settings.links.trackers.copied.hint")} checked={settings.strip_trackers} onChange={(v) => update({ strip_trackers: v })} />
           </Group>
         </>
       )}
@@ -294,6 +307,7 @@ export function SettingsPage() {
               {ARCHIVE_AFTER.map((a) => <option key={a.hours} value={a.hours}>{a.label}</option>)}
             </select>
           </Field>
+          <Toggle label={t("settings.tabs.tidying.clear_keeps_current.label")} hint={t("settings.tabs.tidying.clear_keeps_current.hint")} checked={settings.clear_keeps_current} onChange={(v) => update({ clear_keeps_current: v })} />
           <Retention
             key={settings.archive_days}
             label={t("settings.tabs.tidying.keep_archived.label")}
@@ -314,7 +328,23 @@ export function SettingsPage() {
           </Field>
           </Group>
           <Group title={t("settings.tabs.getting_around.title")}>
-          <Field side label={t("settings.tabs.getting_around.ctrl_tab.label", { ctrl })} hint={t("settings.tabs.getting_around.ctrl_tab.hint", { ctrl })}>
+          {newTabNames.length > 0 && (
+            <Field side label={t("settings.tabs.getting_around.new_tab_opens.label")} hint={newTabHint}>
+              <div className="seg">
+                {([["command_bar", t("settings.tabs.getting_around.new_tab_opens.command_bar")], ["extension", newTabName ?? t("settings.tabs.getting_around.new_tab_opens.extension")]] as const).map(([opens, label]) => (
+                  <button key={opens} data-on={settings.new_tab_opens === opens || undefined} aria-pressed={settings.new_tab_opens === opens} onClick={() => update({ new_tab_opens: opens })}>{label}</button>
+                ))}
+              </div>
+            </Field>
+          )}
+          <Field side label={t("settings.tabs.getting_around.new_tabs.label")} hint={t("settings.tabs.getting_around.new_tabs.hint")}>
+            <div className="seg">
+              {([["top", t("settings.tabs.getting_around.new_tabs.top")], ["bottom", t("settings.tabs.getting_around.new_tabs.bottom")]] as const).map(([end, label]) => (
+                <button key={end} data-on={settings.new_tabs_at === end || undefined} aria-pressed={settings.new_tabs_at === end} onClick={() => update({ new_tabs_at: end })}>{label}</button>
+              ))}
+            </div>
+          </Field>
+          <Field side label={t("settings.tabs.getting_around.ctrl_tab.label", { ctrl })} hint={t("settings.tabs.getting_around.ctrl_tab.hint")} help={t("settings.tabs.getting_around.ctrl_tab.hint_help", { ctrl })}>
             <div className="seg">
               {([["recent", t("settings.tabs.getting_around.ctrl_tab.recent")], ["sidebar", t("settings.tabs.getting_around.ctrl_tab.sidebar")]] as const).map(([order, label]) => (
                 <button key={order} data-on={settings.tab_order === order || undefined} aria-pressed={settings.tab_order === order} onClick={() => update({ tab_order: order })}>{label}</button>
@@ -381,7 +411,7 @@ export function SettingsPage() {
           <Toggle label={t("settings.extensions.inside_pages.chrome_toolbar.label")} hint={t("settings.extensions.inside_pages.chrome_toolbar.hint")} checked={settings.chrome_toolbar} onChange={(v) => update({ chrome_toolbar: v })} />
           </Group>
           <Group title={t("settings.extensions.unpacked.title")}>
-          <Toggle label={t("settings.extensions.unpacked.keep.label")} hint={t("settings.extensions.unpacked.keep.hint")} checked={settings.keep_unpacked_extensions} onChange={(v) => update({ keep_unpacked_extensions: v })} />
+          <Toggle label={t("settings.extensions.unpacked.keep.label")} hint={t("settings.extensions.unpacked.keep.hint")} help={t("settings.extensions.unpacked.keep.hint_help")} checked={settings.keep_unpacked_extensions} onChange={(v) => update({ keep_unpacked_extensions: v })} />
           </Group>
         </>
       )}
@@ -392,14 +422,15 @@ export function SettingsPage() {
           <Retention
             key={settings.history_days}
             label={t("settings.data.browsing.history.label")}
-            hint={t("settings.data.browsing.history.hint", { limit: 25_000 })}
+            hint={t("settings.data.browsing.history.hint")}
+            help={t("settings.data.browsing.history.hint_help", { limit: 25_000 })}
             presets={[7, 30, 90, 365]}
             special={t("settings.data.browsing.history.none")}
             days={settings.history_days}
             save={(days) => update({ history_days: days })}
           />
           <Field side label={t("settings.data.browsing.visited.label")} hint={t("settings.data.browsing.visited.hint", { number: info.history_count })}>
-            <ClearHistory key={info.history_count} disabled={info.history_count === 0} onClear={() => send({ cmd: "clear_history" }).then(() => void reload())} />
+            <ClearHistory key={info.history_count} disabled={info.history_count === 0} onClear={() => send({ cmd: "clear_history", all: true }).then(() => void reload())} />
           </Field>
             <ClearBrowsingData info={info} reload={reload} />
           </Group>
@@ -409,8 +440,11 @@ export function SettingsPage() {
             <button className="btn" onClick={() => openSection("bookmarks")}>{t("settings.data.import.bookmarks.open")}</button>
           </Field>
           </Group>
+          <Group title={t("settings.data.tracking.title")} hint={t("settings.data.tracking.hint")}>
+            <ThirdPartyCookiesToggle on={settings.block_third_party_cookies} update={update} reload={reload} />
+          </Group>
           <Group title={t("settings.data.told.title")}>
-            <Toggle label={t("settings.data.told.gpc.label")} hint={t("settings.data.told.gpc.hint")} checked={settings.global_privacy_control} onChange={(v) => update({ global_privacy_control: v })} />
+            <Toggle label={t("settings.data.told.gpc.label")} hint={t("settings.data.told.gpc.hint")} help={t("settings.data.told.gpc.hint_help")} checked={settings.global_privacy_control} onChange={(v) => update({ global_privacy_control: v })} />
           </Group>
           <Group title={t("settings.data.talks.title")} hint={t("settings.data.talks.hint")}>
             <ul className="set-list set-talks">
@@ -434,6 +468,14 @@ export function SettingsPage() {
           )}
           </Group>
         </>
+      )}
+      {sectionId === "network" && (
+        <Group title={t("settings.network.dns.title")}>
+          <SystemDnsToggle on={settings.system_dns} update={update} reload={reload} />
+          <Field side label={t("settings.network.dns.clear.label")} hint={t("settings.network.dns.clear.hint")} help={t("settings.network.dns.clear.hint_help")}>
+            <ClearDnsCache />
+          </Field>
+        </Group>
       )}
       {sectionId === "shortcuts" && <ShortcutsSection info={info} reload={() => void reload()} />}
       {sectionId === "code" && <SiteCodeSection key={place.item} saved={settings.site_code} open={place.item} save={(code) => update({ site_code: code })} />}
@@ -507,7 +549,7 @@ export function SettingsPage() {
                 )}
                 <div>
                   <h1 ref={heading} tabIndex={-1} className="text-[22px] font-semibold tracking-[-0.01em] outline-none">{ownSpace?.title ?? (ownFavorite ? favoriteName(ownFavorite) : ownProfile ? profileName(ownProfile) : section.title)}</h1>
-                  <p className="mt-1 max-w-[560px] text-[14px] leading-5 text-[var(--muted)]">{ownSpace ? t("settings.page.space_intro") : ownFavorite ? t("settings.page.favorite_intro") : ownProfile ? t("settings.page.profile_intro") : section.intro}</p>
+                  <Hint className="mt-1 max-w-[560px] text-[14px] leading-5 text-[var(--muted)]" hint={ownSpace ? t("settings.page.space_intro") : ownFavorite ? t("settings.page.favorite_intro") : ownProfile ? t("settings.page.profile_intro") : section.intro} help={ownSpace || ownFavorite || ownProfile ? undefined : section.help} />
                 </div>
               </header>
               {searching && (
@@ -565,9 +607,10 @@ const daysLabel = (days: number) => (days === 365 ? t("settings.times.years", { 
  * days. A typed number is saved on Enter or when the field is left, not
  * while typing: a shorter period deletes records within a minute.
  */
-function Retention({ label, hint, presets, special, days, save }: {
+function Retention({ label, hint, help, presets, special, days, save }: {
   label: string;
   hint: string;
+  help?: string;
   presets: number[];
   special: string;
   days: number;
@@ -582,7 +625,7 @@ function Retention({ label, hint, presets, special, days, save }: {
     if (valid && typed !== days) save(typed);
   };
   return (
-    <Field side label={label} hint={hint}>
+    <Field side label={label} hint={hint} help={help}>
       <div className="flex flex-wrap items-center gap-2">
         <select
           className="field"
@@ -631,6 +674,48 @@ function ClearHistory({ disabled, onClear }: { disabled: boolean; onClear: () =>
       </button>
       <button className="btn" onClick={() => send({ cmd: "show_history" })}>{t("settings.data.browsing.visited.show")}</button>
     </div>
+  );
+}
+
+/** The switch for third-party cookies. An extension or a policy can decide them in Chromium; the app then keeps the setting as it was, and the hint says so until the next try. */
+function ThirdPartyCookiesToggle({ on, update, reload }: { on: boolean; update: (patch: { block_third_party_cookies: boolean }) => Promise<unknown>; reload: () => Promise<unknown> }) {
+  const [refused, setRefused] = useState(false);
+  const hint = t("settings.data.tracking.third_party_cookies.hint");
+  const change = (v: boolean) => {
+    setRefused(false);
+    update({ block_third_party_cookies: v }).catch(() => {
+      setRefused(true);
+      void reload();
+    });
+  };
+  return <Toggle label={t("settings.data.tracking.third_party_cookies.label")} hint={refused ? `${t("settings.data.tracking.third_party_cookies.refused")} ${hint}` : hint} help={t("settings.data.tracking.third_party_cookies.hint_help")} checked={on} onChange={change} />;
+}
+
+/** The switch for the system's DNS. Chromium can refuse the change; the app then keeps the setting as it was, and the hint says so until the next try. */
+function SystemDnsToggle({ on, update, reload }: { on: boolean; update: (patch: { system_dns: boolean }) => Promise<unknown>; reload: () => Promise<unknown> }) {
+  const [refused, setRefused] = useState(false);
+  const hint = t("settings.network.dns.system.hint");
+  const change = (v: boolean) => {
+    setRefused(false);
+    update({ system_dns: v }).catch(() => {
+      setRefused(true);
+      void reload();
+    });
+  };
+  return <Toggle label={t("settings.network.dns.system.label")} hint={refused ? `${t("settings.network.dns.system.refused")} ${hint}` : hint} help={t("settings.network.dns.system.hint_help")} checked={on} onChange={change} />;
+}
+
+/** Empties Chromium's cache of looked-up addresses, and says how that went until it loses focus. */
+function ClearDnsCache() {
+  const [outcome, setOutcome] = useState<"cleared" | "failed">();
+  const clear = () =>
+    send({ cmd: "clear_dns_cache" })
+      .then((r) => setOutcome(r.cleared ? "cleared" : "failed"))
+      .catch(() => setOutcome("failed"));
+  return (
+    <button className="btn" onClick={() => void clear()} onBlur={() => setOutcome(undefined)}>
+      {outcome ? t(`settings.network.dns.clear.${outcome}`) : t("settings.network.dns.clear.button")}
+    </button>
   );
 }
 
@@ -704,7 +789,7 @@ function ClearBrowsingData({ info, reload }: { info: Info; reload: () => Promise
     });
   };
   return (
-    <Field side label={t("settings.data.browsing.site_data.label")} hint={t("settings.data.browsing.site_data.hint")}>
+    <Field side label={t("settings.data.browsing.site_data.label")} hint={t("settings.data.browsing.site_data.hint")} help={t("settings.data.browsing.site_data.hint_help")}>
       <div className="flex flex-wrap gap-2">
         {logins.length > 1 && (
           <ProfilePick info={info} profiles={logins} value={profile} onChoose={setChosen} />
@@ -742,7 +827,7 @@ function WebLanguages({ saved, save }: { saved: string[]; save: (languages: stri
   const twice = (tag: string) => tag.toLowerCase().split("-").some((part, i, all) => part.length > 3 && all.indexOf(part) !== i);
   const wrong = typed.filter((tag) => !LANGUAGE_TAG.test(tag) || twice(tag));
   return (
-    <Field label={t("settings.general.languages.web.label")} hint={t("settings.general.languages.web.hint")}>
+    <Field label={t("settings.general.languages.web.label")} hint={t("settings.general.languages.web.hint")} help={t("settings.general.languages.web.hint_help")}>
       <input
         className="field mono"
         value={text}
@@ -781,12 +866,16 @@ function ruleSite(typed: string): string | null {
   return /^[a-z0-9.-]+$/.test(host) && host.includes(".") ? host + path : null;
 }
 
+/** The picker's value for "an isolated tab": no space id looks like it. */
+const ISOLATED = "isolated:";
+
 /**
- * The rules for links from other apps: a site and the space its links open
- * in. Changes are saved when a field is left or a space chosen; a row that
- * would not be kept stays here, marked, and is left out until it is fixed.
+ * The rules for links: a site, and the space its links from other apps open
+ * in or an isolated tab (also for links clicked in pages). Changes are saved
+ * when a field is left or a target chosen; a row that would not be kept
+ * stays here, marked, and is left out until it is fixed.
  */
-function LinkRules({ saved, spaces, save }: { saved: LinkRule[]; spaces: Info["spaces"]; save: (rules: LinkRule[]) => void }) {
+function LinkRules({ saved, spaces, profiles, save }: { saved: LinkRule[]; spaces: Info["spaces"]; profiles: Info["profiles"]; save: (rules: LinkRule[]) => void }) {
   const [rows, setRows] = useState(saved);
   // What this editor knows to be saved. Saved rules that differ were changed
   // elsewhere (another Settings tab): they replace the rows, drafts included.
@@ -801,22 +890,24 @@ function LinkRules({ saved, spaces, save }: { saved: LinkRule[]; spaces: Info["s
     const site = ruleSite(rule.site);
     if (!site) return t("settings.links.other_apps.rules.no_site");
     if (all.find((r) => ruleSite(r.site) === site) !== rule) return t("settings.links.other_apps.rules.taken");
-    if (!spaces.some((s) => s.id === rule.space)) return t("settings.links.other_apps.rules.space_gone");
+    if (!rule.isolated && !spaces.some((s) => s.id === rule.space)) return t("settings.links.other_apps.rules.space_gone");
     return null;
   };
   const commit = (next: LinkRule[]) => {
-    const valid = next.filter((r) => !problem(r, next)).map((r) => ({ site: ruleSite(r.site)!, space: r.space }));
+    const valid = next.filter((r) => !problem(r, next)).map((r) => (r.isolated ? { site: ruleSite(r.site)!, space: "", isolated: true } : { site: ruleSite(r.site)!, space: r.space }));
     if (JSON.stringify(valid) === JSON.stringify(saved)) return;
     known.current = JSON.stringify(valid);
     save(valid);
   };
+  // A space, or a new isolated tab (Settings → Links, `LinkRule.isolated`).
+  const targets: PickOption[] = [{ value: ISOLATED, label: t("settings.links.other_apps.rules.isolated"), icon: <IsolatedIcon width={12} height={12} /> }, ...spaceOptions(spaces, profiles)];
   const change = (i: number, patch: Partial<LinkRule>) => {
     const next = rows.map((r, j) => (j === i ? { ...r, ...patch } : r));
     setRows(next);
     return next;
   };
   return (
-    <Field label={t("settings.links.other_apps.rules.label")} hint={t("settings.links.other_apps.rules.hint")}>
+    <Field label={t("settings.links.other_apps.rules.label")} hint={t("settings.links.other_apps.rules.hint")} help={t("settings.links.other_apps.rules.hint_help")}>
       <div className="space-y-2">
         {rows.map((r, i) => {
           // A row just added says nothing until something is typed.
@@ -826,7 +917,15 @@ function LinkRules({ saved, spaces, save }: { saved: LinkRule[]; spaces: Info["s
               <div className="flex flex-wrap items-center gap-2">
                 <input className="field mono" style={{ flex: "1 1 160px", minWidth: 0 }} value={r.site} placeholder="github.com/acme" aria-label={t("settings.links.other_apps.rules.site")} aria-invalid={!!why || undefined} onChange={(e) => change(i, { site: e.target.value })} onBlur={() => commit(rows)} />
                 <span className="text-[13px] text-[var(--muted)]">{t("settings.links.other_apps.rules.opens_in")}</span>
-                <PickList options={spaceOptions(spaces)} chosen={spaces.some((s) => s.id === r.space) ? [r.space] : []} none={t("settings.links.other_apps.rules.choose_space")} label={t("settings.links.other_apps.rules.space_for", { site: r.site || t("settings.links.other_apps.rules.this_site") })} width={180} align="right" onChoose={([to]) => to && commit(change(i, { space: to }))} />
+                <PickList
+                  options={targets}
+                  chosen={r.isolated ? [ISOLATED] : spaces.some((s) => s.id === r.space) ? [r.space] : []}
+                  none={t("settings.links.other_apps.rules.choose_space")}
+                  label={t("settings.links.other_apps.rules.space_for", { site: r.site || t("settings.links.other_apps.rules.this_site") })}
+                  width={180}
+                  align="right"
+                  onChoose={([to]) => to && commit(change(i, to === ISOLATED ? { space: "", isolated: true } : { space: to, isolated: false }))}
+                />
                 <button className="ib" title={t("common.remove")} aria-label={t("settings.links.other_apps.rules.remove", { site: r.site || t("settings.links.other_apps.rules.a_site") })} onClick={() => { const next = rows.filter((_, j) => j !== i); setRows(next); commit(next); }}><Close width={14} height={14} /></button>
               </div>
               {why && <p className="set-hint" style={{ color: "var(--danger)" }}>{t("settings.not_saved", { reason: why })}</p>}
@@ -907,7 +1006,7 @@ function DataFolder({ path }: { path: string }) {
   }, [said]);
   return (
     <div className="flex items-center gap-2">
-      <code className="set-path min-w-0 flex-1 rounded-lg bg-white/5 px-3 py-2 text-[12px] text-[var(--secondary)]">{path}</code>
+      <code className="set-path min-w-0 flex-1 rounded-lg bg-ink/5 px-3 py-2 text-[12px] text-[var(--secondary)]">{path}</code>
       <button className="btn flex-none" onClick={() => void copy()}>
         <span aria-live="polite">{said ?? t("common.copy")}</span>
       </button>

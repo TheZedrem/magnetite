@@ -1,0 +1,103 @@
+# Tracking protection
+
+What keeps a site from following the user from one website to the next. Ad
+blocking (`ad-blocking.md`) stops known trackers from loading at all; this
+spec is about what a site that does load can keep and share.
+
+## Kept apart by Chromium
+
+Always on, in every profile, without a setting. Chromium keys these by the
+website the user visits (its scheme and registrable domain), so a site
+embedded in two websites sees two strangers:
+
+- the storage of an embedded site: local and session storage, IndexedDB,
+  Cache Storage, the origin private file system, service workers,
+  BroadcastChannel, shared workers and Web Locks;
+- the HTTP cache;
+- network connections (HTTP/2 and QUIC sessions too), TLS session
+  resumption, what a server said about its other protocols (`Alt-Svc`),
+  network error reports and the DNS cache.
+
+Cookies are not on this list: Chromium keeps a third-party cookie apart only
+when its site asks for that (a `Partitioned` cookie).
+
+## Third-party cookies
+
+A third-party cookie belongs to a site whose frame or file is part of
+another site's page: an ad, a share button, an embedded video or sign-in.
+
+| Setting | Values |
+|---|---|
+| Settings → Data and privacy → "Block third-party cookies" | on (the default), off |
+
+- On, a page's embedded parts from other sites get no cookies they could
+  share between websites; the page's own site keeps its cookies as before.
+  A cookie an embedded site sets as `Partitioned` is still allowed: it
+  stays with the one website it was set on. It counts for every profile,
+  private ones too, and for open pages at once; not for pages shown in the
+  system's own web engine (`protected-video.md`).
+- The same choice on Chromium's own settings page, or one an extension
+  makes, is taken over by Settings and set for every profile. Where an
+  extension or a policy decides it, a change in Settings is refused: the
+  switch stays as it was and says so.
+- An embedded site may ask for its cookies (the Storage Access API): a
+  permission prompt, "Use its cookies on this site", asks the user.
+- While cookies are blocked, Chromium's bounce tracking mitigation runs: a
+  site that passes the user on to another site (a bounce) and has not been
+  used itself in the last 45 days loses what it stored, an hour later at
+  the earliest.
+- Off, Chromium's own default counts again: third-party cookies are allowed.
+- Not synced: each device has its own choice.
+
+## Trackers in links you open
+
+Tracking parameters tell a site where a click came from: `utm_source`,
+`fbclid`, `gclid` and the others of the list Copy Link uses
+(`site-controls.md`), less `mkt_tok`, which unsubscribe pages read.
+
+| Setting | Values |
+|---|---|
+| Settings → Links → "Remove trackers from links you open" | on (the default), off |
+
+- On, a page loads without them unless the user came to it from its own
+  site: from another website, from another app, by typing its address or
+  from a bookmark. Magnetite changes the address before the navigation
+  starts, so neither the site nor a service worker of it sees them, and
+  the address row shows the address without them. A site shown in the
+  system's own web engine (`protected-video.md`) gets the clean address
+  too.
+- A redirect from one site to another (a link shortener, a click counter)
+  loses them on the way as well. A redirect within one site keeps what it
+  adds.
+- A site's links to its own pages (the same registrable domain) keep them:
+  the site saw the click anyway. That holds for a link opened in a new
+  tab, a peek or a window too. Where the user came from is the page's
+  referrer; a page that sends none (`Referrer-Policy: no-referrer`,
+  `rel="noreferrer"`) counts as another site.
+- An address signed over its parameters (`signature`, `sig`,
+  `X-Amz-Signature`, `hmac`) stays whole: it would stop working. So do
+  pages this computer serves (`localhost`): they are the user's own work.
+- A pinned tab or favorite saved with tracking parameters takes the clean
+  address as its pinned page the first time it loads.
+- Only a page's own address, and only for `GET`: what a page loads is the
+  ad blocker's matter, and a form sent with `POST` keeps its data. A form
+  sent with `GET` to another site loses fields named like trackers.
+- Not synced: each device has its own choice.
+
+## A site kept apart
+
+An isolated tab (`spaces.md`, "Isolated tabs") has a profile of its own:
+whatever a site sets there is seen in that tab only, and forgotten with it
+unless its data is kept.
+
+## Not built yet
+
+- An exception for one site, as the site panel has for permissions.
+- Clearing the storage an embedded site keeps for a website when its last
+  tab closes.
+- Protection against fingerprinting (canvas, fonts, hardware details).
+
+Code: `crates/engine/src/cookies.rs`, `crates/engine/src/trackers.rs`
+(the list: `crates/core/src/links.rs`); the partitioning is Chromium's own
+(`ThirdPartyStoragePartitioning`, the split HTTP cache and network state
+partitioning, which Chrome's start-up turns on and CEF keeps).

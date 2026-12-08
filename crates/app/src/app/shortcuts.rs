@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use super::{LinkVariant, MagnetiteApp, PaletteMode};
 use crate::state::typed_site;
+use crate::url_policy;
 
 impl MagnetiteApp {
     /// Hand the engine the keys the shortcuts have now and who gets them
@@ -121,6 +122,38 @@ impl MagnetiteApp {
         self.push_state(engine);
     }
 
+    /// New Tab (⌘T, the menus, the New Tab row, "+" → New Tab): the command
+    /// bar, or with Settings → Tabs and archive set so, the page that an
+    /// extension of the active space's profile shows in place of Chromium's
+    /// new tab page, as a Today tab (`AppState::new_tab_page_profile`): one
+    /// tab, so a Today tab of the space that shows the page already comes
+    /// to the front, as one of Magnetite's own pages does. The command bar
+    /// all the same where that profile has no such extension.
+    pub(super) fn new_tab(&self, engine: &Engine) {
+        let page = (self.with_state(|s| s.new_tab_page_profile().map(|p| s.context(Some(p)))))
+            .and_then(|context| engine.new_tab_page(context.as_ref()));
+        match page {
+            Some(page) => {
+                let open = self.with_state(|s| {
+                    // Not a tab that kept another profile: that one's page.
+                    let space = s.active_space();
+                    let ours =
+                        |p: &Option<String>| p.as_ref().is_none_or(|p| *p == space.profile_id);
+                    let mut today = space.today.iter();
+                    (today.find(|t| t.url == page.url && ours(&t.profile_id))).map(|t| t.id.clone())
+                });
+                if let Some(tab) = open {
+                    self.activate_tab(engine, &tab);
+                } else {
+                    // An address Chromium keeps, as for an extension's own tab.
+                    let by = url_policy::Source::Chromium;
+                    self.open_url_from(engine, &page.url, false, by, None);
+                }
+            }
+            None => Self::open_palette(engine, PaletteMode::New, None, None),
+        }
+    }
+
     /// Open the command palette centred over the page area; the quick
     /// search in a window of its own, on the screen with the pointer.
     pub(super) fn open_palette(
@@ -178,17 +211,25 @@ impl MagnetiteApp {
             Shortcut::Settings => {
                 self.open_url(engine, "magnetite://ui/settings", false);
             }
-            Shortcut::Downloads | Shortcut::History => {
+            Shortcut::Bookmarks | Shortcut::History | Shortcut::Downloads | Shortcut::Archive => {
                 if !engine.sidebar_visible() {
                     self.handle_shortcut(engine, Shortcut::ToggleSidebar);
                 }
                 engine.focus_sidebar();
-                let view = if shortcut == Shortcut::History {
-                    "openHistory"
-                } else {
-                    "openDownloads"
+                let view = match shortcut {
+                    Shortcut::Bookmarks => "openBookmarks",
+                    Shortcut::History => "openHistory",
+                    Shortcut::Downloads => "openDownloads",
+                    _ => "openArchive",
                 };
                 Self::ui_call(engine, view, &json!({}));
+            }
+            // A peek in front, or the keyboard in the web panel: the page
+            // the key is for is not the active tab.
+            Shortcut::BookmarkPage => {
+                if self.with_state(|s| s.peek().is_none()) && !engine.web_panel_focused() {
+                    self.add_bookmark(engine, None);
+                }
             }
             Shortcut::Print => {
                 if let Some(c) = self.focused_content(None) {
@@ -209,7 +250,7 @@ impl MagnetiteApp {
             Shortcut::DevReset => self.dev_reset(engine, None),
             Shortcut::CopyLink => {
                 let result = self.copy_link(engine, None, LinkVariant::Clean);
-                Self::ui_call(engine, "copied", &result);
+                self.show_copied(engine, &result);
             }
             Shortcut::Capture => self.capture_start(engine, None),
             Shortcut::NewSplit => {
@@ -223,7 +264,7 @@ impl MagnetiteApp {
                 engine.focus_sidebar();
                 Self::ui_call(engine, "openSitePanel", &json!({}));
             }
-            Shortcut::NewTab => Self::open_palette(engine, PaletteMode::New, None, None),
+            Shortcut::NewTab => self.new_tab(engine),
             // Without several windows (Settings) the key keeps what it did
             // before: a new tab.
             Shortcut::NewWindow => {
@@ -258,6 +299,9 @@ impl MagnetiteApp {
                 } else if engine.web_panel_focused() {
                     // The keyboard is in the web panel: the key is for it.
                     self.close_web_panel(engine);
+                } else if let Some(chosen) = self.chosen_tabs() {
+                    // Tabs are chosen in the sidebar: the key is for them.
+                    self.close_tabs(engine, &chosen);
                 } else if let Some(id) = self.with_state(|s| s.active_tab_id().map(str::to_owned)) {
                     self.close_tab(engine, &id);
                 }
@@ -315,6 +359,25 @@ impl MagnetiteApp {
                     self.set_pinned(engine, &id, !pinned);
                 }
             }
+            Shortcut::ToggleTree => {
+                let changed = self.with_state(|s| {
+                    // A peek is in front: the key is not for the tab behind it.
+                    if s.peek().is_some() {
+                        return false;
+                    }
+                    let Some(id) = s.active_tab_id().map(str::to_owned) else {
+                        return false;
+                    };
+                    // Only a Today tab grows a tree.
+                    let grows = (s.active_space().today.iter())
+                        .find(|t| t.id == id)
+                        .map(|t| s.grows_tree(t));
+                    grows.is_some_and(|on| s.set_tree(&id, !on))
+                });
+                if changed {
+                    self.push_state(engine);
+                }
+            }
             Shortcut::NewSpace => Self::open_palette(engine, PaletteMode::NewSpace, None, None),
             Shortcut::SpacePicker => Self::open_palette(engine, PaletteMode::Spaces, None, None),
             Shortcut::SpaceKeys(keys) => {
@@ -327,6 +390,16 @@ impl MagnetiteApp {
                 }
             }
             Shortcut::PrivateSpace => self.open_private_space(engine),
+            // The private space's tabs are isolated each: a new tab there.
+            Shortcut::NewIsolatedTab => {
+                let private = self.with_state(|s| s.is_private_space(&s.active_space));
+                let mode = if private {
+                    PaletteMode::New
+                } else {
+                    PaletteMode::Isolated
+                };
+                Self::open_palette(engine, mode, None, None);
+            }
             Shortcut::ClosePrivateSpace => self.close_private_space(engine),
             Shortcut::HidePrivateSpace => self.hide_private_space(engine),
             Shortcut::NewMini => Self::open_palette(engine, PaletteMode::Quick, None, None),
