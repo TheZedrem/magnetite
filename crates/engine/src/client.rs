@@ -549,11 +549,14 @@ wrap_load_handler! {
                     engine.in_window(win, || engine.update_page_shadows());
                 }
             }
-            // The user's own CSS and JavaScript for the site.
+            // The user's own CSS and JavaScript for the site; a JSON
+            // document in the viewer.
             if self.kind == Kind::Content && frame.is_main() != 0 {
                 let engine = Engine::global();
                 engine.put_site_style(frame);
                 engine.run_site_script(frame);
+                let url = CefString::from(&frame.url()).to_string();
+                engine.show_json_viewer(frame, &shown_address(Some(&*browser), url));
             }
         }
         fn on_load_start(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition_type: TransitionType) {
