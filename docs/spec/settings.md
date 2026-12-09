@@ -19,6 +19,14 @@ the link again or Esc closes it. The search finds a setting by that text
 too. A switch with such a link is turned by its name and by itself, not by
 its line.
 
+A choice from a list is a list of Magnetite's own, not the system's: a
+button says what is chosen, and a click opens the list under it, or above
+it where the page has no room below. The page does not move for it. The
+arrow keys open it too, and go through the list; a letter goes to the next
+choice that starts with it, Home and End to the first and the last. Enter
+or a click chooses, and Esc, Tab or a click elsewhere closes it. Unless a setting needs a fixed width, the button
+is as wide as its longest choice.
+
 A right-click shows no page menu (Back, Reload, Inspect and the like), as on
 Magnetite's other pages: only in a text field does it show the text menu
 (Undo, Cut, Copy, Paste, Select All), and on selected text Copy.
@@ -235,7 +243,7 @@ without knowing its section.
 - The shortcuts match one by one, by the name of the command; the name of
   a group ("Tabs") matches the whole group.
 - All settings shown work where they are, greyed out or not: a switch can
-  be flipped in the results.
+  be flipped in the results, and a list opened there shows in full.
 - A click on a section's name in the results, or on a section in the list,
   opens that section alone and keeps the search: its settings that match
   look as always, the others are greyed out, and the list on the left
@@ -258,7 +266,7 @@ leaves the page.
 profiles and favorites),
 `crates/ui/web/src/settings/BookmarksSection.tsx` (bookmarks),
 `crates/ui/web/src/settings/sorting.ts` (sorting rows by dragging),
-`crates/ui/web/src/settings/PickList.tsx` (the lists of spaces and profiles).
+`crates/ui/web/src/settings/PickList.tsx` (every list to choose from).
 
 ## Not built yet
 
