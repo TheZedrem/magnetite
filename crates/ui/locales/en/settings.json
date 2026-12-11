@@ -601,6 +601,18 @@
       "medium": "Medium",
       "large": "Large"
     },
+    "top_bar_auto_hide": {
+      "label": "Hide the top bar",
+      "hint": "The top bar takes no room above the pages. It slides in over them when the pointer comes to the window's top edge, and goes when the pointer leaves it. The hover delay below counts for it too."
+    },
+    "top_bar_hover_distance": {
+      "label": "Top bar hover distance",
+      "hint": "How close to the window's top edge the pointer has to come before the hidden top bar slides in. Automatic is 16 points, and 10 where a page reaches the window's edge."
+    },
+    "animations": {
+      "label": "Animations",
+      "hint": "The sidebar and the top bar slide in and out, and buttons, menus and panels move. Off, everything changes at once, as with the system's setting for less motion."
+    },
     "slim_sidebar": {
       "label": "Slim sidebar",
       "hint": "Only the icons of favorites, tabs and folders, for more room for the pages. A hover names them; a right-click opens their menu beside it."
@@ -651,8 +663,8 @@
       "hint": "The pages take the rest of the window."
     },
     "hover_delay": {
-      "label": "Sidebar hover delay",
-      "hint": "How long the pointer rests at the window's edge before the hidden sidebar slides out. With a delay, the pointer can pass over it to a window or screen beside this one."
+      "label": "Hover delay",
+      "hint": "How long the pointer rests at the window's edge before the hidden sidebar or top bar slides out. With a delay, the pointer can pass over it to a window or screen beside this one."
     },
     "hover_distance": {
       "label": "Sidebar hover distance",

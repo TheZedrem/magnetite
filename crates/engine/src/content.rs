@@ -965,7 +965,8 @@ impl Engine {
         self.page_window(self.top_page_id()?)
     }
 
-    #[cfg(target_os = "linux")]
+    /// The page in front of the current window: the one shown alone or, of
+    /// a split, the pane with the keyboard.
     pub(crate) fn top_page_id(&self) -> Option<ContentId> {
         let inner = self.lock();
         match inner.win.split.as_ref().filter(|t| t.pane_count() > 1) {
@@ -973,8 +974,11 @@ impl Engine {
                 let panes = tree.ids();
                 // The panel itself may have the keyboard: then the pane
                 // that had it last, or the first.
-                (inner.win.last_focused)
-                    .filter(|id| panes.contains(id))
+                #[cfg(target_os = "linux")]
+                let last = inner.win.last_focused;
+                #[cfg(not(target_os = "linux"))]
+                let last = None;
+                last.filter(|id| panes.contains(id))
                     .or(inner.win.focused_pane.filter(|id| panes.contains(id)))
                     .or_else(|| panes.first().copied())
             }

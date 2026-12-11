@@ -906,13 +906,14 @@ wrap_keyboard_handler! {
             // The sidebar's and the top bar's shortcuts run here, not in their pages: the keys are
             // the user's (`keymap.rs`), and a hidden sidebar can still hold
             // focus while Chromium drops input to hidden pages.
-            // The floating sidebar and the find bar are overlay windows; the
+            // The floating sidebar, the floating top bar and the find bar are overlay windows; the
             // other overlays (the command bar, the capture tool) keep their
             // keys. The find bar's act on the page it searches.
             let is = |other: Option<Browser>| {
                 other.is_some_and(|o| browser.as_deref().is_some_and(|b| b.identifier() == o.identifier()))
             };
-            let floating = self.kind == Kind::Overlay && is(engine.float_sidebar_browser());
+            let floating = self.kind == Kind::Overlay
+                && (is(engine.float_sidebar_browser()) || is(engine.float_top_bar_browser()));
             let find_bar = self.kind == Kind::Overlay && is(engine.find_bar_browser());
             if matches!(self.kind, Kind::Sidebar | Kind::TopBar) || floating || find_bar {
                 let Some(shortcut) = event.and_then(keys::any_shortcut) else { return 0 };

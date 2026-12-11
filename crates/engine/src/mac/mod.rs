@@ -44,7 +44,7 @@ pub use chrome::{
 };
 pub use default_browser::{handles, set_handler};
 pub use drag::{drag_file, trash};
-pub use edge::{pointer_in_edge_zone, set_edge_zone};
+pub(crate) use edge::{pointer_in_edge_zone, set_edge_zone};
 pub use hotkey::set_quick_search_hotkey;
 pub use pill::{hide_status_pill, set_status_pill};
 pub use pressure::watch_memory_pressure;
@@ -1076,6 +1076,44 @@ pub fn show_window_of(handle: cef::sys::cef_window_handle_t, shown: bool) {
         } else {
             window.orderOut(None);
         }
+    }
+}
+
+/// Show the system's close, minimize and zoom buttons of the window holding
+/// the view `handle`, or hide them: while the top bar hides itself its
+/// floating page draws them (`floattop.rs`).
+pub fn show_window_buttons(handle: cef::sys::cef_window_handle_t, shown: bool) {
+    use objc2_app_kit::{NSView, NSWindowButton};
+    if handle.is_null() || MainThreadMarker::new().is_none() {
+        return;
+    }
+    // SAFETY: CEF hands us a live NSView; we are on the main thread.
+    let view: &NSView = unsafe { &*handle.cast::<NSView>() };
+    let Some(window) = view.window() else { return };
+    for button in [
+        NSWindowButton::CloseButton,
+        NSWindowButton::MiniaturizeButton,
+        NSWindowButton::ZoomButton,
+    ] {
+        if let Some(button) = window.standardWindowButton(button) {
+            button.setHidden(!shown);
+        }
+    }
+}
+
+/// Let the pointer that is pressed now move the window holding the view
+/// `handle`, as a press on its title bar would: the press went to one of
+/// the frame's own windows over it (the floating top bar).
+pub fn drag_window(handle: cef::sys::cef_window_handle_t) {
+    use objc2_app_kit::NSView;
+    let Some(mtm) = MainThreadMarker::new().filter(|_| !handle.is_null()) else {
+        return;
+    };
+    // SAFETY: CEF hands us a live NSView; we are on the main thread.
+    let view: &NSView = unsafe { &*handle.cast::<NSView>() };
+    let event = NSApplication::sharedApplication(mtm).currentEvent();
+    if let (Some(window), Some(event)) = (view.window(), event) {
+        window.performWindowDragWithEvent(&event);
     }
 }
 

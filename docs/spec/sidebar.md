@@ -541,6 +541,12 @@ press on that edge slides it out at once, and so does a finger, which also
 gives it the keyboard; it then leaves when a page takes the keyboard back: a
 tap on the page, or a tab picked in it. The sidebar is docked at every start.
 
+The sidebar that slides out slides in from its edge, and out again before it
+is gone; the top bar that hides itself does the same from the top ("Hiding
+the top bar"). Settings → Appearance → **Animations** (on by default) turns
+that off, and with it every other movement in Magnetite's own pages, as the
+system's setting for less motion does: both then come and go at once.
+
 The pages cover the window's close, minimize and full screen buttons while
 the sidebar is hidden, so the sidebar that slides out has them, in its title
 band. With the top bar on they stay in the top bar. The gap above the pages
@@ -582,6 +588,47 @@ switches at once, without a restart.
   pages. Turning the bar off ("Toggle top bar") docks the sidebar at the
   left; turning it on again puts it back at the right.
 - Empty space in the bar drags the window; a double-click maximizes it.
+
+### Hiding the top bar
+
+Settings → Appearance → **Hide the top bar** (off by default, offered with
+the top bar) takes the bar's row out of the window: the sidebar and the
+pages reach the window's top. It switches at once.
+
+- Moving the pointer to the window's top edge slides the bar in over the
+  pages, without taking the keyboard from the page and without moving the
+  page. With the frame around the page it keeps the frame's gap to the
+  window's edges, as the sidebar that slides out; without the frame it
+  reaches them.
+- The strip that reacts is 16 points tall, and 10 where a page reaches the
+  window's top (no frame around the page): taller than the sidebar's strip
+  is wide, as the pointer comes to it across the page. Settings →
+  Appearance → **Top bar hover distance**, offered while the bar hides, sets
+  its height instead, 1 to 42 points (the bar's height); "Auto", the default
+  and what Reset goes back to, leaves it at 16 and 10. The hover delay
+  ("Hiding and resizing") counts for it too. On Windows and Linux only
+  the window in use reacts. Under Wayland the strip is a window of its own,
+  as the sidebar's, and a press or a finger on it brings the bar at once.
+- What the bar holds slides in from the top and, when the bar leaves, out
+  again before it is gone, unless Animations are off ("Hiding and
+  resizing"). The bar's background stays in place meanwhile, as its window
+  does.
+- The bar leaves a moment after the pointer left it, or on Esc once a click
+  gave it the keyboard; the keyboard then goes back to the page. It stays
+  while one of its small windows is open (the site controls, the copy
+  menu, an extension's menu, the list of extensions), and slides in for one
+  that a key opens. A bar a finger brought leaves when a page takes the
+  keyboard back.
+- The bar that slid in has everything the docked one has. On macOS it draws
+  the window's close, minimize and full screen buttons itself, at its left
+  end: the window's own are hidden while the bar hides, as they would lie
+  over the sidebar's first rows.
+- Empty space in it drags the window on macOS and Windows, and a
+  double-click maximizes it. On Linux the gap around the pages drags the
+  window.
+- The hidden sidebar's edge and the sidebar that slides out start below the
+  bar's place, so the window's buttons at the bar's ends stay in reach.
+- A page in full screen has neither the strip nor the bar.
 
 ## Spaces in the footer
 

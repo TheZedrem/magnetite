@@ -176,15 +176,15 @@ export function SettingsPage() {
     if (!row) return;
     row.scrollIntoView({ block: "center" });
     row.querySelector<HTMLElement>("button:not(.set-more), input, select, textarea")?.focus({ preventScroll: true });
-    // Off and on again, so a mark still fading starts over; off once faded.
+    // Off and on again, so a mark still fading starts over; off once faded
+    // (`set-flash`), also where animations are off and it does not fade.
     row.removeAttribute("data-flash");
     void row.offsetWidth;
     row.setAttribute("data-flash", "");
-    const faded = (e: AnimationEvent) => e.animationName === "set-flash" && row.removeAttribute("data-flash");
-    row.addEventListener("animationend", faded);
+    const faded = setTimeout(() => row.removeAttribute("data-flash"), 1800);
     // Left before the mark faded (another section): it goes with it.
     return () => {
-      row.removeEventListener("animationend", faded);
+      clearTimeout(faded);
       row.removeAttribute("data-flash");
     };
   }, [place, loaded]);
@@ -240,9 +240,10 @@ export function SettingsPage() {
   // Text size and density of this page, as saved.
   const textScale = info?.settings.appearance.text_scale;
   const density = info?.settings.appearance.density;
+  const animations = info?.settings.appearance.animations;
   useLayoutEffect(() => {
-    if (textScale !== undefined && density !== undefined) applyAppearance({ text_scale: textScale, density });
-  }, [textScale, density]);
+    if (textScale !== undefined && density !== undefined) applyAppearance({ text_scale: textScale, density, animations: animations ?? true });
+  }, [textScale, density, animations]);
   if (!info) return <div className="h-full" />;
   const settings = info.settings;
   const update = (patch: SettingsPatch) => {

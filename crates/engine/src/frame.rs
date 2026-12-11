@@ -190,6 +190,7 @@ impl Engine {
         inner.windows_mut().find_map(|(win, w)| {
             let frame = w.frame.as_ref();
             let float = w.float_bar.as_ref().and_then(|f| f.view.browser());
+            let float_top = w.float_top.as_ref().and_then(|f| f.view.browser());
             let empty = frame.and_then(|f| f.empty.as_ref()?.browser());
             #[cfg(target_os = "linux")]
             let strip = w.panel_strip.as_ref().and_then(|(view, _)| view.browser());
@@ -199,13 +200,19 @@ impl Engine {
             let edge = w.edge.as_ref().and_then(|e| e.view.browser());
             #[cfg(not(target_os = "linux"))]
             let edge = None;
+            #[cfg(target_os = "linux")]
+            let top_edge = w.top_edge.as_ref().and_then(|e| e.view.browser());
+            #[cfg(not(target_os = "linux"))]
+            let top_edge = None;
             let browser = is(frame.and_then(|f| f.sidebar_browser.as_ref()))
                 .or_else(|| is(empty.as_ref()))
                 .or_else(|| is(frame.and_then(|f| f.top_bar_browser.as_ref())))
                 .or_else(|| is(frame.and_then(|f| f.dev_bar_browser.as_ref())))
                 .or_else(|| is(float.as_ref()))
+                .or_else(|| is(float_top.as_ref()))
                 .or_else(|| is(strip.as_ref()))
-                .or_else(|| is(edge.as_ref()))?;
+                .or_else(|| is(edge.as_ref()))
+                .or_else(|| is(top_edge.as_ref()))?;
             Some((win, browser))
         })
     }
@@ -352,6 +359,8 @@ impl Engine {
     fn apply_page_frame(&self) {
         self.reposition_contents();
         self.apply_drag_regions();
+        // The floating top bar keeps the frame's gap too.
+        self.sync_float_top_bar();
         // The outline of a split's focused page has the page's corners.
         let focus = self.lock().win.focused_pane;
         self.update_focus_ring(focus);
@@ -411,7 +420,7 @@ impl Engine {
             } else {
                 Vec::new()
             };
-            let top_bar = if inner.top_bar_visible {
+            let top_bar = if inner.top_bar_visible && !inner.top_bar_auto_hide {
                 inner.win.top_bar_drag.clone()
             } else {
                 Vec::new()
@@ -483,9 +492,9 @@ impl Engine {
     }
 
     /// How far the body sits below the window's top: the top bar's height
-    /// while it is on.
+    /// while it is on and does not hide itself.
     pub(crate) fn top_bar_offset(&self) -> i32 {
-        if self.top_bar_visible() {
+        if self.top_bar_docked() {
             Self::TOP_BAR_HEIGHT
         } else {
             0
@@ -511,7 +520,7 @@ impl Engine {
             SidebarSide::Left => sidebar,
             SidebarSide::Right => 0,
         };
-        let top_bar = if inner.top_bar_visible {
+        let top_bar = if inner.top_bar_visible && !inner.top_bar_auto_hide {
             Self::TOP_BAR_HEIGHT
         } else {
             0
@@ -532,7 +541,8 @@ impl Engine {
 
     /// The height of the row of our own window buttons above the current
     /// window's pages (`caption.rs`), 0 without one: a full screen window
-    /// has none, and the top bar has the buttons itself.
+    /// has none, and the top bar has the buttons itself, also while it
+    /// hides itself.
     fn caption_height(inner: &crate::engine::Inner) -> i32 {
         let row = (inner.win.frame.as_ref())
             .is_some_and(|f| f.caption.is_some() && f.window.is_fullscreen() == 0);
@@ -589,8 +599,10 @@ impl Engine {
         self.update_edge_zone();
     }
 
-    /// The current window's top bar follows the setting.
+    /// The current window's top bar follows the settings: its row is in the
+    /// window while it is on (`visible`) and does not hide itself.
     pub(crate) fn show_top_bar(&self, visible: bool) {
+        let visible = visible && !self.lock().top_bar_auto_hide;
         let frame = {
             let inner = self.lock();
             inner
@@ -624,6 +636,7 @@ impl Engine {
         self.apply_drag_regions();
         self.update_edge_zone();
         self.align_hidden_toolbars();
+        self.sync_float_top_bar();
         // A floating sidebar that is out moves below the bar, or back up.
         if self.float_sidebar_shown() {
             self.show_float_sidebar(true);
@@ -807,25 +820,39 @@ impl Engine {
         (x, y): (i32, i32),
         (width, height): (i32, i32),
     ) -> bool {
-        let Some(bar) = (self.lock().win.frame.as_ref()).and_then(|f| {
-            let view = if dev {
-                &f.dev_bar_view
-            } else {
-                &f.top_bar_view
+        // The floating top bar while the bar hides itself: it slides out
+        // for its pop-up.
+        let float = if dev {
+            None
+        } else {
+            self.float_top_bar_for_popup()
+        };
+        let docked = || {
+            (self.lock().win.frame.as_ref()).and_then(|f| {
+                let view = if dev {
+                    &f.dev_bar_view
+                } else {
+                    &f.top_bar_view
+                };
+                view.as_ref().map(|v| View::from(v).bounds_in_screen())
+            })
+        };
+        let opened = float.or_else(docked).is_some_and(|bar| {
+            // Kept inside the window's width.
+            let x = x.clamp(0, (bar.width - width).max(0));
+            let bounds = Rect {
+                x: bar.x + x,
+                y: bar.y + y,
+                width,
+                height,
             };
-            view.as_ref().map(|v| View::from(v).bounds_in_screen())
-        }) else {
-            return false;
-        };
-        // Kept inside the window's width.
-        let x = x.clamp(0, (bar.width - width).max(0));
-        let bounds = Rect {
-            x: bar.x + x,
-            y: bar.y + y,
-            width,
-            height,
-        };
-        self.open_overlay_with(bounds, url, 12.0, true, true)
+            self.open_overlay_with(bounds, url, 12.0, true, true)
+        });
+        // No pop-up after all: the floating bar does not wait for one.
+        if !opened && !dev {
+            self.bar_popup_closed();
+        }
+        opened
     }
 
     /// Open `url` in an overlay `width` by `height`, its top-left at (`x`,
@@ -1034,9 +1061,10 @@ impl Engine {
                 let minis = inner.contents.values().filter(|c| c.mini.is_some());
                 let minis = minis.filter_map(|c| c.window.clone());
                 let float = inner.win.float_bar.as_ref().and_then(|f| f.window.clone());
+                let top = inner.win.float_top.as_ref().and_then(|f| f.window.clone());
                 (
                     pages.chain(tools).collect(),
-                    float.into_iter().chain(minis).collect(),
+                    float.into_iter().chain(top).chain(minis).collect(),
                 )
             };
             crate::win::set_frame_color(
@@ -1431,6 +1459,7 @@ wrap_window_delegate! {
                 if engine.float_sidebar_shown() {
                     engine.show_float_sidebar(true);
                 }
+                engine.sync_float_top_bar();
             });
         }
 

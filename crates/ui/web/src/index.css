@@ -588,7 +588,9 @@ select.field { appearance: none; -webkit-appearance: none; background-image: lin
 .label { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--secondary); margin-bottom: 6px; display: block; }
 .hint { font-size: 13px; line-height: 18px; color: var(--muted); margin-top: 6px; }
 
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+/* Settings → Appearance → Animations off (`applyAppearance`): the same. */
+:root[data-still] *, :root[data-still] *::before, :root[data-still] *::after { transition: none !important; animation: none !important; }
 
 /* Monochrome icons at rest; colour returns on hover and for the active item. */
 
@@ -668,11 +670,26 @@ button:disabled, select:disabled, [aria-disabled="true"] { cursor: default; }
 .window-buttons svg .fill { fill: rgba(0, 0, 0, 0.6); stroke: none; }
 .window-buttons:hover svg { opacity: 1; }
 
+/* the floating top bar's contents slide in each time it appears, from the window's top edge;
+   the bar's background stays, as its window does, so no strip of the page behind shows below it */
+[data-float-top] > * { animation: float-in-top 170ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes float-in-top { from { transform: translateY(-12px); opacity: 0.4; } }
+/* and out before its window hides (floating.ts); 140ms is `SLIDE_OUT_MS` in floatbar.rs */
+[data-float-top][data-leaving] > * { animation: float-out-top 140ms ease-in forwards; }
+@keyframes float-out-top { to { transform: translateY(-12px); opacity: 0.4; } }
+/* its window buttons sit where the system's do in the docked bar */
+[data-float-top] .window-buttons { padding: 0 14px 0 6px; }
+
 /* the floating sidebar slides in each time it appears, from its window edge */
 [data-float] { animation: float-in 170ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 [data-float][data-side="right"] { animation-name: float-in-right; }
 @keyframes float-in { from { transform: translateX(-16px); opacity: 0.4; } }
 @keyframes float-in-right { from { transform: translateX(16px); opacity: 0.4; } }
+/* and out before its window hides (floating.ts); 140ms is `SLIDE_OUT_MS` in floatbar.rs */
+[data-float][data-leaving] { animation: float-out 140ms ease-in forwards; }
+[data-float][data-side="right"][data-leaving] { animation-name: float-out-right; }
+@keyframes float-out { to { transform: translateX(-16px); opacity: 0.4; } }
+@keyframes float-out-right { to { transform: translateX(16px); opacity: 0.4; } }
 
 /* Pages that are not loaded: grey icon and text. Loaded pages keep their
    colours and white text; the background marks the selected one. */

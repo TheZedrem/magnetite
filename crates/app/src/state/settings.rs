@@ -461,6 +461,9 @@ const MAX_HOVER_DELAY: u32 = 1000;
 
 /// The widest hover zone (`Appearance::hover_distance`), in points.
 const MAX_HOVER_DISTANCE: u32 = 50;
+/// The tallest hover zone of the top bar that hides itself
+/// (`Appearance::top_bar_hover_distance`), in points: the bar's height.
+const MAX_TOP_HOVER_DISTANCE: u32 = 42;
 
 /// How the sidebar and Magnetite's own pages look (Settings → Appearance).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -475,6 +478,18 @@ pub struct Appearance {
     /// Navigation, the address and the window buttons in a bar across the
     /// top of the window, not at the top of the sidebar.
     pub top_bar: bool,
+    /// The top bar takes no room in the window: it floats over the pages
+    /// while the pointer is at the window's top edge. Counts only with the
+    /// top bar.
+    pub top_bar_auto_hide: bool,
+    /// How close to the window's top edge the pointer has to come before
+    /// the top bar that hides itself slides in, in points, 1 to
+    /// `MAX_TOP_HOVER_DISTANCE`; 0 leaves it to the window (16, or 10 where
+    /// a page reaches the edge).
+    pub top_bar_hover_distance: u32,
+    /// The sidebar and the top bar slide in and out, and Magnetite's own
+    /// pages move; off, nothing does.
+    pub animations: bool,
     /// The side of the window the sidebar is docked on. The right counts
     /// only with the top bar (`docked_side`): without it the window's
     /// buttons would lie over the pages.
@@ -547,6 +562,9 @@ impl Default for Appearance {
             density: Density::Comfortable,
             sidebar_width: 264,
             top_bar: false,
+            top_bar_auto_hide: false,
+            top_bar_hover_distance: 0,
+            animations: true,
             sidebar_side: magnetite_engine::SidebarSide::Left,
             extension_bar: false,
             slim_sidebar: false,
@@ -597,6 +615,7 @@ impl Appearance {
         self.sidebar_width = Self::sidebar_width(self.sidebar_width);
         self.hover_delay = self.hover_delay.min(MAX_HOVER_DELAY);
         self.hover_distance = self.hover_distance.min(MAX_HOVER_DISTANCE);
+        self.top_bar_hover_distance = self.top_bar_hover_distance.min(MAX_TOP_HOVER_DISTANCE);
         for look in self.looks.values_mut() {
             look.tint = look.tint.min(30);
         }

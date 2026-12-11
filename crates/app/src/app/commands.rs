@@ -9,7 +9,7 @@ use magnetite_core::sidebar::Section;
 use magnetite_core::smart::{Service, SmartFolder, SmartSource};
 use magnetite_core::split::Side;
 use magnetite_core::{Color, SidebarNode, Space, TabItem};
-use magnetite_engine::{Engine, MediaAction, Shortcut};
+use magnetite_engine::{Engine, HoverEdge, MediaAction, Shortcut};
 use magnetite_importer::ImportError;
 use magnetite_ui::t;
 use serde::Deserialize;
@@ -1138,10 +1138,27 @@ pub(super) enum UiCommand {
         touch: bool,
     },
     /// The pointer arrived at the hidden sidebar's edge or left it (the
-    /// edge's page under Wayland, `Engine::pointer_at_edge`).
+    /// edge's page under Wayland, `Engine::pointer_at_edge`); with `top`,
+    /// at the top edge of the top bar that hides itself.
     SidebarEdge {
         inside: bool,
+        #[serde(default)]
+        top: bool,
     },
+    /// Slide the floating top bar out or hide it.
+    FloatTopBar {
+        show: bool,
+        /// A finger brought it out (`Engine::touch_float_top_bar`).
+        #[serde(default)]
+        touch: bool,
+        /// Not shown because the pointer left its page: the hover zone has
+        /// a say (`Engine::page_left_float_top_bar`).
+        #[serde(default)]
+        left: bool,
+    },
+    /// A press on the floating top bar's empty space started to move: it
+    /// moves the window (`Engine::drag_frame`).
+    WindowDrag,
     /// Settings' slider for the hover distance stands at `points` (0:
     /// Auto). The answer has the width the current window's hover zone
     /// takes for it (`width`, in points) and whether the docked sidebar is
@@ -1430,10 +1447,14 @@ impl MagnetiteApp {
     /// Show the top bar and dock the sidebar as `appearance` has them. The
     /// side changes before the bar goes and after it comes, so no window is
     /// laid out with the sidebar on the right and no bar for the window's
-    /// buttons.
+    /// buttons. Whether the bar hides itself is set before it comes: it
+    /// takes no row first.
     pub(super) fn apply_layout(engine: &Engine, appearance: &crate::state::Appearance) {
         engine.set_sidebar_width(appearance.docked_width());
         let side = appearance.docked_side();
+        engine.set_top_bar_auto_hide(appearance.top_bar_auto_hide);
+        engine.set_top_bar_hover_distance(appearance.top_bar_hover_distance);
+        engine.set_float_animations(appearance.animations);
         if appearance.top_bar {
             engine.set_top_bar_visible(true);
             engine.set_sidebar_side(side);
@@ -2892,7 +2913,21 @@ impl MagnetiteApp {
                 #[cfg(target_os = "linux")]
                 engine.sidebar_pressed();
             }
-            UiCommand::SidebarEdge { inside } => engine.pointer_at_edge(inside),
+            UiCommand::SidebarEdge { inside, top } => {
+                let edge = if top {
+                    HoverEdge::Top
+                } else {
+                    HoverEdge::Sidebar
+                };
+                engine.pointer_at_edge(edge, inside);
+            }
+            UiCommand::FloatTopBar { show, touch, left } => match (show, touch, left) {
+                (true, true, _) => engine.touch_float_top_bar(),
+                (true, false, _) => engine.show_float_top_bar(true),
+                (false, _, true) => engine.page_left_float_top_bar(),
+                (false, _, false) => engine.show_float_top_bar(false),
+            },
+            UiCommand::WindowDrag => engine.drag_frame(),
             UiCommand::HoverDistance { points, show } => {
                 let (width, shown) = (engine.hover_zone_width(points), engine.sidebar_visible());
                 if show && shown {

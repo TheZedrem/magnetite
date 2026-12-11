@@ -499,6 +499,12 @@ export interface Appearance {
   sidebar_width: number;
   /** Navigation, address and window buttons in a bar across the top. */
   top_bar: boolean;
+  /** The top bar takes no room: it floats over the pages while the pointer is at the window's top edge. Counts only with the top bar. */
+  top_bar_auto_hide: boolean;
+  /** How close to the window's top edge the pointer has to come before the top bar that hides itself slides in, in points, 1 to 42; 0 leaves it to the window (16, or 10 where a page reaches the edge). */
+  top_bar_hover_distance: number;
+  /** The sidebar and the top bar slide in and out, and the rest of Magnetite's own pages moves; off: nothing does, as with the system's "Reduce motion". */
+  animations: boolean;
   /** The side the sidebar is docked on; the right counts only with the top bar (`dockedSide`). */
   sidebar_side: SidebarSide;
   /** A row of extension icons below the sidebar's address, in place of the icons in its title band. */
@@ -605,8 +611,11 @@ export const DEFAULT_LOOK: SpaceLook = { tint: 8, sidebar_effect: "none", sideba
 export const lookOf = (a: Appearance, id: Id): SpaceLook => a.looks[id] ?? DEFAULT_LOOK;
 
 /** Apply text size and row density to this page. */
-export function applyAppearance(a: Pick<Appearance, "text_scale" | "density">) {
+export function applyAppearance(a: Pick<Appearance, "text_scale" | "density" | "animations">) {
   const root = document.documentElement;
+  // Nothing moves: as with the system's "Reduce motion" (`index.css`).
+  if (a.animations) delete root.dataset.still;
+  else root.dataset.still = "";
   root.style.zoom = String(a.text_scale / 100);
   root.style.setProperty("--zoom", root.style.zoom);
   root.dataset.density = a.density;
@@ -828,7 +837,11 @@ export type Command =
   | { cmd: "sidebar_pressed" }
   | { cmd: "float_sidebar"; show: boolean; touch?: boolean }
   /** The pointer arrived at the hidden sidebar's edge or left it (Wayland's edge page); the sidebar slides out after the hover delay. */
-  | { cmd: "sidebar_edge"; inside: boolean }
+  | { cmd: "sidebar_edge"; inside: boolean; top?: boolean }
+  /** Slide the floating top bar out (the top edge's page under Wayland) or hide it; `left`: because the pointer left its page, which hides it only where no hover zone watches the pointer, and not while one of its pop-ups is open. */
+  | { cmd: "float_top_bar"; show: boolean; touch?: boolean; left?: boolean }
+  /** A press on the floating top bar's empty space started to move: it moves the window. */
+  | { cmd: "window_drag" }
   /** Settings' slider for the hover distance stands at `points` (0: Auto); with `show` the docked sidebar shows the strip along the window's edge for a moment. */
   | { cmd: "hover_distance"; points: number; show?: boolean }
   | { cmd: "set_space_color"; id: Id; color: Color | null }
@@ -1144,6 +1157,10 @@ declare global {
       update: (u: UpdateInfo) => void;
       /** Settings' slider for the hover distance stands at `points`: the docked sidebar shows the strip. */
       hoverDistance: (d: { points: number }) => void;
+      /** A pop-up of the floating top bar closed (its page sets this): the bar hides unless the pointer is over it. */
+      barPopupClosed?: () => void;
+      /** A floating panel slides out before its window hides, or is shown again before that (its page sets this, `floating.ts`). */
+      floatLeaving?: (on: boolean) => void;
       panelNote: (n: PanelNote) => void;
       /** The notification panel moved between a top and a bottom corner while open. */
       panelBottom: (bottom: boolean) => void;
