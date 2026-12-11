@@ -33,14 +33,9 @@ impl MagnetiteApp {
     /// peeks) for the notification panel, newest first.
     pub(super) fn prompts_json(&self) -> Value {
         let mut on_screen = self.on_screen();
-        on_screen.extend(self.with_state(|s| {
-            let others = s.views.values().filter_map(|v| v.peek.as_ref());
-            s.peek
-                .iter()
-                .chain(others)
-                .map(|p| p.content)
-                .collect::<Vec<_>>()
-        }));
+        on_screen.extend(
+            self.with_state(|s| s.peeks_on_screen().map(|p| p.content).collect::<Vec<_>>()),
+        );
         let items: Vec<Value> = self.with_prompts(|p| {
             p.open
                 .iter()
@@ -136,7 +131,8 @@ impl MagnetiteApp {
         }
     }
 
-    /// Copy the link of the focused page (see `focused_content`).
+    /// Copy the link of the focused page (see `focused_content`). A result
+    /// for page `from` names it, so "Copy original" copies the same page.
     pub(super) fn copy_link(
         &self,
         engine: &Engine,
@@ -144,7 +140,7 @@ impl MagnetiteApp {
         variant: LinkVariant,
     ) -> Value {
         let target = self.with_state(|s| {
-            let from = from.or_else(|| s.peek.as_ref().map(|p| p.content));
+            let from = from.or_else(|| s.peek().map(|p| p.content));
             if let Some(p) = from.and_then(|c| s.page_outside(c)) {
                 return Some((p.url.clone(), p.title.clone(), s.settings.strip_trackers));
             }
@@ -171,7 +167,7 @@ impl MagnetiteApp {
             ),
         };
         let copied = engine.copy_text(&text);
-        json!({"copied": copied, "removed": removed, "variant": variant})
+        json!({"copied": copied, "removed": removed, "variant": variant, "from": from})
     }
 }
 

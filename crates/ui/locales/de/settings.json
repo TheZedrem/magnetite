@@ -17,7 +17,9 @@
     "open_section": "{section} öffnen",
     "no_match": "Keine Einstellungen zu „{query}“ gefunden.",
     "all_favorites": "Alle Favoriten",
-    "favorite_intro": "Die Einstellungen nur dieses Favoriten: sein Name und seine Adresse, wo er erscheint und sein Profil. „Alle Favoriten“ führt zurück zur Liste."
+    "favorite_intro": "Die Einstellungen nur dieses Favoriten: sein Name und seine Adresse, wo er erscheint und sein Profil. „Alle Favoriten“ führt zurück zur Liste.",
+    "all_profiles": "Alle Profile",
+    "profile_intro": "Die Einstellungen nur dieses Profils: sein Name, seine Farbe und wovon es genutzt wird. „Alle Profile“ führt zurück zur Liste."
   },
   "groups": {
     "browsing": "Surfen",
@@ -32,7 +34,7 @@
     },
     "appearance": {
       "label": "Erscheinungsbild",
-      "intro": "Wie die Seitenleiste und die eigenen Seiten von Magnetite aussehen. Websites behalten ihr eigenes Design."
+      "intro": "Wie die Seitenleiste und die eigenen Seiten von Magnetite aussehen. Websites behalten ihr eigenes Design; nur der Farbmodus gilt auch für sie."
     },
     "shortcuts": {
       "label": "Tastaturkurzbefehle",
@@ -44,7 +46,7 @@
     },
     "links": {
       "label": "Links",
-      "intro": "Was mit Links passiert, die du in einer anderen App anklickst, die eine Seite in einem neuen Tab öffnet oder die du kopierst."
+      "intro": "Was mit Links passiert, die du in einer anderen App anklickst, die eine Seite in einem neuen Tab öffnet, und mit den Trackern in Links, die du öffnest oder kopierst."
     },
     "search": {
       "label": "Suche",
@@ -60,7 +62,8 @@
     },
     "permissions": {
       "label": "Berechtigungen",
-      "intro": "Welche Kamera und welches Mikrofon Websites zuerst bekommen, und welche Websites deine Kamera, dein Mikrofon oder deinen Standort nutzen, Mitteilungen senden, Pop-ups öffnen oder die Zwischenablage lesen dürfen – und welche nicht. Websites fragen zuerst; hier siehst du, was du geantwortet hast."
+      "intro": "Welche Kamera und welches Mikrofon Websites zuerst bekommen, und was du geantwortet hast, wenn eine Website um Zugriff bat.",
+      "intro_help": "Eine Website fragt, bevor sie deine Kamera, dein Mikrofon oder deinen Standort nutzt, Mitteilungen sendet, Pop-ups öffnet oder die Zwischenablage liest. Deine Antworten stehen hier und lassen sich ändern oder zurücknehmen."
     },
     "autofill": {
       "label": "Passwörter und Autofill",
@@ -68,23 +71,28 @@
     },
     "code": {
       "label": "Eigene Skripte und Stile",
-      "intro": "Mit eigenem CSS und JavaScript änderst du, wie eine Website aussieht oder sich verhält: Teile einer Seite ausblenden, ihre Schriften oder Farben ändern oder ein kleines Skript darauf ausführen. Sie wirken auf Webseiten, nicht auf die Seiten von Magnetite selbst."
+      "intro": "Ändere mit eigenem CSS und JavaScript, wie eine Website aussieht oder sich verhält.",
+      "intro_help": "Blende Teile einer Seite aus, ändere ihre Schriften oder Farben oder führe ein kleines Skript darauf aus. Der Code wirkt auf Webseiten, nicht auf die Seiten von Magnetite selbst."
     },
     "spaces": {
       "label": "Spaces",
-      "intro": "Deine Spaces: Name, Reihenfolge, Aussehen und das Profil, mit dem jeder Space angemeldet ist."
+      "intro": "Deine Spaces: Name, Reihenfolge, Aussehen und das Profil, mit dem jeder Space angemeldet ist.",
+      "intro_help": "Mit Spaces ordnest du dein Surfen in getrennte Sammlungen von Tabs und Lesezeichen. Jeder Space gehört zu einem Profil; so trennst und verwaltest du auch die Daten, die Magnetite über deine Aktivität aufbewahrt. Für Surfen, das nichts hinterlässt, öffnest du den privaten Space: Nichts davon wird gespeichert oder synchronisiert, sein Verlauf wird nicht aufgezeichnet, und seine Tabs, Anmeldungen, Cookies und Websitedaten werden verworfen, wenn er geschlossen oder Magnetite beendet wird. Websites können trotzdem aufzeichnen, was du dort tust."
     },
     "profiles": {
       "label": "Profile",
-      "intro": "Die Anmeldungen, mit denen deine Spaces und Favoriten angemeldet sind – und wo jedes Profil verwendet wird."
+      "intro": "Die Anmeldungen, mit denen deine Spaces und Favoriten angemeldet sind – und wo jedes Profil verwendet wird.",
+      "intro_help": "Profile trennen deine Aktivität beim Surfen: bei welchen Websites du angemeldet bist, welche Erweiterungen du installierst und welche Cookies und anderen Daten Websites speichern. Mit mehreren Profilen meldest du dich bei derselben Website mit verschiedenen Konten an, verhinderst manche Arten von Tracking und trennst deine Erweiterungen nach den Spaces oder Favoriten, für die sie gedacht sind. Welche Spaces und Favoriten zu welchem Profil gehören, bestimmst du."
     },
     "favorites": {
       "label": "Favoriten",
-      "intro": "Die Websites oben in der Seitenleiste: Name und Reihenfolge, die Spaces, in denen sie jeweils erscheinen, und ihr Profil."
+      "intro": "Die Websites oben in der Seitenleiste: Name und Reihenfolge, die Spaces, in denen sie jeweils erscheinen, und ihr Profil.",
+      "intro_help": "Favoriten sind wie Spaces ohne den Space: Sie gehören zu einer bestimmten Website und stehen oben in der Seitenleiste. Jeder kann ein eigenes Profil haben oder eines mit anderen Favoriten und Spaces teilen. Mit einem eigenen Profil bleiben Anmeldung und Aktivität in einem Favoriten getrennt von derselben Website in einem anderen Favoriten oder Space; was sich ein Profil teilt, ist bei denselben Konten angemeldet.\n\nWelche Favoriten bei welchem Space erscheinen, stellst du unabhängig von den Profilen ein. Die Farbe eines Favoriten zeigt sein Profil; du änderst sie, indem du dem Profil eine andere Farbe gibst."
     },
     "bookmarks": {
       "label": "Lesezeichen",
-      "intro": "Die gespeicherten Adressen jedes Space: angeheftete Tabs als Lesezeichen hinzufügen, Lesezeichen löschen und als Datei importieren oder exportieren."
+      "intro": "Die gespeicherten Adressen jedes Space: angeheftete Tabs als Lesezeichen hinzufügen, Lesezeichen löschen und als Datei importieren oder exportieren.",
+      "intro_help": "Ein Lesezeichen für eine Website oder Seite erscheint in der Lesezeichenansicht der Seitenleiste. Jedes neue Lesezeichen wird automatisch unter dem Space einsortiert, in dem du gerade bist; so entsteht pro Space eine Sammlung, die du mit eigenen Ordnern weiter gliedern kannst. Angeheftete Tabs, auch solche in Ordnern, lassen sich samt ihren Ordnern in die Lesezeichen kopieren oder verschieben. Lesezeichen, die du aus einem anderen Browser exportiert oder sonst in einer Datei gespeichert hast, kannst du in die Sammlung jedes Spaces importieren, und alle Sammlungen oder eine Auswahl davon lassen sich jederzeit exportieren.\n\nAbgesehen vom Importieren und Exportieren geht vieles davon auch in der Seitenleiste. Hier verwaltest du deine Sammlungen im Ganzen, Space für Space."
     },
     "smart": {
       "label": "Smarte Ordner",
@@ -106,6 +114,10 @@
       "label": "Daten und Datenschutz",
       "intro": "Keine Telemetrie, kein Magnetite-Konto. Hier steht, was Magnetite auf diesem Computer speichert und mit welchen wenigen Servern es sich verbindet."
     },
+    "network": {
+      "label": "Netzwerk",
+      "intro": "Wie Magnetite Websites erreicht."
+    },
     "about": {
       "label": "Über Magnetite",
       "title": "Über Magnetite",
@@ -116,13 +128,14 @@
   "general": {
     "windows": {
       "title": "Fenster",
-      "several": {
-        "label": "Mehrere Fenster",
-        "hint": "„Neues Fenster“ öffnet ein weiteres Fenster mit derselben Seitenleiste. Wählst du einen Tab in einem Fenster aus, wechselt er dorthin. Nach einem Neustart öffnen sich die Fenster wieder. Neu und unter macOS und Windows noch nicht getestet."
+      "single": {
+        "label": "Ein-Fenster-Modus",
+        "hint": "Alles bleibt in einem Fenster. Die Tastenkombination für „Neues Fenster“ öffnet stattdessen einen neuen Tab.",
+        "hint_help": "Ohne ihn öffnet „Neues Fenster“ ein weiteres Fenster mit derselben Seitenleiste: Wählst du einen Tab in einem Fenster aus, wechselt er dorthin, und nach einem Neustart öffnen sich die Fenster wieder. Fenster, die schon offen sind, bleiben, bis du sie schließt."
       },
       "private_window": {
         "label": "Privater Space im eigenen Fenster",
-        "hint": "Der private Space öffnet sich in einem neuen Fenster, das nur ihn enthält, statt in der Seitenleiste des Fensters, aus dem du ihn öffnest. Schließt du dieses Fenster, schließt sich auch der private Space."
+        "hint": "Der private Space öffnet sich in einem eigenen Fenster statt in der Seitenleiste. Schließt du dieses Fenster, schließt sich auch der private Space."
       },
       "panel_autoclose": {
         "label": "Web-Panels automatisch schließen",
@@ -131,6 +144,21 @@
       "auto_pip": {
         "label": "Laufende Videos als Bild-in-Bild",
         "hint": "Verlässt du einen Tab mit einem laufenden Video, läuft es in einem schwebenden Bild-in-Bild-Fenster weiter. Kehrst du zurück, wandert es wieder in die Seite."
+      },
+      "ask_before_quitting": {
+        "label": "Vor dem Beenden nachfragen",
+        "hint": "Das erste ⌘Q zeigt nur „Zum Beenden erneut ⌘Q drücken“; erst ein zweites beendet Magnetite. Ist die Option aus, beendet ⌘Q sofort."
+      }
+    },
+    "sidebar": {
+      "title": "Seitenleiste",
+      "library": {
+        "label": "Ein Klick auf die Bibliothekstaste öffnet",
+        "hint": "Die Taste unten links in der Seitenleiste zeigt das Symbol dessen, was ein Klick öffnet; beim Darüberfahren zeigt sie Lesezeichen, Verlauf, Downloads und Archiv. Während ein Download läuft, öffnet ein Klick die Downloads. In der schmalen Seitenleiste öffnet ein Klick stattdessen das Menü.",
+        "archive": "das Archiv",
+        "downloads": "die Downloads",
+        "bookmarks": "die Lesezeichen",
+        "history": "den Verlauf"
       }
     },
     "downloads": {
@@ -154,18 +182,12 @@
       },
       "web": {
         "label": "Bevorzugte Sprachen für Websites",
-        "hint": "Als Sprachcodes in der Reihenfolge, die du bevorzugst, etwa de, en-US, en. Websites mit mehreren Sprachen können sich danach richten. Bleibt das Feld leer, gelten die Sprachen deines Systems. Änderungen werden beim nächsten Start von Magnetite wirksam.",
+        "hint": "Sprachcodes in der Reihenfolge, die du bevorzugst, etwa de, en-US, en. Leer: die Sprachen deines Systems.",
+        "hint_help": "Websites mit mehreren Sprachen können sich danach richten. Änderungen werden beim nächsten Start von Magnetite wirksam.",
         "not_codes_one": "Nicht gespeichert: {codes} ist kein Sprachcode.",
         "not_codes_other": "Nicht gespeichert: {codes} sind keine Sprachcodes.",
         "over_max": "Nicht gespeichert: Es sind höchstens {max} Sprachen möglich.",
         "refused": "Nicht gespeichert: Das hat nicht geklappt. Verlasse das Feld noch einmal, dann versucht Magnetite es erneut."
-      }
-    },
-    "command_bar": {
-      "title": "Befehlsleiste",
-      "quick_search": {
-        "label": "Schnellsuche von überall ({keys})",
-        "hint": "Öffnet die Befehlsleiste über jeder App. Was du dort auswählst, öffnet sich in einem Mini-Fenster. Magnetite empfängt nur diese Tastenkombination, keine anderen Eingaben."
       }
     },
     "first_start": {
@@ -196,12 +218,14 @@
         "peek": "einem Vorschaufenster"
       },
       "rules": {
-        "label": "Links zu diesen Websites in einem eigenen Space öffnen",
-        "hint": "Öffnest du aus einer anderen App einen Link zu einer dieser Websites, landet er in ihrem Space und nutzt dessen Profil. Eine Website schließt ihre Subdomains ein; github.com/acme steht nur für diesen Teil von GitHub. Treffen mehrere Regeln zu, gilt die genaueste.",
+        "label": "Links zu diesen Websites öffnen sich in einem eigenen Space oder Tab",
+        "hint": "Ein Link aus einer anderen App zu einer dieser Websites öffnet sich in ihrem Space oder in einem neuen isolierten Tab.",
+        "hint_help": "Der Link nutzt das Profil dieses Spaces. Eine Regel für einen isolierten Tab gilt auch für Links, die du auf Webseiten anklickst, außer die Seite ist schon auf dieser Website. Eine Website schließt ihre Subdomains ein; github.com/acme steht nur für diesen Teil von GitHub. Treffen mehrere Regeln zu, gilt die genaueste.",
         "site": "Website",
         "opens_in": "öffnet sich in",
         "choose_space": "einem Space …",
-        "space_for": "Space, in dem sich Links zu {site} öffnen",
+        "isolated": "einem isolierten Tab",
+        "space_for": "Wo sich Links zu {site} öffnen",
         "this_site": "dieser Website",
         "remove": "Regel für {site} entfernen",
         "a_site": "eine Website",
@@ -223,14 +247,25 @@
       },
       "place": {
         "label": "Wo der neue Tab erscheint",
-        "hint": "Mit „unter dem Tab“ bleibt ein Tab bei der Seite, die ihn geöffnet hat; mehrere Links von einer Seite folgen in der Reihenfolge, in der sie geöffnet wurden. Ein eigener neuer Tab (Befehlsleiste) steht immer oben in „Heute“.",
-        "top": "oben in „Heute“",
+        "hint": "„Unter dem Tab“ hält einen Tab bei der Seite, die ihn geöffnet hat.",
+        "hint_help": "Mehrere Links von einer Seite folgen in der Reihenfolge, in der sie geöffnet wurden. Deine eigenen neuen Tabs kommen dahin, wo es unter „Tabs und Archiv“ eingestellt ist.",
+        "top": "zu den anderen neuen Tabs",
         "below": "unter dem Tab, von dem er kommt"
+      },
+      "tree": {
+        "label": "Links als Baum",
+        "hint": "Der neue Tab einer Seite steht eingerückt unter dem Tab dieser Seite, und was er öffnet, unter ihm.",
+        "hint_help": "Im Menü eines Tabs schaltest du das für diesen Tab allein ein oder aus. Schließt du einen Tab, rücken die Tabs darunter eine Ebene auf. Deine eigenen neuen Tabs gehören zu keinem Baum."
       }
     },
-    "copied": {
-      "title": "Kopierte Links",
-      "strip_trackers": {
+    "trackers": {
+      "title": "Tracker in Links",
+      "opened": {
+        "label": "Tracker aus geöffneten Links entfernen",
+        "hint": "Eine Seite lädt ohne Tracking-Parameter wie utm_source und fbclid.",
+        "hint_help": "Das gilt nicht, wenn du von ihrer eigenen Website kommst. Signierte Links und Seiten auf diesem Computer bleiben, wie sie sind."
+      },
+      "copied": {
         "label": "Tracker aus kopierten Links entfernen",
         "hint": "„Link kopieren“ entfernt Tracking-Parameter wie utm_source und fbclid."
       }
@@ -242,11 +277,15 @@
       "hint": "Was Magnetite mit Tabs macht, die du nicht anrührst. Archivierte Tabs lassen sich wieder öffnen, solange das Archiv sie aufbewahrt.",
       "archive_after": {
         "label": "Heute-Tabs archivieren nach",
-        "hint": "Angeheftete Tabs und Favoriten bleiben, wo sie sind."
+        "hint": "Angeheftete Tabs und Favoriten bleiben, wo sie sind. Ein Space kann eine eigene Zeit haben, auf seiner Seite unter „Spaces“."
+      },
+      "clear_keeps_current": {
+        "label": "„Leeren“ behält den aktuellen Tab",
+        "hint": "„Leeren“ über deinen Heute-Tabs archiviert alle außer dem Tab im Vordergrund und den übrigen Seiten seiner Split View. Ist die Option aus, archiviert es alle Heute-Tabs."
       },
       "keep_archived": {
         "label": "Archivierte Tabs behalten für",
-        "hint": "Ältere Tabs werden endgültig aus dem Archiv gelöscht. Einzelne Tabs kannst du auch selbst in der Archivansicht entfernen.",
+        "hint": "Ältere Tabs werden endgültig aus dem Archiv gelöscht, mit Sync auf allen Geräten deiner Kette. Einzelne Tabs kannst du auch selbst in der Archivansicht entfernen.",
         "forever": "Für immer"
       },
       "unload_after": {
@@ -255,7 +294,7 @@
       },
       "load_pinned": {
         "label": "Angeheftete Tabs beim Start laden",
-        "hint": "Favoriten und angeheftete Tabs aller Spaces werden beim Start von Magnetite geladen und sind so beim ersten Klick bereit. Ist die Option aus, lädt jeder Tab erst, wenn du ihn zum ersten Mal öffnest."
+        "hint": "Favoriten und angeheftete Tabs aller Spaces laden beim Start von Magnetite und sind beim ersten Klick bereit. Aus: Jeder lädt erst, wenn du ihn öffnest."
       },
       "archived": {
         "label": "Archivierte Tabs",
@@ -265,19 +304,26 @@
     },
     "getting_around": {
       "title": "Zwischen Tabs wechseln",
+      "new_tab_opens": {
+        "label": "„Neuer Tab“ öffnet",
+        "hint": "Die Befehlsleiste oder die Neuer-Tab-Seite von {name} als Heute-Tab. Der private Space und Spaces, deren Profil {name} nicht hat, behalten die Befehlsleiste.",
+        "hint_several": "Die Befehlsleiste oder als Heute-Tab die Neuer-Tab-Seite der Erweiterung im Profil des Space: {names}. Der private Space und Spaces, deren Profil keine hat, behalten die Befehlsleiste.",
+        "command_bar": "Befehlsleiste",
+        "extension": "Seite der Erweiterung",
+        "named_in": "{name} in {profile}"
+      },
+      "new_tabs": {
+        "label": "Position neuer Tabs",
+        "hint": "Oben oder unten bei deinen Heute-Tabs, zusammen mit der Zeile „Neuer Tab“. Wiederhergestellte und gelöste Tabs kommen immer oben hinein.",
+        "top": "Oben",
+        "bottom": "Unten"
+      },
       "ctrl_tab": {
         "label": "{ctrl}+Tab wechselt durch die Tabs",
-        "hint": "„Nach letzter Nutzung“: Einmal drücken führt zum Tab, den du davor genutzt hast; halte {ctrl} gedrückt und drücke erneut Tab, um weiter zurückzugehen. „In Reihenfolge der Seitenleiste“: Zeile für Zeile die Seitenleiste hinunter.",
+        "hint": "„Nach letzter Nutzung“ führt zum Tab, den du davor genutzt hast; „In Reihenfolge der Seitenleiste“ geht Zeile für Zeile die Seitenleiste hinunter.",
+        "hint_help": "Nach letzter Nutzung: Halte {ctrl} gedrückt und drücke erneut Tab, um weiter zurückzugehen.",
         "recent": "Nach letzter Nutzung",
         "sidebar": "In Reihenfolge der Seitenleiste"
-      },
-      "library": {
-        "label": "Ein Klick auf die Archivtaste öffnet",
-        "hint": "Die Taste unten links in der Seitenleiste. Lässt du den Zeiger darauf ruhen, zeigt sie Lesezeichen, Verlauf, Downloads und das Archiv. Während ein Download läuft, öffnet ein Klick die Downloads.",
-        "archive": "das Archiv",
-        "downloads": "die Downloads",
-        "bookmarks": "die Lesezeichen",
-        "history": "den Verlauf"
       }
     }
   },
@@ -306,12 +352,12 @@
     },
     "custom": {
       "label": "Eigene Suchadresse",
-      "hint": "%s steht für den Suchbegriff. Die Adresse gilt, sobald sie mit https:// beginnt und %s enthält.",
-      "invalid": "Nicht gespeichert: Die Adresse muss mit https:// beginnen und %s enthalten."
+      "hint": "<code>%s</code> steht für den Suchbegriff. Die Adresse gilt, sobald sie mit <code>https://</code> beginnt und <code>%s</code> enthält.",
+      "invalid": "Nicht gespeichert: Die Adresse muss mit <code>https://</code> beginnen und <code>%s</code> enthalten."
     },
     "sites": {
       "label": "Website-Suche",
-      "hint": "Gib in der Befehlsleiste ein Kürzel und ein Leerzeichen (oder Tab) ein, dann den Suchbegriff: „gh rust“ durchsucht GitHub. In der Adresse steht %s für den Suchbegriff.",
+      "hint": "Gib in der Befehlsleiste ein Kürzel und ein Leerzeichen (oder Tab) ein, dann den Suchbegriff: „gh rust“ durchsucht GitHub. In der Adresse steht <code>%s</code> für den Suchbegriff.",
       "keyword_placeholder": "Kürzel",
       "keyword": "Kürzel",
       "name": "Name",
@@ -337,7 +383,8 @@
       "title": "Entpackte Erweiterungen",
       "keep": {
         "label": "Entpackte Erweiterungen auch ohne Entwicklermodus aktiv lassen",
-        "hint": "Manifest-V2-Erweiterungen lassen sich nur entpackt laden, und Chromium deaktiviert entpackte Erweiterungen, solange der Entwicklermodus aus ist. Ist diese Option an, bleibt aber auch eine Erweiterung aktiv, die ein anderes Programm in dein Profil gelegt hat. Wird nach einem Neustart von Magnetite wirksam."
+        "hint": "Entpackte Erweiterungen bleiben aktiv, auch wenn der Entwicklermodus aus ist – auch eine, die ein anderes Programm in dein Profil gelegt hat. Wird nach einem Neustart von Magnetite wirksam.",
+        "hint_help": "Manifest-V2-Erweiterungen lassen sich nur entpackt laden, und Chromium deaktiviert entpackte Erweiterungen, solange der Entwicklermodus aus ist."
       }
     }
   },
@@ -351,7 +398,8 @@
     },
     "bar": {
       "label": "Entwicklerleiste für lokale Seiten",
-      "hint": "Seiten, die von diesem Computer kommen (localhost, 127.0.0.1), erhalten unter der Adresse eine eigene Zeile: mit ihrem Projekt, ihren Konsolenfehlern und – je einen Klick entfernt – Konsole, Elementauswahl, Netzwerk-Panel und Zurücksetzen."
+      "hint": "Seiten, die von diesem Computer kommen (localhost, 127.0.0.1), erhalten unter der Adresse eine Zeile mit Entwicklerwerkzeugen.",
+      "hint_help": "Die Zeile zeigt ihr Projekt und ihre Konsolenfehler; Konsole, Elementauswahl, Netzwerk-Panel und Zurücksetzen sind je einen Klick entfernt."
     },
     "hosts": {
       "label": "Weitere lokale Hosts",
@@ -363,19 +411,21 @@
       "title": "Browserdaten",
       "history": {
         "label": "Verlauf behalten für",
-        "hint": "Die Seiten, die du besuchst, mit Titel und Zeitpunkt, damit du sie wiederfindest – höchstens die neuesten {limit}. Der Verlauf bleibt auf diesem Computer und wird nie synchronisiert. Private Profile hinterlassen keinen.",
+        "hint": "Die Seiten, die du besuchst, mit Titel und Zeitpunkt, damit du sie wiederfindest. Der Verlauf bleibt auf diesem Computer und wird nie synchronisiert.",
+        "hint_help": "Höchstens die neuesten {limit}. Private Profile hinterlassen keinen.",
         "none": "Keinen Verlauf behalten"
       },
       "visited": {
         "label": "Besuchte Seiten",
-        "hint": "Bisher {number}. Einzelne Seiten kannst du in der Verlaufsansicht entfernen.",
+        "hint": "Bisher {number}, aus allen Profilen. Die Verlaufsansicht zeigt die des Profils, in dem du gerade bist; dort kannst du auch einzelne Seiten entfernen.",
         "clear": "Verlauf löschen …",
         "clear_all": "Gesamten Verlauf löschen",
         "show": "Verlauf anzeigen"
       },
       "site_data": {
         "label": "Cookies, Websitedaten und Cache",
-        "hint": "Lösche, was Websites auf diesem Computer gespeichert haben – aus der letzten Stunde oder aus dem gesamten Zeitraum. Wenn du Cookies löschst, wirst du bei Websites abgemeldet. Der Dialog stammt von Chromium; der Verlauf, den er erwähnt, ist nicht der Verlauf oben.",
+        "hint": "Lösche, was Websites auf diesem Computer gespeichert haben. Wenn du Cookies löschst, wirst du bei Websites abgemeldet.",
+        "hint_help": "Für die letzte Stunde oder den gesamten Zeitraum. Der Dialog stammt von Chromium; der Verlauf, den er erwähnt, ist nicht der Verlauf oben.",
         "delete": "Löschen …",
         "failed": "Der Dialog ließ sich für dieses Profil nicht öffnen. Wähle das Profil noch einmal aus."
       }
@@ -388,11 +438,33 @@
         "open": "Lesezeichen öffnen"
       }
     },
+    "tracking": {
+      "title": "Tracking über Websites hinweg",
+      "hint": "Immer aktiv: Was eine eingebettete Website speichert – außer ihren Cookies –, wird für jede besuchte Website getrennt aufbewahrt, ebenso der Cache und die Netzwerkverbindungen.",
+      "third_party_cookies": {
+        "label": "Drittanbieter-Cookies blockieren",
+        "hint": "Teile einer Seite, die von einer anderen Website stammen, etwa Werbung und Teilen-Buttons, bekommen keine Cookies, die sie über Websites hinweg teilen könnten.",
+        "hint_help": "So können sie dich nicht von Website zu Website wiedererkennen; ein Cookie, das so ein Teil nur für diese eine Website behält, ist erlaubt. Websites, die dich immer nur weiterleiten, verlieren, was sie gespeichert haben. Eine eingebettete Anmeldung oder Kommentarspalte kann dich um ihre Cookies bitten. Gilt für alle Profile, nicht für Seiten in der Web-Engine des Systems.",
+        "refused": "Chromium hat die Änderung nicht übernommen (eine Erweiterung oder Richtlinie bestimmt sie), daher bleibt die Einstellung, wie sie war."
+      },
+      "direct": {
+        "label": "Meine Netzwerkadressen bei Anrufen verbergen",
+        "hint": "Ein Anruf oder eine andere Direktverbindung nimmt den Weg, den der Rest des Browsers standardmäßig nimmt. So erfährt eine Website die Adresse nicht, die dein VPN verbirgt.",
+        "hint_help": "Eine Website bekommt auch keine Adresse aus deinem lokalen Netzwerk. Ein VPN, das nur einen Teil deines Datenverkehrs überträgt, hilft hier nicht: Die Verbindung kann daran vorbeilaufen. Ein Anruf zwischen zwei Geräten im selben Netzwerk läuft dann eventuell über einen Vermittlungsserver, was langsamer sein kann. Gilt für alle Profile und für Verbindungen, die ab jetzt aufgebaut werden, nicht für Seiten in der Web-Engine des Systems."
+      }
+    },
+    "cookie_sites": {
+      "title": "Websites mit erlaubten Drittanbieter-Cookies",
+      "hint": "Ihre Seiten können die Cookies anderer Websites nutzen; überall sonst bleiben sie blockiert. Erlaubt im Website-Panel oder in der Leiste über einer Seite, die sie zu brauchen scheint.",
+      "none": "Keine.",
+      "block_again": "Wieder blockieren"
+    },
     "told": {
       "title": "Was Websites mitgeteilt wird",
       "gpc": {
         "label": "Websites bitten, meine Daten nicht zu verkaufen oder weiterzugeben",
-        "hint": "Global Privacy Control: Jede Anfrage an eine Website enthält dieses Signal, und Seiten können es auch per Skript auslesen. Manche Gesetze verpflichten Websites, es zu beachten – ob sie es tun, liegt bei ihnen."
+        "hint": "Global Privacy Control: Jede Anfrage an eine Website enthält dieses Signal.",
+        "hint_help": "Seiten können es auch per Skript auslesen. Manche Gesetze verpflichten Websites, es zu beachten – ob sie es tun, liegt bei ihnen."
       }
     },
     "talks": {
@@ -411,7 +483,7 @@
         "what": "alle vier Tage für die Filterlisten, die du ausgewählt hast."
       },
       "github": {
-        "what": "zur Suche nach Updates – beim Start und einmal täglich, sofern du sie nicht unter „Über Magnetite“ ausgeschaltet hast. Entfällt, wenn die Updates über die Pakete deines Systems kommen."
+        "what": "zur Suche nach Updates – beim Start und alle fünf Stunden, sofern du sie nicht unter „Über Magnetite“ ausgeschaltet hast. Entfällt, wenn die Updates über die Pakete deines Systems kommen."
       },
       "components": {
         "name": "Der Komponentenserver von Google",
@@ -437,6 +509,25 @@
       }
     }
   },
+  "network": {
+    "dns": {
+      "title": "DNS",
+      "system": {
+        "label": "DNS des Systems verwenden",
+        "hint": "Jede Adressanfrage geht an den Resolver des Systems, wie bei anderen Apps: Sein Cache, dein VPN, die hosts-Datei und DNS-Profile gelten.",
+        "hint_help": "Normalerweise schlägt Magnetite die Adressen von Websites mit Chromiums eigenem DNS-Client nach und wechselt von selbst zu verschlüsseltem DNS, wo dein DNS-Server das anbietet. Ist diese Option an, merkt sich Magnetite eine Antwort trotzdem bis zu einer Minute, und Encrypted Client Hello ist aus: Dafür braucht es Chromiums eigene Anfragen.",
+        "refused": "Chromium hat die Änderung nicht übernommen, die Einstellung bleibt deshalb, wie sie war."
+      },
+      "clear": {
+        "label": "DNS-Cache leeren",
+        "hint": "Vergisst die Adressen, die Magnetite nachgeschlagen hat, sodass jede Website bei der nächsten Verbindung neu nachgeschlagen wird.",
+        "hint_help": "Eine Verbindung, die noch offen ist, etwa für einen Download, behält ihre Adresse, bis sie geschlossen wird.",
+        "button": "Jetzt leeren",
+        "cleared": "Geleert",
+        "failed": "Nicht geleert"
+      }
+    }
+  },
   "appearance": {
     "colours": {
       "indigo": "Indigo",
@@ -450,7 +541,8 @@
       "pink": "Pink",
       "purple": "Violett",
       "graphite": "Graphit",
-      "any": "Beliebige Farbe"
+      "any": "Beliebige Farbe",
+      "none": "Keine Farbe"
     },
     "effects": {
       "none": "Ohne",
@@ -493,12 +585,50 @@
       "title": "Fenster",
       "hint": "In jedem Space gleich."
     },
+    "color_mode": {
+      "label": "Farbmodus",
+      "hint": "Hell oder dunkel, für Magnetite und für Websites, die beides anbieten. System folgt der Einstellung deines Computers.",
+      "system": "System",
+      "light": "Hell",
+      "dark": "Dunkel"
+    },
     "layout": {
       "label": "Layout",
       "hint": "Wo Zurück, Vorwärts, Adresse und Erweiterungen erscheinen: oben in der Seitenleiste oder in einer Leiste über die ganze Fensterbreite. Mit dieser Leiste kann die Seitenleiste auch rechts stehen.",
       "sidebar": "Seitenleiste",
       "top_bar": "Obere Leiste",
       "top_bar_right": "Obere Leiste, Seitenleiste rechts"
+    },
+    "slim_icons": {
+      "label": "Symbolgröße",
+      "hint": "Wie groß die Symbole sind; die Seitenleiste ist so breit, wie sie es brauchen.",
+      "very_small": "Sehr klein",
+      "small": "Klein",
+      "medium": "Mittel",
+      "large": "Groß"
+    },
+    "top_bar_auto_hide": {
+      "label": "Obere Leiste ausblenden",
+      "hint": "Die obere Leiste nimmt über den Seiten keinen Platz ein. Sie gleitet über sie herein, sobald der Mauszeiger an den oberen Fensterrand kommt, und verschwindet, wenn er sie verlässt. Die Verzögerung am Fensterrand weiter unten gilt auch für sie."
+    },
+    "top_bar_hover_distance": {
+      "label": "Auslösebereich der oberen Leiste",
+      "hint": "Wie nah der Mauszeiger dem oberen Fensterrand kommen muss, bis die ausgeblendete obere Leiste hereingleitet. Automatisch sind es 16 Punkte und 10, wo eine Seite bis an den Fensterrand reicht."
+    },
+    "animations": {
+      "label": "Animationen",
+      "hint": "Seitenleiste und obere Leiste gleiten herein und hinaus, Tasten, Menüs und Bereiche bewegen sich. Ausgeschaltet ändert sich alles sofort, wie mit der Systemeinstellung für weniger Bewegung."
+    },
+    "slim_sidebar": {
+      "label": "Schmale Seitenleiste",
+      "hint": "Nur die Symbole von Favoriten, Tabs und Ordnern, damit die Seiten mehr Platz haben. Beim Darüberfahren steht ihr Name da, ein Rechtsklick öffnet ihr Menü daneben."
+    },
+    "space_switcher": {
+      "label": "Spaces in der Seitenleiste",
+      "hint": "Wie die Seitenleiste unten deine Spaces zeigt: je ein Symbol, mit Pfeilen, wenn nicht alle hineinpassen; je einen Punkt, wobei ein Klick links oder rechts vom aktuellen zum vorherigen oder nächsten Space geht; oder nur diese beiden Pfeile.",
+      "icons": "Symbole",
+      "dots": "Punkte",
+      "arrows": "Nur Pfeile"
     },
     "extension_bar": {
       "label": "Erweiterungsleiste",
@@ -510,6 +640,14 @@
       "always": "Immer",
       "windowed": "Nicht im Vollbild",
       "never": "Nie"
+    },
+    "notifications": {
+      "label": "Mitteilungen",
+      "hint": "Die Ecke des Seitenbereichs, in der Meldungen, Downloads und Berechtigungsanfragen erscheinen.",
+      "top_left": "Oben links",
+      "top_right": "Oben rechts",
+      "bottom_left": "Unten links",
+      "bottom_right": "Unten rechts"
     },
     "text_size": {
       "label": "Textgröße",
@@ -530,6 +668,17 @@
       "label": "Breite der Seitenleiste",
       "hint": "Die Seiten nehmen den Rest des Fensters ein."
     },
+    "hover_delay": {
+      "label": "Verzögerung am Fensterrand",
+      "hint": "Wie lange der Mauszeiger am Fensterrand verweilen muss, bis die ausgeblendete Seitenleiste oder obere Leiste hereingleitet. Mit Verzögerung kannst du den Mauszeiger darüber hinweg zu einem Fenster oder Bildschirm daneben bewegen."
+    },
+    "hover_distance": {
+      "label": "Auslösebereich der Seitenleiste",
+      "hint": "Wie nah der Mauszeiger dem Fensterrand kommen muss, bis die ausgeblendete Seitenleiste hereingleitet.",
+      "hint_help": "Automatisch sind es 8 Punkte und 3, wo eine Seite bis an den Fensterrand reicht, damit der Rand der Seite erreichbar bleibt. Unter Linux mit Wayland bemerkt eine Seite den Mauszeiger innerhalb dieses Streifens nicht, und mit dem Rahmen um die Seite ändern die äußeren 4 Punkte die Fenstergröße: Dort ist der Streifen mindestens 5 Punkte breit.",
+      "automatic": "Auto",
+      "sample": "Der Streifen in Originalgröße"
+    },
     "colours_link": {
       "label": "Farben und Hintergründe",
       "hint": "Jeder Space hat eine eigene Farbe und einen eigenen Hintergrund. Du findest sie beim jeweiligen Space unter Einstellungen → Spaces.",
@@ -546,12 +695,14 @@
     },
     "actions": {
       "new_tab": "Neuer Tab, Suche, Befehle",
+      "new_isolated_tab": "Neuer isolierter Tab",
       "focus_address": "Adresse ändern",
       "close_tab": "Tab schließen (wird archiviert)",
       "reopen_closed": "Zuletzt geschlossenen Tab wieder öffnen",
       "next_tab": "Nächster Tab",
       "prev_tab": "Vorheriger Tab",
       "toggle_pin": "Tab anheften oder lösen",
+      "toggle_tree": "Links des Tabs als Baum, oder nicht",
       "new_split": "Split View",
       "new_window": "Neues Fenster",
       "close_window": "Fenster schließen",
@@ -566,13 +717,17 @@
       "web_panel": "Web-Panel öffnen oder schließen",
       "site_panel": "Website-Einstellungen",
       "copy_link": "Link kopieren",
+      "bookmark_page": "Lesezeichen für die Seite hinzufügen",
       "capture": "Bildschirmfoto der Seite aufnehmen",
       "find": "Auf der Seite suchen",
       "find_next": "Nächster Treffer",
       "find_previous": "Vorheriger Treffer",
       "print": "Seite drucken",
+      "quick_search": "Schnellsuche (Neues Mini-Fenster)",
+      "bookmarks": "Lesezeichen",
       "history": "Verlauf",
       "downloads": "Downloads",
+      "archive": "Archiv",
       "settings": "Einstellungen",
       "toggle_dev_tools": "Entwicklerwerkzeuge",
       "dev_console": "Konsole",
@@ -582,7 +737,8 @@
     },
     "conflict": {
       "label": "Wenn eine Seite dieselben Tasten nutzt",
-      "hint": "Für jeden Kurzbefehl legst du fest, wer seine Tasten zuerst erhält, wenn eine Seite im Fokus ist. „Magnetite zuerst“: Die Seite bekommt sie nie zu sehen. „Seite zuerst“: Eine Web-App kann sie selbst nutzen; nur wenn sie das nicht tut, wird der Kurzbefehl ausgeführt."
+      "hint": "Für jeden Kurzbefehl legst du fest, wer seine Tasten zuerst erhält, wenn eine Seite im Fokus ist.",
+      "hint_help": "„Magnetite zuerst“: Die Seite bekommt sie nie zu sehen. „Seite zuerst“: Eine Web-App kann sie selbst nutzen; nur wenn sie das nicht tut, wird der Kurzbefehl ausgeführt."
     },
     "first": {
       "label": "Wer die Tasten für „{action}“ zuerst erhält",
@@ -593,12 +749,15 @@
     },
     "reset": {
       "title": "Zurücksetzen auf {keys}, {first}",
+      "title_keys": "Zurücksetzen auf {keys}",
       "no_keys": "keine Tasten",
       "page_first": "Seite zuerst"
     },
     "go_to_space": "Zu {space} wechseln",
     "the_space": "dem Space",
     "recording": "Neue Tasten drücken · Esc bricht ab",
+    "system_wide": "In jeder App",
+    "system_wide_hint": "Das System gibt diese Tasten in jeder App an Magnetite weiter, auch in Magnetites eigenen Fenstern. Magnetite empfängt nur diese Tastenkombination, keine anderen Eingaben. Die Tasten gelten nur auf diesem Gerät und werden nicht synchronisiert.",
     "unused": "{keys}, hier nicht genutzt",
     "unused_hint": "Diese Tasten sind auf diesem Gerät fest vergeben oder werden schon anderweitig genutzt",
     "no_keys": "Keine Tasten",
@@ -609,7 +768,8 @@
     "commands_other": "{count} Befehle",
     "sites": {
       "title": "Websites mit Vorrang für alle Kurzbefehle",
-      "hint": "Gedacht für Web-Apps mit vielen eigenen Kurzbefehlen, etwa einen Editor: Dort gilt die Einstellung der einzelnen Kurzbefehle nicht. Füge eine Website hier hinzu oder schalte die Option für die aktuelle Seite im Website-Panel ein (die Taste links neben der Adresse).",
+      "hint": "Für Web-Apps mit vielen eigenen Kurzbefehlen, etwa einen Editor: Dort gilt die Einstellung der einzelnen Kurzbefehle nicht.",
+      "hint_help": "Füge eine Website hier hinzu oder schalte die Option für die aktuelle Seite im Website-Panel ein (die Taste links neben der Adresse).",
       "add_label": "Neue Website",
       "add": "Website hinzufügen",
       "remove_hint": "Auf dieser Website gilt wieder die Einstellung der einzelnen Kurzbefehle"
@@ -622,7 +782,8 @@
     },
     "reset_all": {
       "label": "Alle Kurzbefehle zurücksetzen",
-      "hint": "Geänderte Kurzbefehle werden mit deinen anderen Geräten synchronisiert, die Tasten eines Space zusammen mit dem Space. Neu laden, Zurück, Vorwärts, Zoom, die Ziffern zur Auswahl eines Tabs oder Space und die Schnellsuche von überall behalten ihre Tasten.",
+      "hint": "Geänderte Kurzbefehle werden mit deinen anderen Geräten synchronisiert, die Tasten eines Space zusammen mit dem Space.",
+      "hint_help": "Neu laden, Zurück, Vorwärts, Zoom und die Ziffern zur Auswahl eines Tabs oder Space behalten ihre Tasten.",
       "title": "Alle Kurzbefehle erhalten wieder ihre Standardtasten und ihren ursprünglichen Vorrang – auf allen Websites. Spaces haben danach keine eigenen Tasten mehr",
       "button": "Alle zurücksetzen"
     }

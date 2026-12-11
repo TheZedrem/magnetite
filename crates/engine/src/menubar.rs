@@ -355,6 +355,12 @@ pub fn install(mtm: MainThreadMarker) {
 
     b.menu(t!("menu.file.title"));
     b.command(t!("menu.file.new_tab"), "t", CMD, S::NewTab);
+    b.command(
+        t!("menu.file.new_isolated_tab"),
+        "t",
+        OPT_CMD,
+        S::NewIsolatedTab,
+    );
     b.command(t!("menu.file.new_window"), "n", CMD, S::NewWindow);
     b.command(t!("menu.file.new_space"), "n", SHIFT_CMD, S::NewSpace);
     b.command(
@@ -376,7 +382,13 @@ pub fn install(mtm: MainThreadMarker) {
         S::ClosePrivateSpace,
     );
     b.command(t!("menu.file.new_split"), "=", SHIFT_CMD, S::NewSplit);
-    b.command(t!("menu.file.new_mini"), "n", OPT_CMD, S::NewMini);
+    // The quick search's keys, which the system hands over from every app.
+    b.command(
+        t!("menu.file.new_mini"),
+        " ",
+        OPT_CMD.union(CTRL),
+        S::NewMini,
+    );
     b.command(t!("menu.file.open_location"), "l", CMD, S::FocusAddress);
     b.separator();
     b.command(t!("menu.file.screenshot"), "2", SHIFT_CMD, S::Capture);
@@ -458,6 +470,7 @@ pub fn install(mtm: MainThreadMarker) {
     b.command(t!("menu.history.forward"), "]", CMD, S::Forward);
     b.separator();
     b.command(t!("menu.history.show_history"), "y", CMD, S::History);
+    b.command(t!("menu.history.show_archive"), "a", SHIFT_CMD, S::Archive);
     b.command(
         t!("menu.history.reopen_closed_tab"),
         "t",
@@ -465,11 +478,21 @@ pub fn install(mtm: MainThreadMarker) {
         S::ReopenClosed,
     );
 
+    b.menu(t!("menu.bookmarks.title"));
+    b.command(t!("menu.bookmarks.show_bookmarks"), "b", CMD, S::Bookmarks);
+    b.command(
+        t!("menu.bookmarks.bookmark_page"),
+        "b",
+        SHIFT_CMD,
+        S::BookmarkPage,
+    );
+
     b.menu(t!("menu.tabs.title"));
     b.command(t!("menu.tabs.next_tab"), "\t", CTRL, S::NextTab);
     b.command(t!("menu.tabs.previous_tab"), "\t", CTRL_SHIFT, S::PrevTab);
     b.separator();
     b.command(t!("menu.tabs.toggle_pin"), "d", CMD, S::TogglePin);
+    b.command(t!("menu.tabs.toggle_tree"), "", NONE, S::ToggleTree);
     b.command(t!("menu.tabs.site_controls"), "o", SHIFT_CMD, S::SitePanel);
 
     b.menu(t!("menu.spaces.title"));
@@ -514,6 +537,20 @@ pub fn install(mtm: MainThreadMarker) {
     ITEMS.with(|i| *i.borrow_mut() = b.items);
     TARGET.with(|t| *t.borrow_mut() = Some(target));
     apply_keys();
+}
+
+/// Hide the item of `shortcut`, or show it again. A hidden item keeps its
+/// keys: they act as before where nothing else takes them (no window open).
+pub(crate) fn set_hidden(shortcut: Shortcut, hidden: bool) {
+    let commands = COMMANDS.with(|c| c.borrow().clone());
+    ITEMS.with(|items| {
+        for ((item, ..), command) in items.borrow().iter().zip(commands) {
+            if command == shortcut {
+                item.setHidden(hidden);
+                item.setAllowsKeyEquivalentWhenHidden(true);
+            }
+        }
+    });
 }
 
 /// The character `AppKit` wants as the key equivalent of `combo`'s key.

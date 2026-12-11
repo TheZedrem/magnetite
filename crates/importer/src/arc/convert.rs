@@ -2,7 +2,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use magnetite_core::{Color, Folder, Profile, SidebarNode, SidebarSnapshot, Space, TabItem};
+use magnetite_core::{
+    Color, Favorite, Folder, Profile, SidebarNode, SidebarSnapshot, Space, TabItem,
+};
 use serde_json::Value;
 
 use super::apple_to_unix;
@@ -33,9 +35,13 @@ pub fn to_snapshot(file: &raw::SidebarFile) -> Result<SidebarSnapshot, ImportErr
     // Favorites ("top apps"): the string entry of topAppsContainerIDs is the
     // container item whose children are the favorites.
     for id in string_ids(&container.top_apps_container_ids) {
-        snapshot.favorites[0]
-            .items
-            .extend(walk.tabs_under(&id, true)?);
+        let tabs = walk.tabs_under(&id, true)?;
+        snapshot
+            .favorites
+            .extend(tabs.into_iter().map(|tab| Favorite {
+                profile_id: DEFAULT_PROFILE.into(),
+                tab,
+            }));
     }
 
     let mut profiles = ProfileIds::default();
@@ -58,6 +64,7 @@ pub fn to_snapshot(file: &raw::SidebarFile) -> Result<SidebarSnapshot, ImportErr
 
         snapshot.spaces.push(Space {
             shortcut: None,
+            auto_archive_hours: None,
             id: space.id.clone(),
             title: space.title.clone(),
             icon: icon_name(&space.custom_info.icon_type),
@@ -67,6 +74,7 @@ pub fn to_snapshot(file: &raw::SidebarFile) -> Result<SidebarSnapshot, ImportErr
             pinned,
             today,
             bookmarks: Vec::new(),
+            other: magnetite_core::Other::new(),
         });
     }
 
@@ -150,6 +158,9 @@ fn profile_for(space: &raw::Space, ids: &mut ProfileIds, snapshot: &mut SidebarS
             name: format!("Profile {n}"),
             is_default: false,
             ephemeral: false,
+            isolated: false,
+            color: None,
+            other: magnetite_core::Other::new(),
         });
     }
     id
@@ -276,6 +287,7 @@ impl<'a> Walker<'a> {
                     icon: icon_name(&list.custom_info.icon_type),
                     children,
                     smart,
+                    other: magnetite_core::Other::new(),
                 }));
             } else {
                 // Split views, easels, documents: no equivalent yet. Their
@@ -288,6 +300,7 @@ impl<'a> Walker<'a> {
                         icon: None,
                         children: nested,
                         smart: None,
+                        other: magnetite_core::Other::new(),
                     }));
                 }
             }

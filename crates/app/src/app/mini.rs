@@ -104,15 +104,19 @@ impl MagnetiteApp {
             | Shortcut::Find
             | Shortcut::FindNext
             | Shortcut::FindPrevious => Self::page_command_on(engine, id, shortcut),
+            // Its copy button answers with a tick, in the window the user is in.
             Shortcut::CopyLink => {
-                let result = self.copy_link(engine, Some(id), LinkVariant::Clean);
-                Self::ui_call(engine, "copied", &result);
+                if self.copy_link(engine, Some(id), LinkVariant::Clean)["copied"] == true {
+                    engine.mini_copied(id);
+                }
             }
             Shortcut::Print => engine.content_print(id),
             Shortcut::ToggleDevTools => self.toggle_devtools(engine, Some(id)),
             Shortcut::DevPanel(panel) => engine.content_show_panel(id, panel),
-            // Nothing the peek's own keys or the quick search key mean here.
-            Shortcut::ClosePeek | Shortcut::PeekToSplit => {}
+            // Nothing here: the peek's own keys, and bookmarking the page,
+            // which is in no space (the main window's tab is not the page
+            // in front).
+            Shortcut::ClosePeek | Shortcut::PeekToSplit | Shortcut::BookmarkPage => {}
             Shortcut::NewMini => self.handle_shortcut(engine, shortcut),
             _ => {
                 engine.activate_frame();

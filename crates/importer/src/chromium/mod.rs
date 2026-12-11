@@ -7,7 +7,7 @@ pub mod session;
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use magnetite_core::{FavoriteSet, Folder, Profile, SidebarNode, Space, TabItem};
+use magnetite_core::{Folder, Profile, SidebarNode, Space, TabItem};
 use serde::Deserialize;
 
 use crate::{Ids, ImportError, MAX_DEPTH, MAX_FILE_BYTES, SidebarSnapshot, importable, read_file};
@@ -21,8 +21,12 @@ pub fn import(root: &Path, name: &str) -> Result<SidebarSnapshot, ImportError> {
     let mut snap = SidebarSnapshot::new();
     for (i, (dir, title)) in profiles.into_iter().enumerate() {
         let profile_id = format!("profile-{i}");
-        // An unreadable session (encrypted, locked) still leaves the bookmarks.
-        let session = session::read_latest(&dir).unwrap_or(None);
+        // An unreadable session (encrypted, locked) still leaves the
+        // bookmarks; one the system refuses would be allowed by the user.
+        let session = match session::read_latest(&dir) {
+            Err(e) if e.is_denied() => return Err(e),
+            read => read.unwrap_or(None),
+        };
         let bookmarks = read_bookmarks(&dir)?;
         let space = space(
             &mut ids,
@@ -43,10 +47,9 @@ pub fn import(root: &Path, name: &str) -> Result<SidebarSnapshot, ImportError> {
             name: title,
             is_default: i == 0,
             ephemeral: false,
-        });
-        snap.favorites.push(FavoriteSet {
-            profile_id,
-            items: vec![],
+            isolated: false,
+            color: None,
+            other: magnetite_core::Other::new(),
         });
         snap.spaces.push(space);
     }
@@ -215,6 +218,7 @@ fn space(
     }
     Ok(Space {
         shortcut: None,
+        auto_archive_hours: None,
         id: ids.next()?,
         title,
         icon: None,
@@ -224,6 +228,7 @@ fn space(
         pinned,
         today,
         bookmarks: saved,
+        other: magnetite_core::Other::new(),
     })
 }
 
@@ -243,6 +248,7 @@ fn folder(
         icon: None,
         children,
         smart: None,
+        other: magnetite_core::Other::new(),
     }))
 }
 

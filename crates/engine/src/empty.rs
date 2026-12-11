@@ -1,9 +1,10 @@
 //! What the page area shows behind the pages: our own page
 //! `magnetite://ui/empty`. A browser view filling the frame's content panel,
 //! always shown: around the pages it is the window's frame (with the look of
-//! the space), and while no page is on screen it shows the logo and how to
-//! open a tab, or the user's background. The page itself tells the two apart
-//! from the state it is sent, so the logo never flashes up between two tabs.
+//! the space, and on Linux the dividers in the gaps, `page_dividers`), and
+//! while no page is on screen it shows the logo and how to open a tab, or
+//! the user's background. The page itself tells the two apart from the
+//! state it is sent, so the logo never flashes up between two tabs.
 
 use cef::*;
 
@@ -65,10 +66,12 @@ impl Engine {
     /// panel, whose size goes along, and so does the gap the pages keep
     /// from its edges (none without the frame): the page can then hold on
     /// to the panel's edges while the window is resized, and place a web
-    /// panel's grip where the pages leave it. A peek and a web panel
-    /// over the pages are left out: they lie on pages, not on the frame. A
-    /// docked web panel, or a floating one with no page under it, lies on
-    /// the frame and has a shadow like them.
+    /// panel's close button where the pages leave it. A peek and a web
+    /// panel over the pages are left out: they lie on pages, not on the
+    /// frame. A web panel with no page under it lies on the frame and has a
+    /// shadow like them (outside macOS: there its window casts one of its own).
+    /// On Linux the dividers in the gaps go along: the page draws them
+    /// (`page_dividers`).
     pub(crate) fn update_page_shadows(&self) {
         let Some(frame) = self.empty_browser().and_then(|b| b.main_frame()) else {
             return;
@@ -82,7 +85,7 @@ impl Engine {
                 Some(t) if t.pane_count() > 1 => t.ids(),
                 _ => win.shown.into_iter().collect(),
             };
-            if crate::content::WEB_PANEL_DOCKED || (!cfg!(target_os = "macos") && ids.is_empty()) {
+            if !cfg!(target_os = "macos") && ids.is_empty() {
                 ids.extend(win.web_panel);
             }
             ids.iter()
@@ -103,11 +106,22 @@ impl Engine {
                 [b.x - panel.x, b.y - panel.y, b.width, b.height]
             })
             .collect();
+        let dividers: Vec<serde_json::Value> = if cfg!(target_os = "linux") {
+            (self.page_dividers().into_iter())
+                .map(|(r, key)| {
+                    let at = [r.x - panel.x, r.y - panel.y, r.width, r.height];
+                    serde_json::json!({ "at": at, "key": key })
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let at = serde_json::json!({
             "width": panel.width,
             "height": panel.height,
             "inset": self.content_inset(),
             "cards": cards,
+            "dividers": dividers,
         });
         self.eval_in_ui(
             &frame,

@@ -19,7 +19,11 @@ pub enum Shortcut {
     PrevTab,
     ReopenClosed,
     TogglePin,
+    /// The links of the tab in front grow a tree below it, or not.
+    ToggleTree,
     NewSpace,
+    /// `Cmd+Option+T`: the command bar for a new isolated tab.
+    NewIsolatedTab,
     /// `Cmd+Shift+P`: open the private space, or go to it.
     PrivateSpace,
     /// `Cmd+Shift+X`: close the private space at once, from any
@@ -92,8 +96,16 @@ pub enum Shortcut {
     FindPrevious,
     /// Menu bar, `Cmd+Y`: the history view in the sidebar.
     History,
-    /// `Cmd+Option+N`, system-wide or from the menu bar: the quick search,
-    /// whose pick opens in a mini window.
+    /// Menu bar, `Cmd+B`: the bookmarks view in the sidebar.
+    Bookmarks,
+    /// Menu bar, `Cmd+Shift+A`: the archive view in the sidebar.
+    Archive,
+    /// Menu bar, `Cmd+Shift+B`: save the active tab's page to the bookmarks
+    /// of its space (the page may claim the key).
+    BookmarkPage,
+    /// The quick search's keys, system-wide (`Action::QuickSearch`), or
+    /// File → New Mini Window: the quick search, whose pick opens in a mini
+    /// window.
     NewMini,
 }
 
@@ -177,6 +189,9 @@ pub enum UrlSource {
     OtherApp,
     /// A window Chromium opened itself, such as an extension's new tab.
     Chromium,
+    /// A local file a page asks to open in a new tab: one the user dropped
+    /// on it, or one a local page links to (`MagnetiteClient::on_open_urlfrom_tab`).
+    Drop,
 }
 
 /// A choice from the menu bar's Extensions menu (`EngineEvent::ExtensionMenu`).
@@ -201,6 +216,49 @@ pub enum DividerAction {
     Release,
     /// Double-clicked: give the split equal sizes.
     Equalize,
+}
+
+/// Which side of a page a new tab goes on (`ExtensionTabPlace`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Before,
+    After,
+}
+
+/// Where an extension asked for the tab it opens (`chrome.tabs.create`'s
+/// `index` and `pinned`; `EngineEvent::ExtensionTabOpened`). To Chromium
+/// every page is a window holding one tab, so an index in a page's window
+/// puts the tab before that page (0) or after it (1 and up).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ExtensionTabPlace {
+    /// The page the tab goes beside; none: no index asked for.
+    pub next_to: Option<(ContentId, Side)>,
+    pub pinned: bool,
+}
+
+impl ExtensionTabPlace {
+    /// `index` as Chromium hands it over for the window of `page` (-1:
+    /// none asked for).
+    pub(crate) fn new(page: ContentId, index: i32, pinned: bool) -> Self {
+        let side = match index {
+            ..0 => None,
+            0 => Some(Side::Before),
+            _ => Some(Side::After),
+        };
+        Self {
+            next_to: side.map(|side| (page, side)),
+            pinned,
+        }
+    }
+}
+
+/// Who opened a tab whose page exists already (`EngineEvent::ExtensionTabOpened`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenedBy {
+    /// The page itself (`window.open`, a link with a target).
+    Page(ContentId),
+    /// An extension, which asked for this place.
+    Extension(ExtensionTabPlace),
 }
 
 /// How short of memory the system says it is (`EngineEvent::MemoryPressure`).
@@ -271,7 +329,13 @@ pub enum EngineEvent {
     },
     /// The sidebar page finished loading (safe to push state).
     SidebarLoaded,
-    FrameBoundsChanged,
+    /// Window `win` moved, was resized, maximized or restored, or opened
+    /// elsewhere than asked; `placement` is where it is now, for
+    /// `Engine::create_frame` to open it the same way at the next start.
+    FramePlaced {
+        win: crate::WindowId,
+        placement: crate::WindowPlacement,
+    },
     ContentCreated {
         id: ContentId,
     },
@@ -308,6 +372,19 @@ pub enum EngineEvent {
     /// own pages, to these: keep them and hand them back with
     /// [`crate::Engine::set_autofill`], which sets every profile alike.
     AutofillChanged(crate::AutofillPrefs),
+    /// Third-party cookies were blocked or allowed on one of Chromium's own
+    /// pages, or by an extension: keep it and hand it back with
+    /// [`crate::Engine::set_third_party_cookies_blocked`], which sets every
+    /// profile alike.
+    ThirdPartyCookiesChanged(bool),
+    /// Page `id` may need third-party cookies, which are blocked: another
+    /// site refused it something its held-back cookies were meant for
+    /// (`cookie_sites.rs`). `site` is the page's site; allow it with
+    /// [`crate::Engine::set_cross_site_cookie_sites`].
+    CrossSiteCookiesWanted {
+        id: ContentId,
+        site: String,
+    },
     /// A download started, moved on (about every percent), finished or failed.
     Download(DownloadReport),
     /// A page asks for a permission; answer with
@@ -374,18 +451,47 @@ pub enum EngineEvent {
         source: UrlSource,
         context: Option<String>,
     },
-    /// An extension opened a tab (`chrome.tabs.create`), or the page `from`
-    /// did (`window.open`, a link with a target), and its page exists
-    /// already: content `id`, loading `url` in the profile `context` (`""`:
-    /// the default context) of the page the tab was opened from. The
-    /// delegate makes a tab for it, or closes the content.
+    /// `url` as a new isolated tab, in a profile of its own (not the
+    /// page's): the user chose "Open Link in Isolated Tab" in the menu of
+    /// page `from`. `background`: whether the tab stays behind; `None` as
+    /// Settings → Links says for a link opened in a new tab.
+    OpenIsolatedRequested {
+        url: String,
+        from: Option<ContentId>,
+        background: Option<bool>,
+    },
+    /// An extension opened a tab (`chrome.tabs.create`, or a normal window
+    /// with `chrome.windows.create`), or a page did (`window.open`, a link
+    /// with a target), and its page exists already: content `id`, loading
+    /// `url` in the profile `context` (`""`: the default context) of the
+    /// page the tab was opened from. The delegate makes a tab for it, or
+    /// closes the content.
     ExtensionTabOpened {
         id: ContentId,
         url: String,
         background: bool,
-        /// The page that opened the tab itself; none: an extension did.
-        from: Option<ContentId>,
+        by: OpenedBy,
         context: String,
+    },
+    /// An extension pinned or unpinned the tab of page `id`
+    /// (`chrome.tabs.update`). Chromium has it so now; the delegate pins or
+    /// unpins the page's tab to match, or says otherwise
+    /// (`Engine::set_content_pinned`).
+    ExtensionPinnedTab {
+        id: ContentId,
+        pinned: bool,
+    },
+    /// An extension removes the tab of page `id` (`chrome.tabs.remove`):
+    /// Chromium leaves it to the delegate, which closes it as the user
+    /// would. The extension's call ends once the page is gone.
+    ExtensionRemovedTab {
+        id: ContentId,
+    },
+    /// An extension makes the tab of page `id` the active tab of its window
+    /// (`chrome.tabs.update` with `active`) while another page is in front:
+    /// the delegate shows it.
+    ExtensionActivatedTab {
+        id: ContentId,
     },
     Shortcut {
         from: Option<ContentId>,
@@ -398,7 +504,7 @@ pub enum EngineEvent {
         argv: Vec<String>,
         cwd: Option<std::path::PathBuf>,
     },
-    /// The user asked to quit (Quit in a menu, the second Cmd+Q, SIGTERM;
+    /// The user asked to quit (Quit in a menu, Cmd+Q, SIGTERM;
     /// on Linux and Windows also closing the last window). The delegate
     /// should save state and call [`crate::Engine::quit`].
     QuitRequested,
@@ -440,7 +546,7 @@ impl EngineEvent {
             Self::FrameCreated { .. } => "FrameCreated",
             Self::WindowClosed { .. } => "WindowClosed",
             Self::SidebarLoaded => "SidebarLoaded",
-            Self::FrameBoundsChanged => "FrameBoundsChanged",
+            Self::FramePlaced { .. } => "FramePlaced",
             Self::ContentCreated { .. } => "ContentCreated",
             Self::ContentClosed { .. } => "ContentClosed",
             Self::TitleChanged { .. } => "TitleChanged",
@@ -453,6 +559,8 @@ impl EngineEvent {
             Self::ExtensionMenu(..) => "ExtensionMenu",
             Self::ExtensionPinsChanged => "ExtensionPinsChanged",
             Self::AutofillChanged(_) => "AutofillChanged",
+            Self::ThirdPartyCookiesChanged(_) => "ThirdPartyCookiesChanged",
+            Self::CrossSiteCookiesWanted { .. } => "CrossSiteCookiesWanted",
             Self::Download(_) => "Download",
             Self::PermissionPrompt(_) => "PermissionPrompt",
             Self::PermissionPromptClosed { .. } => "PermissionPromptClosed",
@@ -461,7 +569,11 @@ impl EngineEvent {
             Self::MediaAccessChanged { .. } => "MediaAccessChanged",
             Self::LoadingChanged { .. } => "LoadingChanged",
             Self::OpenUrlRequested { .. } => "OpenUrlRequested",
+            Self::OpenIsolatedRequested { .. } => "OpenIsolatedRequested",
             Self::ExtensionTabOpened { .. } => "ExtensionTabOpened",
+            Self::ExtensionPinnedTab { .. } => "ExtensionPinnedTab",
+            Self::ExtensionRemovedTab { .. } => "ExtensionRemovedTab",
+            Self::ExtensionActivatedTab { .. } => "ExtensionActivatedTab",
             Self::Shortcut { .. } => "Shortcut",
             Self::Relaunched { .. } => "Relaunched",
             Self::QuitRequested => "QuitRequested",
@@ -471,5 +583,19 @@ impl EngineEvent {
             Self::MiniToTab { .. } => "MiniToTab",
             Self::MiniNavigate { .. } => "MiniNavigate",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ExtensionTabPlace, Side};
+
+    #[test]
+    fn an_index_in_a_pages_window_says_which_side_of_the_page() {
+        let place = |index| ExtensionTabPlace::new(7, index, false).next_to;
+        assert_eq!(place(-1), None);
+        assert_eq!(place(0), Some((7, Side::Before)));
+        assert_eq!(place(1), Some((7, Side::After)));
+        assert_eq!(place(5), Some((7, Side::After)));
     }
 }

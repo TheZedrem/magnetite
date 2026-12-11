@@ -24,11 +24,13 @@ labels say so.
 | [peek.md](peek.md) | a link opened over the page, without leaving it |
 | [web-panels.md](web-panels.md) | a favorite or pinned tab that opens over the page in front, at the sidebar's edge |
 | [mini-window.md](mini-window.md) | a page in a small window of its own, for links from other apps and the quick search from anywhere |
-| [site-controls.md](site-controls.md) | address row, site panel, permissions, own CSS and JavaScript per site, DevTools, capture |
+| [site-controls.md](site-controls.md) | address row, site panel, permissions, own CSS and JavaScript per site, DevTools, the JSON viewer, capture, find in page |
 | [developer.md](developer.md) | the developer bar for local pages, emulation, the responsive split, capture sets, recording, copying an element as context |
-| [closing-and-quitting.md](closing-and-quitting.md) | closing the last window without quitting, and `Cmd+Q` on the second press |
+| [closing-and-quitting.md](closing-and-quitting.md) | closing the last window without quitting, `Cmd+Q` on the second press, and windows opening where they were |
 | [shortcuts.md](shortcuts.md) | giving the shortcuts other keys, which ones are fixed, how they sync |
 | [ad-blocking.md](ad-blocking.md) | blocking ads and trackers with filter lists the user chooses |
+| [tracking-protection.md](tracking-protection.md) | what keeps sites from following the user across websites: third-party cookies, trackers in links, addresses in calls, what Chromium keeps apart |
+| [dns.md](dns.md) | where website addresses are looked up: Chromium's own DNS client or the system's |
 | [passwords-and-autofill.md](passwords-and-autofill.md) | Chromium's password manager and autofill: switches, saved lists, what stays local |
 | [media.md](media.md) | media controls in the sidebar, picture-in-picture |
 | [protected-video.md](protected-video.md) | streaming services that refuse Chromium: their pages in the system's own web engine |

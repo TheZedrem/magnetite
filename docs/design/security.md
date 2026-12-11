@@ -23,9 +23,9 @@ name.
   the sidebar into a page that receives the user's tabs.
 - UI pages get no bookkeeping they do not need (`for_ui` in `app.rs`: sync
   versions, Chromium pins seen).
-- The quick search (`Cmd+Option+N`) is the command bar page in a window of
-  its own, with the same rules as every overlay: our UI only, the same
-  commands as the command bar. What it opens goes through `open_mini` as
+- The quick search (its keys, from any app) is the command bar page in a
+  window of its own, with the same rules as every overlay: our UI only,
+  the same commands as the command bar. What it opens goes through `open_mini` as
   typed input (`url_policy::Source::User`), checked like any, and so does
   what is typed into a mini window's address field (`mini_navigate`). The
   field is a native text field of the window, not a page. A mini
@@ -46,7 +46,13 @@ name.
 | Web pages (new-tab links, links that leave a pinned tab's site) | web, `about:blank`, `blob:` |
 | Windows Chromium opens itself (extensions) | web, `about:blank`, `chrome://`, `chrome-extension://` |
 | Other apps (default browser) | web, `about:blank`, `file://` |
+| Files dropped on a page (one tab each), a local page's links to local files | web, `about:blank`, `file://` |
 | Sync, imports, smart-folder results | web, `about:blank` |
+
+A page can hand over a `file://` address only if its process may load it,
+and a web page's process may load a local file only once the user dropped
+it there: Chromium turns any other into `about:blank#blocked` before
+Magnetite sees it (`on_open_urlfrom_tab`).
 
 A page's popup window (`window.open` with window features) is not routed
 through this policy: Chromium opens it as its own window in the page's
@@ -83,7 +89,11 @@ the policy above as a link from another app, whether Magnetite was running
 
 A new tab or peek opened by a page, or by an extension, runs in the opener's
 profile (`OpenUrlRequested.context`), so a page in a private or separate
-profile never gets the space's cookies. Links from `DevTools` get the
+profile never gets the space's cookies. The one exception goes the other
+way: a link the user clicks to a site that the user's own rules open as an
+isolated tab gets a new profile of its own, with nothing of the page but
+the address (no opener, no referrer); isolated and private pages keep
+their links (`AppState::page_link_isolated`). Links from `DevTools` get the
 inspected page's profile. Windows Chromium opens itself are matched to their
 profile by identity (`Engine::context_id_of`, private ones included); one
 from a context Magnetite did not make is not opened.
@@ -91,14 +101,22 @@ from a context Magnetite did not make is not opened.
 ## Private profiles leave nothing behind
 
 - Their Today tabs are not saved to `state.json`, not synced and not
-  archived when closed (`AppState::lasting_sidebar`, `archive_tab`). Their
-  pinned tabs and favorites are saved with their home address only, never
-  where they went.
+  archived when closed (`AppState::lasting_sidebar`, `archive_tab`), nor
+  saved with the sidebar last agreed with the sync chain, which can come
+  from a device where the profile is not private (`lasting_copy`). Nor
+  are their favorites, nor a private profile that only favorites run in
+  (its name carries the site's). Their pinned tabs are saved with their
+  home address only, never where they went.
 - Whether a profile is private is this device's: a synced sidebar cannot
-  change it for a profile this device has. A page that stays open through a
-  pull keeps its address, title and profile; if the other device moved its
-  tab to another profile, or made it private or not, the page closes
-  (`adopt_sidebar`).
+  change it for a profile this device has. Where the profile is lasting on
+  another device, what this device writes keeps that device's Today and
+  pinned tabs in it as the chain has them, never as browsed here
+  (`carry_private_tabs`); favorites in it are private favorites here and
+  are not written. Private favorites on the chain, sent by an earlier
+  version, are not taken, and the device writes so the chain loses them. A page
+  that stays open through a pull keeps its address, title and profile; if
+  the other device moved its tab to another profile, or made it private or
+  not, the page closes (`adopt_sidebar`).
 - They leave no history: their pages are not recorded (`history.rs`,
   `record_visit`), in a tab or a peek.
 - Their favicons are not cached on disk. The page fetches its icon in its
@@ -118,6 +136,13 @@ from a context Magnetite did not make is not opened.
   so Chromium runs the default profile's extensions in them if, and only
   if, "Allow in Incognito" is on for the extension. Such an extension sees
   every private tab it runs in.
+- An isolated tab (`spaces.md`, "Isolated tabs") runs in a private profile
+  of its own until its data is kept, with all of the above. Keeping it
+  copies its cookies into a new profile on disk; forgetting it again
+  copies them back into memory, and the folder on disk is deleted at the
+  next start. Isolated profiles are never offered for a space or a
+  favorite (`AppState::prune_isolated_profiles` drops them once no tab or
+  archived tab uses them).
 - The sidebar (default context) never loads a remote favicon of a page in
   another profile: it would send the default profile's cookies to that site.
 
@@ -127,10 +152,11 @@ from a context Magnetite did not make is not opened.
   `sync.key` and `smart-accounts.json` are 0600 from the moment they exist
   and are written whole (`files.rs`).
 - The history (`history.json`) holds address, title and time of visits to
-  `http(s)` pages only, is never synced, is capped (25,000 visits) and
+  `http(s)` pages only, and the id of the profile each ran in (none for the
+  default profile), is never synced, is capped (25,000 visits) and
   pruned to the period set in Settings ("Don't keep history" records
-  nothing and deletes the file). Removing or clearing visits writes the
-  file at once.
+  nothing and deletes the file). Removing or clearing visits, or deleting
+  a profile with its visits, writes the file at once.
 - `MAGNETITE_LOG` prints command and event names only (`EngineEvent::name`):
   never tokens, sync words, invites, addresses, titles or file names.
 - `MAGNETITE_DEVTOOLS_PORT` works in development builds only. A data folder
@@ -174,6 +200,11 @@ from a context Magnetite did not make is not opened.
 - Site boundaries (domain lock, clearing site data) use the Public Suffix
   List, so tenants of shared hosts such as `github.io` stay apart.
 - Every profile id has its own data folder (`profile_dir_name`).
+- The JSON viewer (`json_viewer.js`) puts a document's keys and values into
+  the page as text, never as markup, and links only `http` and `https`
+  addresses. It runs in the page's own world with the page's rights, uses
+  nothing of Magnetite's, and only on web pages and local files
+  (`json_viewer::may_view`).
 
 ## Pages in the system's engine
 
@@ -286,7 +317,7 @@ holds for them:
 ## Downloads
 
 Chromium saves files as usual. Magnetite tells about each download's start,
-end or failure in the notification panel at the top right of the page area
+end or failure in the notification panel in a corner of the page area
 (`notifications.rs`) and lists them behind the sidebar's Downloads button,
 except the package of an extension being installed from the Chrome Web
 Store, which is part of the install and is deleted once it is in;
@@ -295,8 +326,18 @@ Chromium's own bubble, which lives in the hidden toolbar, is turned off
 
 - File names are cut in the middle, never at the end: the extension shows.
 - Files that run code or hand off to other programs when opened (`RISKY` in
-  `downloads.rs`: `.command`, `.pkg`, `.webloc`, scripts, installers) are
+  `downloads.rs`: `.command`, `.pkg`, `.webloc`, scripts, installers, and
+  the other types of that kind Chromium would hold back) are
   only ever shown in the file manager; Magnetite does not open them.
+- Every download finishes, whatever its file type. Chromium would hold a
+  disk image, an installer or a script back as an "Unconfirmed" file until
+  it is kept in its bubble, unless the address was typed or the site was
+  visited on an earlier day; with the bubble off nobody could keep it.
+  Magnetite exempts those file types from the hold for every site
+  (`keep_risky_types`, the list in `held_file_types.txt`, taken from
+  Chromium's `download_file_types.asciipb`: read it again with a new
+  Chromium version). The system's own check of a downloaded file when it
+  is first opened (the quarantine mark on macOS) is not affected.
 - Open on a card counts only for a deliberate click, as Allow does below.
 - The list (`crates/app/src/downloads.rs`) keeps at most 100 entries in
   `state.json`: file name, place, size, status, start time and whether it
@@ -366,7 +407,7 @@ panel instead of Chromium's bubble at the page's top left (`prompts.rs`).
   show any other request of its own.
 - Versions compare by semantic versioning (`1.0.0-beta.10` is newer than
   `beta.9`); an older signed release is never installed over a newer one.
-- Checks run at start and once a day, `https://` only, and can be turned
+- Checks run at start and every five hours, `https://` only, and can be turned
   off (Settings → About). Development builds may read a signed feed from
   this computer (`MAGNETITE_UPDATE_FEED`, `MAGNETITE_UPDATE_KEY`); release
   builds ignore both.
@@ -381,3 +422,59 @@ panel instead of Chromium's bubble at the page's top left (`prompts.rs`).
   packages. Then it only says that a newer version is out and how the system
   installs it; opening the software centre starts one of a fixed list of
   programs, found on `PATH`.
+
+## Chromium's security fixes
+
+Chromium's fixes reach Magnetite with its CEF build
+([magnetite-cef](https://github.com/magnetite-browser/magnetite-cef)),
+which `scripts/cef.sh` pins.
+
+- Magnetite is built on one Chromium branch at a time: the branch of
+  Chrome's Extended Stable channel (Windows and macOS), which CEF supports.
+  Chrome's Stable channel moves to newer branches in between. A fix that
+  Chromium does not merge back to Magnetite's branch arrives only with the
+  next one.
+- Chrome ships a fix as a newer version of the branch
+  (`156.0.8078.122`); the [Chrome Releases
+  blog](https://chromereleases.googleblog.com/) names it. magnetite-cef
+  builds that Chromium version with CEF's newest commit for the branch, as
+  another build of the same CEF release (`156.0.31-11`). CEF's patches and
+  ours are applied on top; CEF's interface and the Rust bindings stay as
+  they are. The browser pins the build in `scripts/cef.sh`, and a release
+  follows.
+- The build and the pin start on their own, and each waits for a
+  maintainer. Every hour magnetite-cef's Chromium workflow looks for a
+  newer tag of the branch with fixes (more than version increments and test
+  suppressions) and starts the build; it runs once a maintainer has approved
+  it. Chromium tags such a version days before Chrome serves it. Once the
+  build is released, the build workflow starts this repository's Chromium
+  workflow (`scripts/cef-pin.sh`), which checks the attestations of its
+  archives and opens the pull request that pins it, for a maintainer to
+  merge. A build that a maintainer starts for a change in magnetite-cef
+  (same Chromium version, a later revision) is pinned the same way. The
+  release itself is made by hand.
+- The aim: a Magnetite release within three days of Chrome's. For a bug
+  that Chrome reports as exploited in the wild, within one day: the build
+  starts at once, and the release does not wait for other work. A copy
+  that updates itself offers the release within five hours ("Updates"
+  above).
+- Every hour the Chromium workflow (`.github/workflows/chromium.yml`,
+  `scripts/chromium-check.sh`) compares Chrome's desktop releases on the
+  branch with the Chromium version of the latest release. While Chrome
+  serves a newer one, an issue labelled `chromium-update` stays open: it
+  gives the deadline, a fixed bug the Chrome Releases blog reports as
+  exploited in the wild, and the steps still to do, with the command that
+  builds the branch's newest tag in magnetite-cef. The tag can be ahead of
+  what Chrome serves. The issue also opens when Chrome's Extended Stable
+  channel serves a newer branch, and it closes once a release has caught
+  up.
+- If a patch, CEF's or ours, does not apply to the newer Chromium version,
+  the build stops: CEF has to follow first, or our patch is made to fit.
+- Moving to the next branch needs CEF's release for it, the bindings for
+  that CEF version in our cef-rs fork (ADR-0001, "Our fork"), and our
+  patches made to apply. Magnetite moves before Chrome stops fixing the
+  current branch.
+- Settings → About shows the Chromium and CEF versions of the running copy,
+  read from the CEF it was built with (`engine_versions`). Each release's
+  notes name its Chromium version and CEF build; magnetite-cef's release
+  notes name the build's CEF commit and settings.

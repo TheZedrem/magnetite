@@ -9,17 +9,19 @@
     "new_named": "namens „{name}“",
     "new_after_space": "mit dem Namen des Spaces",
     "private": "Privat",
-    "private_hint": "wird beim Beenden von Magnetite vergessen",
+    "private_hint": "nicht gespeichert oder synchronisiert, beim Beenden von Magnetite weg",
     "new_after_site": "mit dem Namen der Website"
   },
   "profile_label": "Profil",
   "profile_of": "Profil von {name}",
   "everything_about": "Alles zu {name}",
+  "delete_named": "{name} löschen",
+  "not_deleted": "{name}: {reason}",
   "sort": {
     "title": "Ziehen oder mit den Pfeiltasten nach oben und unten sortieren",
     "space": "{name} sortieren: Space {position} von {total}. Mit den Pfeiltasten nach oben und unten verschieben.",
     "favorite": "{name} sortieren: Favorit {position} von {total}. Mit den Pfeiltasten nach oben und unten verschieben.",
-    "favorite_alone": "Der einzige Favorit in seinem Profil – es gibt nichts zu sortieren",
+    "favorite_alone": "Der einzige Favorit – es gibt nichts zu sortieren",
     "profile": "{name} sortieren: Profil {position} von {total}. Mit den Pfeiltasten nach oben und unten verschieben.",
     "profile_alone": "Das einzige Profil – es gibt nichts zu sortieren"
   },
@@ -39,9 +41,15 @@
       "title": "Profil",
       "hint": "Ein Profil hat eigene Cookies, Websitedaten und Erweiterungen und damit eigene Anmeldungen. Spaces mit demselben Profil sind bei denselben Konten angemeldet.",
       "uses": "Dieser Space nutzt",
-      "private": "Ein privates Profil: Alles, was seine Seiten speichern, wird beim Beenden von Magnetite gelöscht.",
       "shared": "Wird auch von {spaces} genutzt. Nach einem Wechsel werden die Seiten dieses Spaces mit den Anmeldungen des anderen Profils neu geladen.",
       "change": "Nach einem Wechsel werden die Seiten dieses Spaces mit den Anmeldungen des anderen Profils neu geladen."
+    },
+    "tidying": {
+      "title": "Aufräumen",
+      "archive_after": "Heute-Tabs archivieren nach",
+      "same": "Standard ({time})",
+      "same_hint": "Folgt „<setting:archive_after>Tabs und Archiv</setting>“, der Zeit für jeden Space ohne eigene.",
+      "own_hint": "Die eigene Zeit dieses Spaces, anstelle der unter „<setting:archive_after>Tabs und Archiv</setting>“."
     },
     "bookmarks": {
       "title": "Lesezeichen",
@@ -76,33 +84,27 @@
   },
   "list": {
     "title": "Alle Spaces",
-    "hint": "Ein Space ist eine eigene Seitenleiste mit eigenen Tabs für einen Teil deines Tages. Die Spaces stehen hier in derselben Reihenfolge wie in der Seitenleiste; zum Sortieren ziehst du einen Space an seinem Griff. Ein privater Space vergisst seine Anmeldungen, Cookies und Websitedaten, sobald Magnetite beendet wird.",
+    "hint": "Zum Sortieren ziehen, umbenennen oder zum Anpassen auswählen ({more}). Für Surfen, das nichts hinterlässt, öffne den privaten Space.",
+    "hint_help": "Die Reihenfolge der Spaces in dieser Liste bestimmt, wie sie in der Seitenleiste, in der Befehlsleiste und in den Menüs erscheinen, mit denen du Tabs und Lesezeichen verschiebst. Umbenennen kannst du sie jederzeit.\n\nUm Symbol, Farbe und weiteres Aussehen eines Spaces, sein Profil oder seine Synchronisierung zu ändern, wähle den Space aus und bearbeite seine Einstellungen. Dort löschst du ihn auch: Seine Tabs kommen ins Archiv, seine Lesezeichen werden gelöscht.",
     "only_device": "nur auf diesem Gerät",
     "current": "aktuell",
     "new": {
       "label": "Neuer Space",
-      "hint": "Er erscheint als letzter Space in der Seitenleiste. Sein Profil bestimmt, welche Anmeldungen seine Seiten nutzen.",
+      "hint": "Wähle einen Namen und ein Profil.",
+      "hint_help": "Ein neuer Space kommt ans Ende der Liste; sortiere die Liste um, um seinen Platz zu ändern. Das gewählte Profil bestimmt, auf welche Daten – auch gespeicherte Anmeldungen – die Websites zugreifen können, die du in dem Space öffnest.",
       "name": "Name",
       "name_label": "Name des neuen Spaces",
       "profile_label": "Profil des neuen Spaces",
       "add": "Space hinzufügen"
     },
-    "name_label": "Name des Spaces {name}",
-    "private_profile": "Privates Profil",
-    "private": {
-      "label": "Privat",
-      "switch": "{name} ist privat",
-      "on_title": "Privat: Seine Anmeldungen, Cookies und Websitedaten werden beim Beenden von Magnetite gelöscht. Beim Ausschalten werden seine Seiten im vorherigen Profil oder im Hauptprofil neu geladen.",
-      "off_title": "Diesen Space privat machen: Seine Seiten werden in einem eigenen Profil neu geladen, das beim Beenden von Magnetite vergessen wird."
-    }
+    "name_label": "Name des Spaces {name}"
   },
   "profiles": {
     "title": "Profile",
-    "hint": "Ein Profil hat eigene Cookies, Websitedaten und Erweiterungen und damit eigene Anmeldungen. Alles, was dasselbe Profil nutzt, ist bei denselben Konten angemeldet. Mit einem zweiten Profil kannst du ein zweites Konto derselben Website nutzen. Private Profile stehen nicht in der Liste, da sie beim Beenden von Magnetite vergessen werden. Die Reihenfolge hier gilt für jede Liste von Profilen und für die Favoritenlisten in der Seitenleiste.",
+    "hint": "Zum Sortieren ziehen, umbenennen oder zum Anpassen auswählen.",
+    "hint_help": "Die Reihenfolge der Profile in dieser Liste bestimmt, wie sie in Menüs erscheinen. Umbenennen kannst du sie jederzeit, nur das Hauptprofil nicht.\n\nBeim Löschen eines Profils werden alle Websitedaten gelöscht, die Spaces und Favoriten dieses Profils darin hinterlassen haben, ebenso alle darin installierten Erweiterungen. Das Löschen ist endgültig, geschieht beim nächsten Start von Magnetite und lässt sich nicht widerrufen. Löschen lassen sich nur Profile, die nicht in Gebrauch sind; solange Spaces oder Favoriten zugewiesen sind, geht es nicht.\n\nProfile lassen sich durch eine Farbe unterscheiden. Um die Farbe festzulegen oder zu ändern, wähle das Profil aus und bearbeite seine Einstellungen.",
     "used_by_spaces": "Genutzt von Spaces",
     "used_by_favorites": "Genutzt von Favoriten",
-    "used_by_spaces_caption": "Genutzt von Spaces:",
-    "used_by_favorites_caption": "Genutzt von Favoriten:",
     "search_name": "Profil {name}",
     "name_label": "Name des Profils",
     "delete_title": "Seine Anmeldungen, Cookies und Websitedaten werden beim nächsten Start von Magnetite von diesem Computer entfernt",
@@ -110,34 +112,56 @@
     "undeleted": "Das Profil wurde nicht gelöscht: {reason}.",
     "new": {
       "label": "Neues Profil",
-      "hint": "Es ist anfangs leer und nirgends angemeldet. Einem Space weist du es beim Hinzufügen oder auf seiner Seite zu, einem Favoriten unter „Favoriten“.",
+      "hint": "Wähle einen Namen. Das Profil bleibt ungenutzt, bis ihm ein Space oder ein Favorit zugewiesen wird.",
+      "hint_help": "Ein neues Profil kommt ans Ende der Liste; sortiere die Liste um, um seinen Platz zu ändern. Jedes Profil ist anfangs leer und bleibt es, bis ihm ein Space oder ein Favorit zugewiesen wird. Das Hauptprofil lässt sich weder umbenennen noch löschen.",
       "name": "Name",
       "name_label": "Name des neuen Profils",
       "add": "Profil hinzufügen"
     },
     "for_favorites": {
       "title": "Profile nur für Favoriten",
-      "hint": "Ein Profil braucht keinen Space. Ein Favorit läuft in seinem eigenen Profil, egal welcher Space gerade angezeigt wird: Seine Seite bleibt bei den Konten dieses Profils angemeldet, und seine Cookies und Websitedaten bleiben von denen des Spaces getrennt. Der Verlauf ist eine gemeinsame Liste für alle Profile; nur ein privates Profil hinterlässt darin nichts.",
+      "hint": "Ein Profil braucht keinen Space: Ein Favorit kann in einem eigenen Profil laufen, egal welcher Space gerade angezeigt wird.",
+      "hint_help": "Seine Seite bleibt bei den Konten dieses Profils angemeldet, und seine Cookies und Websitedaten bleiben von denen des Spaces getrennt. Jedes Profil hat seinen eigenen Verlauf, den die Verlaufsansicht in den Spaces zeigt, die das Profil nutzen; ein privates Profil hinterlässt keinen.",
       "label": "Einem Favoriten ein Profil geben",
       "label_hint": "Unter „Favoriten“ kannst du für jeden Favoriten ein Profil aus einer Liste wählen.",
       "open": "Favoriten öffnen"
     },
-    "more": "Alle {count} anzeigen",
-    "all_spaces_of": "Alle {count} Spaces anzeigen, die {name} nutzen",
-    "all_favorites_of": "Alle {count} Favoriten anzeigen, die {name} nutzen",
-    "less": "Weniger anzeigen"
+    "colour_label": "Farbe des Profils {name}",
+    "spaces_one": "{count} Space",
+    "spaces_other": "{count} Spaces",
+    "favorites_one": "{count} Favorit",
+    "favorites_other": "{count} Favoriten",
+    "page": {
+      "name_colour": "Name und Farbe",
+      "name": "Name",
+      "name_main_hint": "Das Profil, mit dem Magnetite startet, behält seinen Namen.",
+      "colour": "Farbe",
+      "colour_hint": "Seine Favoriten in der Seitenleiste sind damit getönt, ebenso sein Name neben einem Space.",
+      "colour_hint_help": "Die gewählte Farbe tönt den Hintergrund der Favoriten dieses Profils und den Hintergrund um den Namen des Profils, wo er angezeigt wird.",
+      "colour_main_hint": "Seine Favoriten in der Seitenleiste sind damit getönt, ebenso sein Name neben einem Space. Ohne Farbe bleiben sie neutral.",
+      "used_by": "Wird genutzt von",
+      "used_by_help": "Die Spaces und Favoriten, die diesem Profil zugewiesen sind. Um eine Zuweisung zu ändern, wähle den Space oder Favoriten aus, den du neu zuweisen möchtest.",
+      "delete": "Dieses Profil löschen",
+      "delete_help": "Beim Löschen dieses Profils werden alle Websitedaten gelöscht, die Spaces und Favoriten dieses Profils darin hinterlassen haben, ebenso alle darin installierten Erweiterungen. Das Löschen ist endgültig, geschieht beim nächsten Start von Magnetite und lässt sich nicht widerrufen.\n\nLöschen lassen sich nur Profile, die nicht in Gebrauch sind. Sind Spaces oder Favoriten zugewiesen, musst du sie erst einem anderen Profil zuweisen oder selbst löschen.",
+      "delete_used": "Nur ein Profil, das von nichts genutzt wird, kann gelöscht werden."
+    }
   },
   "favorites": {
     "title": "Favoriten",
-    "hint": "Die Websites oben in der Seitenleiste, jede mit ihrer Adresse. Ein Favorit erscheint in jedem Space oder nur in den Spaces, die du auswählst, und läuft in einem Profil – beides steht auf seiner eigenen Seite. Mit einer Kopie in einem anderen Profil (Rechtsklick → „Favorit duplizieren“) nutzt du ein zweites Konto derselben Website. Wie in der Seitenleiste hat jedes Profil seine eigene Liste, und Favoriten werden innerhalb ihrer Liste sortiert.",
+    "hint": "Zum Sortieren ziehen, umbenennen, löschen oder zum Anpassen auswählen.",
+    "hint_help": "Die Reihenfolge der Favoriten in dieser Liste bestimmt, wie sie in der Seitenleiste erscheinen. Umbenennen kannst du sie jederzeit.\n\nEin gelöschter Favorit kommt ins Archiv; um seine Daten zu löschen, lösche das Profil, dem er zugewiesen war. Um das Löschen rückgängig zu machen, füge den Favoriten wieder hinzu.\n\nFavoriten lassen sich durch die Farbe ihres Profils unterscheiden. Um die Farbe festzulegen oder zu ändern, bearbeite das Profil.",
     "name_label": "Name des Favoriten {name}",
     "every_space": "Alle Spaces",
     "shows_label": "Wo {name} erscheint",
+    "remove_title_private": "Von einem privaten Favoriten bleibt nichts: Er wird nicht archiviert.",
     "remove_title": "Seine Seite wird archiviert.",
     "remove_confirm": "Erneut klicken",
     "new": {
       "label": "Neuer Favorit",
-      "hint": "Über seine Adresse hinzufügen. Er wird ans Ende der Liste seines Profils gesetzt und erscheint in jedem Space. Sein Profil bestimmt, welche Anmeldungen seine Seite nutzt.",
+      "hint": "Gib die Adresse der Website oder Seite an, wenn du magst einen Namen, und das Profil für ihre Daten – oder „Privat“ für einen Favoriten, der beim Beenden von Magnetite samt seinen Daten wieder weg ist.",
+      "hint_help": "Ein neuer Favorit kommt ans Ende der Liste, die seinen Platz in der Seitenleiste bestimmt; sortiere die Liste um, um ihn zu ändern. Zunächst heißt er nach der Domain der Website und erscheint in jedem Space; beides lässt sich danach ändern. Das gewählte Profil bestimmt, auf welche Daten – auch gespeicherte Anmeldungen – die Website oder Seite zugreifen kann. Mit „Privat“ als Profil wird sein Verlauf nicht aufgezeichnet, und der Favorit bleibt nur auf diesem Gerät: Beim Beenden von Magnetite ist er samt Anmeldungen, Cookies und Websitedaten wieder weg.",
+      "name": "Name (optional)",
+      "name_label": "Name des neuen Favoriten; ohne Namen heißt er wie seine Website",
       "address_label": "Adresse des neuen Favoriten",
       "add": "Favorit hinzufügen",
       "profile_label": "Profil des neuen Favoriten"
@@ -161,7 +185,8 @@
     },
     "columns": {
       "name": "Name",
-      "address": "Adresse"
+      "address": "Adresse",
+      "profile": "Profil"
     }
   }
 }

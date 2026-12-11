@@ -26,15 +26,20 @@ outline the row. The chip's tooltip lists every state.
   parameters. A right-click also offers "Copy original link" (the exact URL)
   and "Copy as Markdown" (`[title](url)`, cleaned URL); the command bar has
   all three. Pressed in a page, also a peek, the key copies that page's link.
+- A link's own menu on a page has "Copy Link Text" below "Copy Link
+  Address": it copies the link's text as the page shows it. An image's link
+  has no such item.
 - Tracking parameters are a fixed list in `crates/core/src/links.rs`
-  (`fbclid`, `gclid`, `msclkid`, … and every name starting with `utm_`,
-  `pk_` or `mtm_`). It ships with the app and is never fetched. Order,
+  (`fbclid`, `gclid`, `msclkid`, Matomo's `pk_campaign` and the like, …
+  and every name starting with `utm_` or `mtm_`). It ships with the app and is never fetched. Order,
   encoding, repeated parameters and the fragment stay as they were.
   Settings → Links → "Remove trackers from copied links" (on by default)
   switches the removal off.
-- A status line under the row confirms for 3 seconds, longer while the
-  pointer rests on it: "Copied", "Copied · 2 trackers removed" with a "Copy
-  original" button, or "Could not copy".
+- The notification panel (`sidebar.md`, "Notifications") confirms for 3
+  seconds, longer while the pointer rests on it: "Link copied", "Copied · 2
+  trackers removed" with a "Copy original" button, or "Could not copy",
+  however the copy was made. A click on the copy button also shows a tick
+  on the button for 3 seconds after a successful copy.
 
 ## Site panel
 
@@ -63,6 +68,10 @@ focus returns to the chip.
   the click.
 - **Block ads:** shown while the ad blocker is on (`ad-blocking.md`). Off
   lets the whole site load everything and loads the page again.
+- **Allow third-party cookies:** shown while they are blocked, not in a
+  profile that keeps nothing (`tracking-protection.md`, "Sites allowed
+  them"). On lets the whole site's pages use them and loads the page
+  again.
 - **Mute tab:** mutes this tab's audio until unmuted or the tab is unloaded.
 - **Site's shortcuts first:** the whole site gets the keys of Magnetite's
   shortcuts before Magnetite does (`shortcuts.md`, "A site that gets them
@@ -79,7 +88,7 @@ gets its own row, marked "via host". With no rows the panel says "This site
 has not asked for any permissions." Each row offers Allow, Ask and Block
 (pop-ups: Allow and Block). "Ask" returns to Chromium's default. A choice
 applies at once, and Chromium saves it as a site setting in the page's
-profile. The request itself is a card at the top right of the page area.
+profile. The request itself is a card in the notification panel.
 
 **Clear cookies and site storage.** A site is the registrable domain from
 the Public Suffix List, private suffixes included: `shop.example.org` belongs
@@ -128,6 +137,9 @@ script.
 Each page has its own Chrome DevTools. `Cmd+Option+I`, View → Developer
 Tools, the site panel and the command bar ("Toggle developer tools") open or
 close them. "Inspect" in a page's context menu opens them at that element.
+"View Page Source" and "View Frame Source" there open the source as a new
+tab whose address starts with `view-source:`, so it stays the source when
+the tab loads again.
 
 | Settings → Developer tools → "Developer tools open" | Layout |
 |---|---|
@@ -176,6 +188,42 @@ Magnetite's are not.
 `Cmd+W` in DevTools that have a window of their own, or in a window an
 extension opened itself, closes that window and no tab.
 
+## JSON
+
+A JSON document (an address that answers with `application/json`,
+`text/json` or a `…+json` type, or a local `.json` file) shows in a viewer
+instead of as plain text, in tabs, peeks and mini windows. A bar at the top
+switches between two views:
+
+- **JSON:** the data as a tree. Objects and arrays fold with the arrow
+  before them, a click on their row, or `Tab` to the arrow and `Space`;
+  `{3}` and `[3]` say how many entries they hold. Keys, strings, numbers and
+  `true`, `false` and `null` each have their own colour, and a string that
+  is a web address is a link. Numbers show as written, so an id too large
+  for JavaScript keeps its digits. A document of 3,000 entries or more
+  opens folded. "Expand all" and "Collapse all" open or fold everything.
+  Each level shows 500 entries at a time, the top one too; "Show more"
+  after them adds the next 500.
+
+  The filter beside them shows only the entries whose key or value contains
+  the text, in any case (a string by its text, without quotes or escapes),
+  with the matching part marked, and the objects and arrays around them;
+  "Nothing matches" when none do.
+- **Raw:** the document's text. "Pretty print" indents it, numbers still as
+  written.
+
+"Copy" copies the indented JSON, or in Raw what Raw shows. The tree, "Pretty
+print" and "Copy" have the data as JavaScript reads it: keys that are whole
+numbers come first in an object, and of a key given twice only the last value
+is left; Raw without "Pretty print" is the text itself. In the DevTools
+console `$json.data` is the data and `$json.text` its text; the console says
+so when the viewer opens.
+
+JSON that does not parse, a page's source (`view-source:`), and Magnetite's,
+Chromium's and extensions' own pages stay as Chromium shows them. The viewer
+is part of the page, as custom JavaScript is (above): it runs once the page
+has loaded, and reads and sends nothing.
+
 ## Capture
 
 `Cmd+Shift+2`, File → Take Screenshot…, the site panel and the command bar
@@ -212,6 +260,51 @@ and Share… the macOS share menu (macOS only). While the result has focus, Retu
 and Esc dismisses. The command bar has "Copy last capture". Nothing is copied
 or written without one of these actions.
 
+## Find in page
+
+`Cmd+F` (Edit → Find…, the command "Find in page…") opens the find bar at
+the top right of the page in front: a field, the number of matches ("3/17":
+the match in front, and all of them), four options, buttons for the
+previous and next match, and a close button. It searches as the text
+changes and brings the match in front into view. Enter and `Cmd+G` go to
+the next match, Shift+Enter and `Cmd+Shift+G` to the previous one, round
+from the last to the first. `Esc` or the close button closes the bar and
+gives the page the keyboard back, with the match in front selected.
+`Cmd+F` while the bar is open selects its text.
+
+Each option is a button that stays pressed:
+
+| Option | Off | On |
+|---|---|---|
+| Match case | "a" also finds "A" | only the same case |
+| Match whole word | a match may be part of a word | a match begins and ends at the edges of words (an end that is no letter, digit or `_` may touch anything) |
+| Match diacritics | "e" also finds "é", "ë" and "ê", and "l" finds "ł" | a letter with an accent only finds itself |
+| Use regular expression | the text is found as it is written | the text is a JavaScript regular expression; `^` and `$` hold at the start and end of each block; one that is none shows "Invalid pattern" |
+
+Which search runs depends on the options:
+
+- With none of them on, or with only Match case and Match diacritics on
+  together, Chromium's own search runs. It also finds text in frames from
+  other sites, in text fields and in PDFs.
+- Any other choice is searched by Magnetite in the page's text, in a
+  script world of its own that the page's scripts cannot reach. The text is
+  read as it is shown: hidden text is left out, white space counts as one
+  space, characters that show nothing (soft hyphens, zero-width spaces) are
+  left out, and each block (a paragraph, a cell, a list item, a button)
+  stands apart, so no match runs from one into the next. Open shadow roots
+  are searched too; frames, text fields and PDFs are not. Matches are
+  marked in Chromium's colours. Past 10,000 matches no more are marked, and
+  the count shows "10000+". The marks are part of the document: the page's
+  scripts can read which text is marked, and so mostly what was searched
+  for. The search itself, a regular expression say, they never see.
+
+The bar stays while its page is on screen. It closes when the page is
+hidden (another tab, a peek over it), loads another document or closes.
+One bar is open at a time: opening it over another page closes the first.
+A bar that opens shows what was searched last, with its options, and
+searches for it again. A page in a mini window has Chromium's own find bar, without the
+options; a page in the system's engine has none.
+
 ## Shortcuts
 
 The last column is what holds until the user chooses otherwise in
@@ -227,8 +320,8 @@ site every shortcut's keys first in its site panel.
 | `Cmd+Option+I` | Open or close DevTools | Chromium's own command |
 | `Cmd+Option+J`, `Cmd+Option+C`, `Cmd+Option+E`, `Cmd+Option+R` | Console, element picker, Network, reset (`developer.md`) | the page keeps it |
 | `Cmd+P` | Print the page (Chromium's print preview); also File → Print… and the command "Print page" | the page keeps it |
-| `Cmd+F` | Find in the page: Chromium's find bar at the page's top right, with the number of matches; also Edit → Find… and the command "Find in page…". `Esc` closes it | the page keeps it |
-| `Cmd+G`, `Cmd+Shift+G` | Next or previous match of the last search; also Enter and Shift+Enter in the find bar | the page keeps it |
+| `Cmd+F` | Find in the page: the find bar at the page's top right ("Find in page" above); also Edit → Find… and the command "Find in page…". `Esc` closes it | the page keeps it |
+| `Cmd+G`, `Cmd+Shift+G` | Next or previous match in the find bar; with the bar closed they open it, searching for what was searched last. Also Enter and Shift+Enter in the find bar | the page keeps it |
 | `Cmd++`, `Cmd+-`, `Cmd+0` | Zoom in, out, 100 % | Chromium's own command |
 
 ## The order of cameras and microphones
@@ -319,9 +412,12 @@ has stored something.
 | Requested permissions | memory | the tab leaves the site or closes |
 | Origins seen | memory | Magnetite quits |
 | Last capture (PNG) | memory | replaced, dismissed, or Magnetite quits |
+| What the find bar searched last, and its options | memory | Magnetite quits; a private page's search when its bar closes |
 | What Magnetite copied last, on Linux (there the program that copied hands it to the one that pastes) | memory | the next copy in any program, or Magnetite quits (a clipboard manager of the desktop may keep it after that) |
 | Tracker removal, DevTools dock and size | `state.json` | changed |
 | Sites that get the shortcuts' keys first (`settings.shortcut_sites`) | `state.json`, and the synced settings | changed |
+| Sites allowed third-party cookies (`settings.cross_site_cookie_sites`) | `state.json`, and Chromium's preferences of every profile | changed |
+| Sites whose cookie bar the user closed | memory | Magnetite quits |
 | Own CSS and JavaScript per site (`settings.site_code`) | `state.json` | changed |
 
 ## Not built yet
@@ -332,20 +428,26 @@ has stored something.
   highlighting.
 - Load times and request status in the developer bar (`developer.md`).
 - Device mode without DevTools, and devices of one's own in the list.
-- Dividers beside docked DevTools, and the device mode's resize handles,
-  on other platforms than macOS.
+- On Linux: a divider beside DevTools docked to a web panel or a peek,
+  and device mode's resize handles there.
 - Environment labels for hosts (such as "PROD"), set up in Settings.
 - Site panel: certificate details and a link to all site settings.
 - Site panel: a hint when macOS itself blocks camera, microphone or location.
 - An order for speakers and headphones: Chromium has none for sound output.
 - Capture: a whole element that is larger than the visible area.
 - Capture: a way to cancel a full-page capture while it runs.
+- Find in page: the options in a mini window, and Magnetite's own search
+  in frames, text fields and PDFs.
+- JSON viewer: the response's headers, and moving through the tree with the
+  arrow keys.
 
 Code: `crates/ui/web/src` (`AddressRow.tsx`, `SitePanel.tsx`,
 `Capture*.tsx`), `crates/core/src/links.rs`, `crates/app/src` (`app/site.rs`,
 `app/screenshots.rs`, `capture.rs`), `crates/engine/src` (`site.rs`, `sitedata.rs`, `capture.rs`,
 `clipboard.rs` (Linux), `devdock.rs`, `device.rs`, `devtools_menu.js`, `devtools.rs`, `keys.rs`,
 `sitecode.rs`), `crates/ui/web/src/settings/SiteCodeSection.tsx`,
-`crates/ui/web/src/DeviceBar.tsx`. The order of cameras and microphones:
+`crates/ui/web/src/DeviceBar.tsx`. Find in page: `crates/engine/src/find.rs`,
+`crates/engine/src/find_page.js`, `crates/ui/web/src/FindBar.tsx`. The order of cameras and microphones:
 `crates/engine/src/device_order.rs`, `crates/ui/web/src/mediaDevices.ts`,
-`crates/ui/web/src/settings/DeviceOrder.tsx`.
+`crates/ui/web/src/settings/DeviceOrder.tsx`. JSON viewer:
+`crates/engine/src/json_viewer.rs`, `crates/engine/src/json_viewer.js`.

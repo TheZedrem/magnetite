@@ -2,12 +2,12 @@
 //! permission prompts, downloads, and commands from Magnetite's own pages.
 
 use magnetite_engine::{
-    DevToolsAction, DividerAction, Engine, EngineDelegate, EngineEvent, ExtensionMenuAction,
-    Shortcut, UrlSource,
+    ContentId, DevToolsAction, DividerAction, Engine, EngineDelegate, EngineEvent,
+    ExtensionMenuAction, Shortcut, UrlSource,
 };
 use serde_json::Value;
 
-use crate::state::{ArcImport, NewTabLinks, now};
+use crate::state::{AppState, ArcImport, NewTabLinks, now};
 use crate::{lock, trace, url_policy};
 
 use super::commands::UiCommand;
@@ -18,33 +18,64 @@ impl EngineDelegate for MagnetiteApp {
         trace(|| format!("event {}", event.name()));
         match event {
             EngineEvent::Ready => {
-                let (toolbar, dock, width, autofill, quick) = self.with_state(|s| {
-                    let a = s.settings.appearance.clone().clamped();
+                let (toolbar, dock, autofill) = self.with_state(|s| {
                     (
                         s.settings.chrome_toolbar,
                         s.settings.devtools_dock,
-                        a.sidebar_width,
                         s.settings.autofill,
-                        s.settings.quick_search,
                     )
                 });
-                engine.set_quick_search_key(quick);
+                engine.hide_new_window_item(self.with_state(|s| s.settings.single_window));
+                // Also registers the quick search's keys system-wide.
                 self.apply_shortcut_keys(engine);
                 engine.set_site_code(self.with_state(|s| s.settings.site_code.clone()));
                 // Before any profile exists: each gets these when it is made.
                 engine.set_autofill(autofill);
+                engine.set_extension_new_tabs(self.with_state(|s| {
+                    s.settings.new_tab_opens == crate::state::NewTabOpens::Extension
+                }));
                 magnetite_engine::set_global_privacy_control(
                     self.with_state(|s| s.settings.global_privacy_control),
                 );
+                magnetite_engine::set_strip_tracking_parameters(
+                    self.with_state(|s| s.settings.strip_trackers_on_open),
+                );
+                engine.set_ask_before_quitting(self.with_state(|s| s.settings.ask_before_quitting));
+                engine.set_third_party_cookies_blocked(
+                    self.with_state(|s| s.settings.block_third_party_cookies),
+                );
+                self.apply_cookie_sites(engine);
+                engine.set_direct_connections_limited(
+                    self.with_state(|s| s.settings.limit_direct_connections),
+                );
+                // Off is Chromium's own choice, which the user may have
+                // changed on Chromium's settings page: left as it is.
+                // Refused, Chromium keeps its own lookups; the trace says so.
+                if self.with_state(|s| s.settings.system_dns) {
+                    magnetite_engine::set_system_dns(true);
+                }
                 engine.set_downloads(&self.with_state(|s| s.settings.downloads.clone()));
                 engine.set_default_zoom(self.with_state(|s| s.settings.page_zoom));
                 engine.set_languages(&self.with_state(|s| s.settings.languages.clone()));
                 engine.set_device_order(&self.with_state(|s| s.settings.device_order.clone()));
+                self.apply_web_search();
                 // Before the first page: its address decides its engine.
                 engine.set_system_engine_sites(self.system_engine_sites());
-                engine.set_sidebar_width(width);
-                Self::apply_layout(engine, &self.with_state(|s| s.settings.appearance.clone()));
+                Self::apply_layout(
+                    engine,
+                    &self.with_state(|s| s.settings.appearance.clone().clamped()),
+                );
+                engine.set_color_mode(self.with_state(|s| s.settings.appearance.color_mode));
                 engine.set_page_frame(self.with_state(|s| s.settings.appearance.page_frame));
+                engine.set_notifications_corner(
+                    self.with_state(|s| s.settings.appearance.notifications_corner),
+                );
+                engine.set_hover_delay(
+                    self.with_state(|s| s.settings.appearance.clone().clamped().hover_delay),
+                );
+                engine.set_hover_distance(
+                    self.with_state(|s| s.settings.appearance.clone().clamped().hover_distance),
+                );
                 if toolbar {
                     engine.set_chrome_toolbar(true);
                 }
@@ -60,12 +91,22 @@ impl EngineDelegate for MagnetiteApp {
                         self.data_dir.display()
                     );
                 }
-                engine.create_frame();
+                // In the colours of the last run, light or dark, before the
+                // first state reaches the sidebar.
+                engine.set_chrome_color(0xFF00_0000 | self.with_state(|s| s.chrome_rgb()));
+                // Where the first window was at the last run.
+                engine.create_frame(self.with_state(|s| s.placement));
                 self.reopen_windows(engine);
             }
             EngineEvent::WindowClosed { win } => self.window_closed(engine, win),
-            EngineEvent::FrameCreated { .. }
-            | EngineEvent::FrameBoundsChanged
+            // Not for a window that closed in the meantime: its event
+            // reaches the current one (`Engine::emit`).
+            EngineEvent::FramePlaced { win, placement } if win == engine.current_window() => {
+                self.with_state(|s| s.placement = Some(placement));
+                self.save_soon();
+            }
+            EngineEvent::FramePlaced { .. }
+            | EngineEvent::FrameCreated { .. }
             | EngineEvent::ContentCreated { .. } => {}
             EngineEvent::SidebarLoaded => self.push_state(engine),
             EngineEvent::ContentClosed { id } => {
@@ -78,10 +119,9 @@ impl EngineDelegate for MagnetiteApp {
                 // button) still has its peek, mini window or tab, and the
                 // sidebar must hear that it is gone.
                 let by_itself = self.with_state(|s| {
-                    let was_peek = s.peek.as_ref().is_some_and(|p| p.content == id);
-                    if was_peek {
-                        s.peek = None;
-                    }
+                    let peeks = s.peeks.len();
+                    s.peeks.retain(|_, p| p.content != id);
+                    let was_peek = s.peeks.len() < peeks;
                     s.minis.retain(|m| m.content != id);
                     s.drop_phone(id);
                     let tab = s.content_to_tab.remove(&id);
@@ -95,19 +135,7 @@ impl EngineDelegate for MagnetiteApp {
                 }
             }
             EngineEvent::TitleChanged { id, title } => {
-                self.with_state(|s| {
-                    if let Some(p) = s.page_outside_mut(id) {
-                        p.title.clone_from(&title);
-                    }
-                    s.record_title(id, &title);
-                    if let Some(tab) = s.content_to_tab.get(&id).cloned()
-                        && let Some(t) = s.find_tab_mut(&tab)
-                        && !t.custom_title
-                        && !title.is_empty()
-                    {
-                        t.title = title;
-                    }
-                });
+                self.with_state(|s| s.set_page_title(id, &title));
                 self.push_state(engine);
             }
             EngineEvent::UrlChanged { id, url } => {
@@ -125,9 +153,19 @@ impl EngineDelegate for MagnetiteApp {
                         && let Some(t) = s.find_tab_mut(&tab)
                     {
                         t.url.clone_from(&url);
+                        // A pinned page saved with tracking parameters loads
+                        // without them: that is its page from now on, not
+                        // one it was taken away to.
+                        let clean_home = (t.home_url.as_deref()).is_some_and(|h| {
+                            h != url && magnetite_core::links::clean_opened_link(h).0 == url
+                        });
+                        if clean_home {
+                            t.home_url = Some(url.clone());
+                        }
                     }
                 });
                 self.dev_url_changed(engine, id, &url);
+                self.cookie_offer_moved(id, &url);
                 self.push_state(engine);
             }
             EngineEvent::FaviconChanged { id, url } => {
@@ -139,12 +177,9 @@ impl EngineDelegate for MagnetiteApp {
                 self.push_state(engine);
             }
             EngineEvent::MediaChanged { id, media } => {
-                self.with_state(|s| {
-                    if let Some(rt) = s.page_runtime(id) {
-                        rt.media = media;
-                    }
-                });
-                self.show_state_paced(engine);
+                if self.with_state(|s| s.set_media(id, media)) {
+                    self.show_state_paced(engine);
+                }
             }
             EngineEvent::ShareChanged {
                 id,
@@ -188,6 +223,18 @@ impl EngineDelegate for MagnetiteApp {
                 self.show_prompts(engine);
             }
             EngineEvent::ExtensionPinsChanged => self.show_state(engine),
+            EngineEvent::ThirdPartyCookiesChanged(block) => {
+                self.with_state(|s| s.settings.block_third_party_cookies = block);
+                self.save_soon();
+                engine.set_third_party_cookies_blocked(block);
+                self.tell_settings_pages(engine);
+                if self.settle_cookie_offers() {
+                    self.push_state(engine);
+                }
+            }
+            EngineEvent::CrossSiteCookiesWanted { id, site } => {
+                self.cross_site_cookies_wanted(engine, id, site);
+            }
             EngineEvent::AutofillChanged(autofill) => {
                 self.with_state(|s| s.settings.autofill = autofill);
                 self.save_soon();
@@ -253,9 +300,46 @@ impl EngineDelegate for MagnetiteApp {
                     UrlSource::Ui => url_policy::Source::User,
                     UrlSource::OtherApp => url_policy::Source::OtherApp,
                     UrlSource::Chromium => url_policy::Source::Chromium,
+                    UrlSource::Drop => url_policy::Source::Drop,
                 };
                 if source == url_policy::Source::OtherApp {
                     self.leave_private_space(engine);
+                }
+                // A site a rule opens in an isolated tab: a link to it from
+                // another app, or one clicked in a page that is not on it
+                // already ("Open Link in New Window" keeps its mini window).
+                let isolate = match (source, from) {
+                    (url_policy::Source::OtherApp, _) => self
+                        .with_state(|s| s.settings.link_isolated(&url, |id| s.space(id).is_some())),
+                    (url_policy::Source::Page, Some(page)) if !own_window => {
+                        self.with_state(|s| s.page_link_isolated(page, &url))
+                    }
+                    _ => false,
+                };
+                // A peek asked for (Shift+click, "Open Link in Peek") stays a
+                // peek, in an isolated profile of its own; keeping it as a
+                // tab makes an isolated tab of it.
+                if isolate && new_window && !background && source == url_policy::Source::Page {
+                    let profile = self.with_state(AppState::new_isolated_profile);
+                    self.open_peek(engine, &url, source, Some(&profile));
+                    return;
+                }
+                if isolate {
+                    // A page's link asked for in the background follows
+                    // Settings → Links (`None`); any other comes to the front.
+                    let background = if background && source == url_policy::Source::Page {
+                        None
+                    } else {
+                        Some(false)
+                    };
+                    let page = from.filter(|_| source == url_policy::Source::Page);
+                    let tab = self.open_isolated_link(engine, &url, page, background);
+                    let shown =
+                        tab.is_some_and(|t| self.with_state(|s| s.active_tab_id() == Some(&t)));
+                    if source == url_policy::Source::OtherApp && shown {
+                        engine.activate_frame();
+                    }
+                    return;
                 }
                 // A link from another app to a site with a rule belongs to
                 // the rule's space.
@@ -266,7 +350,7 @@ impl EngineDelegate for MagnetiteApp {
                     // A web panel counts as the peek does: narrow, and over
                     // the page, it is no place for a second page.
                     let from_peek = from.is_some()
-                        && (from == s.peek.as_ref().map(|p| p.content)
+                        && (from == s.peek().map(|p| p.content)
                             || from == engine.web_panel_content());
                     let ask = Ask {
                         source,
@@ -316,13 +400,39 @@ impl EngineDelegate for MagnetiteApp {
                     engine.activate_frame();
                 }
             }
+            EngineEvent::OpenIsolatedRequested {
+                url,
+                from,
+                background,
+            } => {
+                self.open_isolated_link(engine, &url, from, background);
+            }
             EngineEvent::ExtensionTabOpened {
                 id,
                 url,
                 background,
-                from,
+                by,
                 context,
-            } => self.keep_extension_tab(engine, id, &url, background, from, &context),
+            } => self.keep_extension_tab(engine, id, &url, background, by, &context),
+            EngineEvent::ExtensionPinnedTab { id, pinned } => {
+                self.extension_pinned_tab(engine, id, pinned);
+            }
+            // As the user's close: a Today tab goes to the archive, a pinned
+            // tab or favorite is unloaded and stays. Anything else (a peek,
+            // a mini window) closes; the extension waits for the page to go.
+            EngineEvent::ExtensionRemovedTab { id } => {
+                match self.with_state(|s| s.content_to_tab.get(&id).cloned()) {
+                    Some(tab) => self.close_tab(engine, &tab),
+                    None => engine.close_content(id),
+                }
+            }
+            // As the user's click on its row. A page without one (a peek,
+            // a mini window) is in front where it is shown.
+            EngineEvent::ExtensionActivatedTab { id } => {
+                if let Some(tab) = self.with_state(|s| s.content_to_tab.get(&id).cloned()) {
+                    self.activate_tab(engine, &tab);
+                }
+            }
             // Keys and menu bar items from a mini window act on its page.
             EngineEvent::Shortcut {
                 from: Some(id),
@@ -336,7 +446,7 @@ impl EngineDelegate for MagnetiteApp {
                 from,
             } => {
                 let result = self.copy_link(engine, from, LinkVariant::Clean);
-                Self::ui_call(engine, "copied", &result);
+                self.show_copied(engine, &result);
             }
             EngineEvent::Shortcut {
                 shortcut: Shortcut::Capture,
@@ -354,12 +464,23 @@ impl EngineDelegate for MagnetiteApp {
                     engine.content_print(c);
                 }
             }
+            // From the find bar, too: they act on the page it searches.
             EngineEvent::Shortcut {
-                shortcut: shortcut @ (Shortcut::Find | Shortcut::FindNext | Shortcut::FindPrevious),
+                shortcut:
+                    shortcut @ (Shortcut::Reload
+                    | Shortcut::HardReload
+                    | Shortcut::Back
+                    | Shortcut::Forward
+                    | Shortcut::ZoomIn
+                    | Shortcut::ZoomOut
+                    | Shortcut::ZoomReset
+                    | Shortcut::Find
+                    | Shortcut::FindNext
+                    | Shortcut::FindPrevious),
                 from,
             } => {
                 if let Some(c) = self.focused_content(from) {
-                    engine.content_find(c, shortcut);
+                    Self::page_command_on(engine, c, shortcut);
                 }
             }
             EngineEvent::Shortcut {
@@ -500,6 +621,10 @@ impl EngineDelegate for MagnetiteApp {
         }
     }
 
+    fn link_opens_isolated(&self, _engine: &Engine, from: ContentId, url: &str) -> bool {
+        self.with_state(|s| s.page_link_isolated(from, url))
+    }
+
     fn on_ui_query(&self, engine: &Engine, origin: &str, request: &str) -> Result<String, String> {
         // Only the command's name: requests carry tokens, sync words,
         // invites and the user's addresses, none of which belong in a log.
@@ -606,7 +731,8 @@ impl MagnetiteApp {
 
     /// Open `urls` as links from another app: as macOS hands them over,
     /// following the setting for links from outside, except those to a site
-    /// with a rule, which become tabs in the rule's space. There is one
+    /// with a rule, which become tabs in the rule's space or isolated tabs.
+    /// There is one
     /// peek, and opening it closes the one before: of several addresses the
     /// last gets it, the others become background tabs.
     pub(super) fn open_from_other_app(&self, engine: &Engine, urls: Vec<String>) {
@@ -618,8 +744,14 @@ impl MagnetiteApp {
         let last = urls.len().saturating_sub(1);
         for (i, url) in urls.into_iter().enumerate() {
             if peek && i < last {
-                // A background tab: in the space a rule names for its site,
-                // else in the one in front.
+                // A background tab: an isolated one, or in the space a rule
+                // names for its site, else in the one in front.
+                let isolated =
+                    self.with_state(|s| s.settings.link_isolated(&url, |id| s.space(id).is_some()));
+                if isolated {
+                    self.open_isolated(engine, &url, true, url_policy::Source::OtherApp);
+                    continue;
+                }
                 match self.link_rule_space(&url) {
                     Some(space) => self.open_background_in_space(engine, &url, &space),
                     None => {
@@ -690,7 +822,8 @@ impl Ask {
     /// unless a rule names a space for its site: then it is a tab there. A
     /// page locked to its site, or one that asks
     /// for a new window, gets a peek, unless it is the peek itself or the
-    /// link opens in the background. Everything else becomes a tab.
+    /// link opens in the background. Everything else becomes a tab, and so
+    /// does every file dropped on a page, a locked one too: one tab per file.
     fn target(&self, external_links: &str) -> Target {
         if self.own_window {
             return Target::Mini;
@@ -702,7 +835,8 @@ impl Ask {
                 _ => {}
             }
         }
-        if (self.locked || self.new_window) && !self.from_peek && !self.background {
+        let locked = self.locked && self.source != url_policy::Source::Drop;
+        if (locked || self.new_window) && !self.from_peek && !self.background {
             Target::Peek
         } else {
             Target::Tab
@@ -711,14 +845,15 @@ impl Ask {
 
     /// How a tab for this link opens: `Switch` in front, else behind the
     /// current tab, its page loading at once with `Load`. A page's link
-    /// opened in a new tab (Open Link in New Tab, ⌘-click, middle click)
-    /// does what Settings → Links say (`new_tab_links`); any other link
+    /// opened in a new tab (Open Link in New Tab, ⌘-click, middle click),
+    /// and a file dropped on a page after the first, does what Settings →
+    /// Links say (`new_tab_links`); any other link
     /// keeps what it asked for. Only the tab's opening: such a link from a
     /// pinned tab is still no peek (`target`).
     fn opens(&self, new_tab_links: NewTabLinks) -> NewTabLinks {
         match (self.background, self.source) {
             (false, _) => NewTabLinks::Switch,
-            (true, url_policy::Source::Page) => new_tab_links,
+            (true, url_policy::Source::Page | url_policy::Source::Drop) => new_tab_links,
             (true, _) => NewTabLinks::Inactive,
         }
     }
@@ -794,18 +929,34 @@ mod tests {
         assert_eq!(locked_background.target("tab"), Target::Tab);
     }
 
+    /// Several files dropped on a locked page: the first asks for the front,
+    /// the others for the background, and each gets a tab.
+    #[test]
+    fn every_file_dropped_on_a_locked_page_gets_a_tab() {
+        for background in [false, true] {
+            let dropped = Ask {
+                locked: true,
+                background,
+                ..ask(Source::Drop)
+            };
+            assert_eq!(dropped.target("tab"), Target::Tab);
+        }
+    }
+
     #[test]
     fn a_pages_links_opened_in_a_new_tab_open_as_the_setting_says() {
-        let link = Ask {
-            background: true,
-            ..ask(Source::Page)
-        };
-        for setting in [
-            NewTabLinks::Inactive,
-            NewTabLinks::Load,
-            NewTabLinks::Switch,
-        ] {
-            assert_eq!(link.opens(setting), setting);
+        for source in [Source::Page, Source::Drop] {
+            let link = Ask {
+                background: true,
+                ..ask(source)
+            };
+            for setting in [
+                NewTabLinks::Inactive,
+                NewTabLinks::Load,
+                NewTabLinks::Switch,
+            ] {
+                assert_eq!(link.opens(setting), setting);
+            }
         }
         // What Magnetite's own UI opens in the background stays there, and a
         // link that asks for the front gets it.

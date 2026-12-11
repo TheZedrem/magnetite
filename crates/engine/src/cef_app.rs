@@ -19,7 +19,7 @@ const PIP_WITHOUT_ADDRESS: &str = "VideoPipForceTrustedForMediaPlaybackForTestin
 
 /// The switch with which Chromium keeps unpacked extensions on while
 /// Developer mode is off. Only Magnetite's CEF knows it: the name must stay
-/// the one `extension-manifest-v2.patch` in magnetite-cef checks, or the
+/// the one `extension-manifest-v2.patch` in Magnetite's CEF checks, or the
 /// setting silently does nothing.
 pub(crate) const KEEP_UNPACKED_EXTENSIONS: &str = "magnetite-keep-unpacked-extensions";
 
@@ -54,6 +54,22 @@ const NO_CALLS_HOME: [&str; 6] = [
     "TranslateRankerEnforcement",
 ];
 
+/// The advertising interfaces Chromium still shows pages although nothing
+/// stands behind them any more (Topics, Protected Audience, Attribution
+/// Reporting, Shared Storage, fenced frames). A page that finds them knows a
+/// little more about the browser, and none of them is of use to its user.
+/// Blink's names, for `--disable-blink-features`.
+const AD_INTERFACES: [&str; 5] = [
+    "AdInterestGroupAPI",
+    "Fledge",
+    "SharedStorageAPI",
+    "TopicsAPI",
+    "AttributionReporting",
+];
+
+/// The same for what Chromium switches by feature (`--disable-features`).
+const AD_FEATURES: [&str; 3] = ["BrowsingTopics", "ConversionMeasurement", "FencedFrames"];
+
 /// Add `item` to the comma-separated list switch `switch`.
 fn add_to_list(cmd: &mut CommandLine, switch: &str, item: &str) {
     let name = CefString::from(switch);
@@ -67,18 +83,17 @@ fn add_to_list(cmd: &mut CommandLine, switch: &str, item: &str) {
 }
 
 /// The patch to CEF that makes a window with a parent a subsurface of it
-/// under Wayland (magnetite-cef, `patches/`). Without it CEF stops the
+/// under Wayland (Magnetite's CEF). Without it CEF stops the
 /// program when it makes such a window, which every page is (ADR-0012).
 #[cfg(target_os = "linux")]
 const WAYLAND_PATCH: &str = "wayland-child-windows.patch";
 
 /// The patch to CEF that gives a window another parent when it is shown
-/// (magnetite-cef, `patches/`): a page moves to another window with it.
+/// (Magnetite's CEF): a page moves to another window with it.
 #[cfg(target_os = "linux")]
 const REPARENT_PATCH: &str = "window-reparent.patch";
 
-/// The patch to CEF that rounds a window's corners (magnetite-cef,
-/// `patches/`).
+/// The patch to CEF that rounds a window's corners (Magnetite's CEF).
 #[cfg(target_os = "linux")]
 const CORNERS_PATCH: &str = "rounded-corners.patch";
 
@@ -88,7 +103,7 @@ const CORNERS_PATCH: &str = "rounded-corners.patch";
 const CORNER_RADIUS_ID: i32 = -1;
 
 /// The patch to CEF that lets a page be see-through and rounds the pages in
-/// a window of their own (magnetite-cef, `patches/`).
+/// a window of their own (Magnetite's CEF).
 #[cfg(target_os = "linux")]
 const PAGES_PATCH: &str = "transparent-pages.patch";
 
@@ -135,9 +150,11 @@ pub(crate) fn set_corner_radius(window: &Window, radius: i32) {
     }
 }
 
-/// The list of Magnetite's patches in the CEF in use, one file name a line.
-/// Magnetite's CEF build carries it, and packaging puts it next to the
-/// executable (on macOS in the app's `Resources`); the official CEF has none.
+/// The list of Magnetite's patches in the CEF in use, one name a line:
+/// `<name>.patch` for the change that `magnetite/patches/<name>.md` describes
+/// in magnetite-cef. Magnetite's CEF build carries
+/// it, and packaging puts it next to the executable (on macOS in the app's
+/// `Resources`); the official CEF has none.
 const CEF_PATCHES_FILE: &str = "magnetite-patches.txt";
 
 /// Whether `patches`, the text of `CEF_PATCHES_FILE`, lists `patch`.
@@ -146,7 +163,7 @@ fn lists_patch(patches: &str, patch: &str) -> bool {
 }
 
 /// The patch to CEF that lets the client press "Share this tab instead" on
-/// a tab while a page shares another one (magnetite-cef, `patches/`).
+/// a tab while a page shares another one (Magnetite's CEF).
 const SHARE_INSTEAD_PATCH: &str = "tab-share-instead.patch";
 
 /// Whether the CEF in use can share another tab in place of the one a page
@@ -156,6 +173,31 @@ pub fn can_share_tab_instead() -> bool {
     *PATCHED.get_or_init(|| {
         cef_patches().is_some_and(|patches| lists_patch(&patches, SHARE_INSTEAD_PATCH))
     })
+}
+
+/// The patch to CEF that lets the client empty Chromium's caches of host
+/// names (Magnetite's CEF).
+const HOST_CACHES_PATCH: &str = "clear-host-caches.patch";
+
+/// Whether the CEF in use empties its caches of host names when asked
+/// (`HOST_CACHES_PATCH`, `dns::clear_dns_cache`).
+pub(crate) fn can_clear_host_caches() -> bool {
+    static PATCHED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PATCHED.get_or_init(|| {
+        cef_patches().is_some_and(|patches| lists_patch(&patches, HOST_CACHES_PATCH))
+    })
+}
+
+/// The patch to CEF that lets the client pin or unpin a page's tab in
+/// Chromium (Magnetite's CEF).
+const PINNED_PATCH: &str = "tab-strip-pinned.patch";
+
+/// Whether the CEF in use takes the client's word on which tabs are pinned
+/// (`PINNED_PATCH`, `pinning.rs`).
+pub(crate) fn can_pin_tabs() -> bool {
+    static PATCHED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PATCHED
+        .get_or_init(|| cef_patches().is_some_and(|patches| lists_patch(&patches, PINNED_PATCH)))
 }
 
 /// The platform Chromium runs on when the command line names none: Wayland
@@ -287,6 +329,12 @@ wrap_app! {
             }
             for feature in NO_CALLS_HOME {
                 add_to_list(cmd, "disable-features", feature);
+            }
+            for feature in AD_FEATURES {
+                add_to_list(cmd, "disable-features", feature);
+            }
+            for feature in AD_INTERFACES {
+                add_to_list(cmd, "disable-blink-features", feature);
             }
             // A DevTools pipe or port makes Chromium tell pages it is under
             // automation (`navigator.webdriver`), and bot checks (Cloudflare,

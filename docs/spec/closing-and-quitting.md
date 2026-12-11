@@ -1,7 +1,8 @@
 # Closing and quitting
 
 Closing a window and quitting Magnetite are two things. On macOS closing the
-last window leaves Magnetite running, and one stray `Cmd+Q` ends nothing.
+last window leaves Magnetite running, and by default one stray `Cmd+Q` ends
+nothing.
 
 ## Closing the last window (macOS)
 
@@ -32,29 +33,61 @@ On Linux and Windows closing the last window quits Magnetite.
 |---|---|
 | "Quit Magnetite" in the menu bar, chosen with the pointer | Quits at once |
 | Quit in the Dock icon's menu, log-out, another app asking | Quits at once |
-| `Cmd+Q` | Quits on the second press |
+| `Cmd+Q` | Quits on the second press; at once with "Ask before quitting" off |
 
-The first `Cmd+Q` shows "Press ⌘Q again to quit" in the middle of the screen
-for 1.5 seconds. A second press within that time quits; a later one counts
-as a first press again. Holding the keys down does not count as a second
-press. The hint shows above every window, full-screen ones included, and
-never takes a click. It works the same with no window open.
+"Ask before quitting" is in Settings → General, on unless turned off. While
+it is on, the first `Cmd+Q` shows "Press ⌘Q again to quit" in the middle of
+the screen for 1.5 seconds. A second press within that time quits; a later
+one counts as a first press again. Holding the keys down does not count as
+a second press, and held keys never quit, with the setting off too. The
+hint shows above every window, full-screen ones included, and never takes a
+click. It works the same with no window open.
+On Linux and Windows Magnetite has no quit key of its own, and so no such
+setting.
 
 `Cmd+Q` is one of the keys that cannot be given to a shortcut
 (`shortcuts.md`).
 
+## Starting again
+
+Each window opens where it was when Magnetite quit: the same size and
+place, and maximized if it was. The windows besides the first open again
+unless single window mode is on (`settings.md`).
+
+- A window stays where it was while its top edge is on the screens over
+  its whole width, also across two screens or reaching under the Dock or a
+  taskbar. Else (a screen that is gone, a smaller one) it moves onto the
+  screen it overlaps most, or the nearest one, and gets smaller where it
+  does not fit; it opens there again at the following start, too.
+- A maximized window moved to another screen with a key opens maximized
+  there, and goes back to its size on that screen.
+- Full screen and minimized do not carry over: the window opens as it was
+  before.
+- On Wayland the system places windows itself: the size and whether the
+  window is maximized carry over, the place does not.
+- A window opened while Magnetite runs (`Cmd+N`) opens centred, as does
+  the first window of a new installation.
+
 ## Data
 
-Nothing is stored for this: whether the last window is closed, and the time
-of the first `Cmd+Q`, live in memory only.
+Each window's place is stored in `state.json`, on this device only
+(`placement` for the first window, and in each entry of `windows`): its
+size and place while not maximized, and whether it is maximized. It is read
+0.3 seconds after the window last moved or changed size, so the frames of
+an animation never count.
+
+Whether the last window is closed, and the time of the first `Cmd+Q`, live
+in memory only. "Ask before quitting" is kept in `state.json`
+(`settings.ask_before_quitting`), on this device only: it is not synced.
 
 Code: `crates/engine/src/frame.rs` (`can_close`, `hide_frame`,
-`show_frame`), `mac/mod.rs` (`terminate:`, the Dock's reopen),
+`show_frame`, `create_frame`, `place_frame`), `placement.rs`,
+`mac/mod.rs` (`terminate:`, the Dock's reopen),
 `mac/quit.rs` (the second press and its hint), `menubar.rs` (`runCommand:`),
-`crates/app/src/app/events.rs` (`FrameHidden`).
+`crates/app/src/app/events.rs` (`FrameHidden`, `FramePlaced`),
+`crates/app/src/state/windows.rs`.
 
 ## Not built yet
 
 - Keeping Magnetite running without a window on Linux and Windows.
-- A setting to quit with the first `Cmd+Q`.
 - A "New Window" entry in the Dock icon's menu.

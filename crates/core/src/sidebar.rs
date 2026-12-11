@@ -103,6 +103,7 @@ mod tests {
             accent: None,
             profile_id: "p".into(),
             shortcut: None,
+            auto_archive_hours: None,
             pinned: vec![
                 SidebarNode::Tab(tab("p1")),
                 SidebarNode::Folder(Folder {
@@ -111,10 +112,12 @@ mod tests {
                     icon: None,
                     children: vec![SidebarNode::Tab(tab("p2"))],
                     smart: None,
+                    other: crate::Other::new(),
                 }),
             ],
             today: vec![tab("t1"), tab("t2")],
             bookmarks: Vec::new(),
+            other: crate::Other::new(),
         }
     }
 

@@ -21,6 +21,7 @@ use std::thread;
 use std::time::Duration;
 
 use magnetite_core::SidebarSnapshot;
+use magnetite_core::archive::{self, Archive, ArchivedTab};
 use magnetite_engine::Engine;
 use magnetite_sync_proto::{
     ChainKeys, CollectionResponse, CreateChainRequest, PutCollectionRequest, PutCollectionResponse,
@@ -35,6 +36,7 @@ use crate::state::{Settings, SyncSettings};
 
 pub const SIDEBAR: &str = "sidebar";
 pub const SETTINGS: &str = "settings";
+pub const ARCHIVE: &str = "archive";
 
 /// Time to set up a connection (TLS included), and for a whole request.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -157,9 +159,11 @@ fn server_base(url: &str) -> Result<String, String> {
 /// `shortcuts` is left out while no shortcut has other keys, so a version
 /// from before them writes the same bytes; such a version writes without
 /// them, which reads as "all on their default keys" here. The same goes
-/// for `shortcut_priority` and `shortcut_sites`, and for the options below
-/// them: each is sent only while it differs from its default, so devices of
-/// different versions agree on the bytes and do not write in turn.
+/// for `shortcut_priority` and `shortcut_sites`, not for `archive_days`
+/// (below). The options after it are each sent only while they differ from
+/// their default, so devices of different versions agree on the bytes and
+/// do not write in turn. The keys of the quick search are not sent at all:
+/// they stay each device's own (`Overrides::synced`).
 #[derive(Serialize, Deserialize)]
 struct SyncedSettings {
     auto_archive_hours: u32,
@@ -174,6 +178,13 @@ struct SyncedSettings {
     shortcut_priority: magnetite_engine::Priorities,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     shortcut_sites: Vec<String>,
+    /// How long archived tabs are kept. Left out while it is the usual
+    /// period and the chain's copy has none, so a version from before
+    /// writes the same bytes; sent always once the chain's copy has it
+    /// (`period_carried`), so going back to the usual one reaches the
+    /// others. Missing, as a version from before writes, this device's
+    /// stays: read as the usual period it would delete older records for
+    /// good.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     archive_days: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -208,10 +219,11 @@ impl SyncedSettings {
             auto_archive_hours: s.auto_archive_hours,
             unload_minutes: s.unload_minutes,
             external_links: s.external_links.clone(),
-            shortcuts: s.shortcuts.clone(),
+            shortcuts: s.shortcuts.synced(),
             shortcut_priority: s.shortcut_priority.clone(),
             shortcut_sites: s.shortcut_sites.clone(),
-            archive_days: unless_default(s.archive_days, &d.archive_days),
+            archive_days: (s.archive_days != Settings::default().archive_days)
+                .then_some(s.archive_days),
             history_days: unless_default(s.history_days, &d.history_days),
             chrome_toolbar: unless_default(s.chrome_toolbar, &d.chrome_toolbar),
             auto_pip: unless_default(s.auto_pip, &d.auto_pip),
@@ -227,11 +239,13 @@ impl SyncedSettings {
         s.auto_archive_hours = self.auto_archive_hours;
         s.unload_minutes = self.unload_minutes;
         s.external_links = self.external_links;
-        s.shortcuts = self.shortcuts;
+        s.shortcuts.adopt(self.shortcuts);
         s.shortcut_priority = self.shortcut_priority;
         s.shortcut_sites = self.shortcut_sites;
+        if let Some(days) = self.archive_days {
+            s.archive_days = days;
+        }
         let d = Settings::default();
-        s.archive_days = self.archive_days.unwrap_or(d.archive_days);
         s.history_days = self.history_days.unwrap_or(d.history_days);
         s.chrome_toolbar = self.chrome_toolbar.unwrap_or(d.chrome_toolbar);
         s.auto_pip = self.auto_pip.unwrap_or(d.auto_pip);
@@ -263,6 +277,10 @@ pub enum Job {
         sidebar_unchanged: bool,
         /// This device among the chain's devices (`devices` module).
         me: Me,
+        /// What of the archive syncs (`AppState::archive_for_sync`), and
+        /// whether that is what the device and the chain last agreed on.
+        archive: Vec<ArchivedTab>,
+        archive_unchanged: bool,
     },
     /// Stop syncing on this device; the chain stays on the server.
     Leave,
@@ -280,15 +298,33 @@ pub enum Outcome {
     /// Starting or joining a chain did not work.
     ConnectFailed(String),
     /// Remote had newer data; the app should replace its own and re-present.
+    /// `agreed` as in `Pushed`: the sidebar can go through while the
+    /// settings arrive.
     Pulled {
         sidebar: Option<SidebarSnapshot>,
         settings: Option<SyncedSettingsPublic>,
         versions: Vec<(String, u64)>,
+        agreed: Option<Box<SidebarSnapshot>>,
     },
     /// Pushed successfully (or nothing to push); remember the new versions.
+    /// `agreed`: the sidebar of this round, when the server now holds
+    /// exactly it (written, or there already): what this device and the
+    /// chain agree on, which a later merge starts from.
     Pushed {
         versions: Vec<(String, u64)>,
+        agreed: Option<Box<SidebarSnapshot>>,
     },
+    /// The chain's archive. `pulled`: it is newer than this device's, to be
+    /// merged with it. `agreed`: the server holds exactly this round's
+    /// records (written, or there already). `version`: to remember.
+    Archive {
+        pulled: Option<Box<Archive>>,
+        agreed: Option<Vec<archive::Key>>,
+        version: Option<u64>,
+    },
+    /// Another device wrote while this one was about to: the round is run
+    /// again, which takes what that device wrote first.
+    Behind,
     /// The tabs open on the chain's other devices, those sent here that
     /// this device took with this round (`sent`: to open now), and which of
     /// the tabs it took over no device lists any more (`forgotten`): their
@@ -347,6 +383,8 @@ struct SyncRequest {
     settings: Box<Settings>,
     sidebar_unchanged: bool,
     me: Me,
+    archive: Vec<ArchivedTab>,
+    archive_unchanged: bool,
 }
 
 /// Shared by the UI thread and the sync thread.
@@ -417,12 +455,16 @@ impl SyncClient {
                 settings,
                 sidebar_unchanged,
                 me,
+                archive,
+                archive_unchanged,
             } => {
                 let request = SyncRequest {
                     snapshot,
                     settings,
                     sidebar_unchanged,
                     me,
+                    archive,
+                    archive_unchanged,
                 };
                 if lock(&self.shared.pending).replace(request).is_some() {
                     return; // the wake-up queued for the older one runs this
@@ -477,6 +519,7 @@ fn run(mut w: Worker, rx: &Receiver<Msg>, shared: &Shared, notify: &Notify) {
                 let request = lock(&shared.pending).take();
                 request.map_or_else(Vec::new, |r| {
                     let mut outcomes = w.sync(&r.snapshot, &r.settings, r.sidebar_unchanged);
+                    outcomes.extend(w.archive(&r.archive, r.archive_unchanged));
                     outcomes.extend(w.devices(&r.me));
                     outcomes
                 })
@@ -742,14 +785,17 @@ impl Worker {
         let mut pulled_sidebar = None;
         let mut pulled_settings = None;
         let mut versions = Vec::new();
-        let plain: [(&str, Vec<u8>); 2] = [
+        // The server holds exactly this round's sidebar.
+        let mut held = false;
+        let mut behind = false;
+        let mut plain: [(&str, Vec<u8>); 2] = [
             (SIDEBAR, serde_json::to_vec(snapshot).unwrap_or_default()),
             (
                 SETTINGS,
                 serde_json::to_vec(&SyncedSettings::from(settings)).unwrap_or_default(),
             ),
         ];
-        for (name, bytes) in &plain {
+        for (name, bytes) in &mut plain {
             let id = keys.collection_id(name);
             let path = format!("/collections/{id}");
             // The version this job's snapshot is built on, and the newest this
@@ -794,6 +840,12 @@ impl Worker {
                                         Ok(s) if s.spaces.is_empty() => {
                                             Err(t!("app.sync.no_spaces").to_string())
                                         }
+                                        // A format this version must not
+                                        // write over: it would write it back
+                                        // as its own, older one.
+                                        Ok(s) if s.version > SidebarSnapshot::VERSION => {
+                                            Err(t!("app.sync.newer_format").to_string())
+                                        }
                                         Ok(s) => {
                                             pulled_sidebar = Some(s);
                                             Ok(())
@@ -824,12 +876,23 @@ impl Worker {
                     }
                     // Compared by content, not by a count of local changes:
                     // the app's state changes all the time (a page's title,
-                    // a download) without the synced data changing, and a
-                    // device that writes the same data again makes every
-                    // other device take it over its own newer changes.
-                    same = keys
-                        .open(&id, remote.version, &remote.sealed())
-                        .is_ok_and(|data| data == *bytes);
+                    // a download) without the synced data changing. Writing
+                    // the same data again costs a request and a version, and
+                    // every other device would take it, or merge its own
+                    // changes into it, for nothing.
+                    let data = keys.open(&id, remote.version, &remote.sealed()).ok();
+                    // What the chain holds in profiles private here stays
+                    // as it is there (`carried`), and so does that the
+                    // settings name the archive's period (`period_carried`).
+                    let sent = data.as_deref().and_then(|d| match *name {
+                        SIDEBAR => carried(snapshot, d),
+                        _ => period_carried(settings, d),
+                    });
+                    if let Some(sent) = sent {
+                        *bytes = sent;
+                    }
+                    same = data.is_some_and(|data| data == *bytes);
+                    held |= same && *name == SIDEBAR;
                 }
                 // Nothing there yet. Only the device that started the chain
                 // writes first: a device that joined before that one's first
@@ -864,24 +927,35 @@ impl Worker {
                 Ok(version) => {
                     self.known.insert((*name).to_string(), version);
                     versions.push(((*name).to_string(), version));
+                    held |= *name == SIDEBAR;
                 }
-                Err(Unwritten::Behind) => errors.push(t!("app.sync.wrote_first", name = name)),
+                Err(Unwritten::Behind) => {
+                    errors.push(t!("app.sync.wrote_first", name = name));
+                    behind = true;
+                }
                 Err(Unwritten::Failed(e)) => errors.push(e),
             }
         }
         let mut outcomes = Vec::new();
+        let agreed = held.then(|| Box::new(snapshot.clone()));
         if pulled_sidebar.is_some() || pulled_settings.is_some() {
             outcomes.push(Outcome::Pulled {
                 sidebar: pulled_sidebar,
                 settings: pulled_settings,
                 versions,
+                agreed,
             });
-        } else if errors.is_empty() || !versions.is_empty() {
-            outcomes.push(Outcome::Pushed { versions });
+        } else if errors.is_empty() || !versions.is_empty() || agreed.is_some() {
+            // Also when only the sidebar went through, there already: a
+            // later merge starts from it.
+            outcomes.push(Outcome::Pushed { versions, agreed });
         }
         // Last: a collection that went through must not hide the other's
         // failure.
         outcomes.extend(errors.into_iter().map(Outcome::Error));
+        if behind {
+            outcomes.push(Outcome::Behind);
+        }
         outcomes
     }
 
@@ -917,6 +991,115 @@ impl Worker {
             },
             409 => Err(Unwritten::Behind),
             _ => Err(failed(r.error())),
+        }
+    }
+
+    /// The archive's round: take the chain's if it is newer, else write
+    /// this device's records (`mine`) if they changed (`unchanged`: they
+    /// are what the device and the chain last agreed on). Any device may
+    /// write first, unlike with the sidebar: archives are merged, never
+    /// replaced. Versions only go up, as in `sync`.
+    fn archive(&mut self, mine: &[ArchivedTab], unchanged: bool) -> Vec<Outcome> {
+        let Some(code) = self.code.clone() else {
+            return Vec::new();
+        };
+        let keys = code.keys();
+        let id = keys.collection_id(ARCHIVE);
+        let path = format!("/collections/{id}");
+        let applied = self.settings.versions.get(ARCHIVE).copied().unwrap_or(0);
+        let seen = applied.max(self.known.get(ARCHIVE).copied().unwrap_or(0));
+        let failed = |error: String, version: u64| {
+            vec![Outcome::Error(t!(
+                "app.sync.version_failed",
+                name = ARCHIVE,
+                version = version,
+                error = error
+            ))]
+        };
+        let agreed = |version| {
+            vec![Outcome::Archive {
+                pulled: None,
+                agreed: Some(archive::keys(mine)),
+                version,
+            }]
+        };
+        // The chain's copy: a write keeps what it says besides the records
+        // (`Archive::to_write`).
+        let chain = match self.request(&keys, "GET", &path, None) {
+            Ok(r) if r.status == 200 => {
+                let remote: CollectionResponse = match r.json() {
+                    Ok(c) => c,
+                    Err(e) => return vec![Outcome::Error(e)],
+                };
+                if remote.version < seen {
+                    return vec![Outcome::Error(t!(
+                        "app.sync.going_back",
+                        name = ARCHIVE,
+                        remote = remote.version,
+                        seen = seen
+                    ))];
+                }
+                // Not counted as seen when it cannot be read, as in `sync`:
+                // this device then never writes over it.
+                let chain = match keys
+                    .open(&id, remote.version, &remote.sealed())
+                    .ok()
+                    .and_then(|data| serde_json::from_slice::<Archive>(&data).ok())
+                {
+                    Some(a) if a.version > Archive::VERSION => {
+                        return failed(t!("app.sync.newer_format").into(), remote.version);
+                    }
+                    Some(a) => a,
+                    None => return failed(t!("app.sync.unreadable").into(), remote.version),
+                };
+                if remote.version > seen {
+                    self.known.insert(ARCHIVE.to_string(), remote.version);
+                    return vec![Outcome::Archive {
+                        pulled: Some(Box::new(chain)),
+                        agreed: None,
+                        version: Some(remote.version),
+                    }];
+                }
+                Some(chain)
+            }
+            // Nothing there yet, and nothing to put there.
+            Ok(r) if r.status == 404 && seen == 0 => {
+                if mine.is_empty() {
+                    return Vec::new();
+                }
+                None
+            }
+            Ok(r) if r.status == 404 => {
+                return vec![Outcome::Error(t!(
+                    "app.sync.going_back",
+                    name = ARCHIVE,
+                    remote = 0,
+                    seen = seen
+                ))];
+            }
+            Ok(r) => return vec![Outcome::Error(r.error())],
+            Err(e) => return vec![Outcome::Error(e)],
+        };
+        if chain.as_ref().is_some_and(|c| c.entries == mine) {
+            return agreed(None);
+        }
+        // `seen > applied`: these records predate a pull the UI thread is
+        // applying; writing them would undo it.
+        if unchanged || seen > applied {
+            return Vec::new();
+        }
+        let bytes =
+            serde_json::to_vec(&Archive::to_write(chain, mine.to_vec())).unwrap_or_default();
+        match self.push(&keys, ARCHIVE, applied, &bytes) {
+            Ok(version) => {
+                self.known.insert(ARCHIVE.to_string(), version);
+                agreed(Some(version))
+            }
+            Err(Unwritten::Behind) => vec![
+                Outcome::Error(t!("app.sync.wrote_first", name = ARCHIVE)),
+                Outcome::Behind,
+            ],
+            Err(Unwritten::Failed(e)) => vec![Outcome::Error(e)],
         }
     }
 
@@ -1033,6 +1216,36 @@ pub fn signed_in(data_dir: &Path) -> bool {
     load_code(data_dir).is_some()
 }
 
+/// `snapshot` as it is written over the chain's sidebar `chain` (its
+/// plain bytes): with the Today and pinned tabs the chain holds in profiles
+/// that are private on this device (`carry_private_tabs`). None when that
+/// changes nothing.
+fn carried(snapshot: &SidebarSnapshot, chain: &[u8]) -> Option<Vec<u8>> {
+    if !snapshot.profiles.iter().any(|p| p.ephemeral) {
+        return None;
+    }
+    let chain: SidebarSnapshot = serde_json::from_slice(chain).ok()?;
+    let mut sent = snapshot.clone();
+    crate::state::carry_private_tabs(&mut sent, &chain);
+    (sent != *snapshot)
+        .then(|| serde_json::to_vec(&sent).ok())
+        .flatten()
+}
+
+/// The settings as sent when the chain's copy (`chain`) names how long
+/// archived tabs are kept and this device's period is the usual one: with
+/// it, so a device that went back to it does not keep the old one there.
+/// None: as `SyncedSettings::from` builds them.
+fn period_carried(settings: &Settings, chain: &[u8]) -> Option<Vec<u8>> {
+    let chain: SyncedSettings = serde_json::from_slice(chain).ok()?;
+    let mut sent = SyncedSettings::from(settings);
+    if chain.archive_days.is_none() || sent.archive_days.is_some() {
+        return None;
+    }
+    sent.archive_days = Some(settings.archive_days);
+    serde_json::to_vec(&sent).ok()
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -1098,14 +1311,12 @@ mod tests {
         // defaults, or is a version that does not know them.
         let mut b = Settings {
             strip_trackers: false,
-            archive_days: 30,
             devtools_dock: magnetite_engine::DevToolsDock::Window,
             ..Settings::default()
         };
         received(&Settings::default()).apply(&mut b);
         let d = Settings::default();
         assert_eq!(b.strip_trackers, d.strip_trackers);
-        assert_eq!(b.archive_days, d.archive_days);
         assert_eq!(b.devtools_dock, d.devtools_dock);
     }
 
@@ -1114,16 +1325,85 @@ mod tests {
         let mut s = crate::state::testing::state();
         let now = crate::state::now();
         s.history
-            .record("https://old.example/", "Old", now - 10 * 86_400);
+            .record("https://old.example/", "Old", "", now - 10 * 86_400);
         s.history
-            .record("https://new.example/", "New", now - 86_400);
+            .record("https://new.example/", "New", "", now - 86_400);
         let other = Settings {
             history_days: 3,
             ..Settings::default()
         };
         s.adopt_pull(None, Some(received(&other)), vec![]);
-        let left: Vec<&str> = s.history.newest().map(|v| v.url.as_str()).collect();
+        let left: Vec<&str> = s.history.newest("").map(|v| v.url.as_str()).collect();
         assert_eq!(left, ["https://new.example/"]);
+    }
+
+    #[test]
+    fn the_quick_search_keys_stay_on_their_device() {
+        use magnetite_engine::Action::{NewTab, QuickSearch};
+        let keys = |k: &str| Some(k.parse().unwrap());
+        // Switched off before its keys were a shortcut, or given other keys.
+        let off: Settings = serde_json::from_value::<Settings>(serde_json::json!({
+            "quick_search": false
+        }))
+        .unwrap()
+        .with_current_defaults();
+        let mut other = Settings::default();
+        (other.shortcuts)
+            .set(QuickSearch, keys("primary+alt+N"))
+            .unwrap();
+        // Another device's keys, its own for the quick search among them.
+        let mut there = Settings::default();
+        (there.shortcuts)
+            .set(QuickSearch, keys("primary+alt+K"))
+            .unwrap();
+        (there.shortcuts).set(NewTab, keys("primary+K")).unwrap();
+        let sent = serde_json::to_string(&super::SyncedSettings::from(&there)).unwrap();
+        assert_eq!(sent.matches("quick_search").count(), 0);
+        for mut here in [off, other] {
+            let before = here.shortcuts.combo_of(QuickSearch);
+            let theirs: super::SyncedSettings = serde_json::from_str(&sent).unwrap();
+            SyncedSettingsPublic(theirs).apply(&mut here);
+            assert_eq!(here.shortcuts.combo_of(QuickSearch), before);
+            assert_eq!(here.shortcuts.combo_of(NewTab), keys("primary+K"));
+        }
+    }
+
+    #[test]
+    fn how_long_archived_tabs_are_kept_is_sent_once_it_is_not_the_usual() {
+        let mut settings = Settings::default();
+        let sent = |s: &Settings| serde_json::to_string(&super::SyncedSettings::from(s)).unwrap();
+        // As a version from before the archive synced writes the settings.
+        let older = sent(&settings);
+        assert!(!older.contains("archive_days"));
+        settings.archive_days = 30;
+        assert!(sent(&settings).contains(r#""archive_days":30"#));
+        let theirs: super::SyncedSettings = serde_json::from_str(&sent(&settings)).unwrap();
+        let mut here = Settings::default();
+        theirs.apply(&mut here);
+        assert_eq!(here.archive_days, 30);
+        // Settings without it keep this device's, "Forever" too: as the
+        // usual period they would delete older records for good.
+        here.archive_days = 0;
+        let older: super::SyncedSettings = serde_json::from_str(&older).unwrap();
+        older.apply(&mut here);
+        assert_eq!(here.archive_days, 0);
+    }
+
+    #[test]
+    fn going_back_to_the_usual_archive_period_reaches_the_chain() {
+        let usual = Settings::default();
+        let longer = Settings {
+            archive_days: 365,
+            ..Settings::default()
+        };
+        let chain = |s: &Settings| serde_json::to_vec(&super::SyncedSettings::from(s)).unwrap();
+        // The chain's copy names a period: this device's goes along.
+        let sent = super::period_carried(&usual, &chain(&longer)).unwrap();
+        let sent: super::SyncedSettings = serde_json::from_slice(&sent).unwrap();
+        assert_eq!(sent.archive_days, Some(usual.archive_days));
+        // It names none, or this device's is sent anyway: as built.
+        assert_eq!(super::period_carried(&usual, &chain(&usual)), None);
+        assert_eq!(super::period_carried(&longer, &chain(&longer)), None);
     }
 
     use super::*;
@@ -1157,6 +1437,9 @@ mod tests {
             name: "Default".into(),
             is_default: true,
             ephemeral: false,
+            isolated: false,
+            color: None,
+            other: magnetite_core::Other::new(),
         });
         s.spaces.push(Space {
             id: "s1".into(),
@@ -1166,9 +1449,11 @@ mod tests {
             accent: None,
             profile_id: "default".into(),
             shortcut: None,
+            auto_archive_hours: None,
             pinned: vec![],
             today: vec![],
             bookmarks: Vec::new(),
+            other: magnetite_core::Other::new(),
         });
         s
     }
@@ -1186,6 +1471,8 @@ mod tests {
             Outcome::ConnectFailed(e) => format!("ConnectFailed({e})"),
             Outcome::Pulled { .. } => "Pulled".into(),
             Outcome::Pushed { .. } => "Pushed".into(),
+            Outcome::Behind => "Behind".into(),
+            Outcome::Archive { .. } => "Archive".into(),
             Outcome::Devices { .. } => "Devices".into(),
             Outcome::Error(e) => format!("Error({e})"),
             Outcome::Disconnected => "Disconnected".into(),
@@ -1285,10 +1572,258 @@ mod tests {
         }
         ack.store(1, Ordering::SeqCst);
         let out = w.sync(&snapshot("Work"), &settings, false);
-        let [Outcome::Pushed { versions }] = out.as_slice() else {
+        let [Outcome::Pushed { versions, .. }] = out.as_slice() else {
             panic!("{:?}", out.iter().map(describe).collect::<Vec<_>>())
         };
         assert_eq!(versions, &[(SIDEBAR.into(), 1), (SETTINGS.into(), 1)]);
+    }
+
+    #[test]
+    fn a_round_another_device_wrote_into_first_is_run_again() {
+        let server = fake_server(|method, _| match method {
+            "GET" => (404, r#"{"error":"no such collection"}"#.into()),
+            _ => (409, r#"{"error":"version conflict"}"#.into()),
+        });
+        let (mut w, _) = worker_in_chain("behind", &server);
+        let settings = settings_with(&w.settings);
+        let out = w.sync(&snapshot("Work"), &settings, false);
+        // Nothing went through, so nothing is agreed on; the app is told
+        // to read what the other device wrote.
+        assert!(
+            matches!(
+                out.as_slice(),
+                [Outcome::Error(_), Outcome::Error(_), Outcome::Behind]
+            ),
+            "{:?}",
+            out.iter().map(describe).collect::<Vec<_>>()
+        );
+    }
+
+    fn archived(id: &str, at: i64) -> ArchivedTab {
+        ArchivedTab {
+            tab: magnetite_core::TabItem::new(id, format!("https://example.org/{id}"), id),
+            space_id: "s1".into(),
+            archived_at: at,
+            other: magnetite_core::Other::new(),
+        }
+    }
+
+    #[test]
+    fn the_archive_is_written_by_whoever_has_one_and_taken_when_newer() {
+        // The server holds what was last put, at the version in `held`.
+        let held = Arc::new(Mutex::new((0u64, Vec::<ArchivedTab>::new())));
+        let code = SyncCode::generate();
+        let keys = code.keys();
+        let id = keys.collection_id(ARCHIVE);
+        let server = {
+            let (held, keys, id) = (held.clone(), code.keys(), id.clone());
+            fake_server(move |method, _| {
+                let (version, entries) = lock(&held).clone();
+                if method == "PUT" {
+                    return (200, format!(r#"{{"version":{}}}"#, version + 1));
+                }
+                if version == 0 {
+                    return (404, "{}".into());
+                }
+                let plain = serde_json::to_vec(&Archive::new(entries)).unwrap();
+                let body =
+                    CollectionResponse::new(version, keys.seal(&id, version, &plain).unwrap());
+                (200, serde_json::to_string(&body).unwrap())
+            })
+        };
+        let dir = data_dir("archive");
+        save_code(&dir, &code).unwrap();
+        // A device that joined: it may not write a sidebar first, but an
+        // archive it may.
+        let mut w = Worker::new(
+            dir,
+            SyncSettings {
+                server_url: server,
+                ..SyncSettings::default()
+            },
+        );
+        // Nothing here, nothing there: not a word.
+        assert!(w.archive(&[], false).is_empty());
+        let mine = [archived("a", 1), archived("b", 2)];
+        let out = w.archive(&mine, false);
+        let [
+            Outcome::Archive {
+                pulled: None,
+                agreed: Some(agreed),
+                version: Some(1),
+            },
+        ] = out.as_slice()
+        else {
+            panic!("{:?}", out.iter().map(describe).collect::<Vec<_>>())
+        };
+        assert_eq!(*agreed, archive::keys(&mine));
+
+        // Another device wrote: its records are handed over, none written.
+        *lock(&held) = (2, vec![archived("b", 2), archived("c", 3)]);
+        let out = w.archive(&mine, false);
+        let [
+            Outcome::Archive {
+                pulled: Some(theirs),
+                agreed: None,
+                version: Some(2),
+            },
+        ] = out.as_slice()
+        else {
+            panic!("{:?}", out.iter().map(describe).collect::<Vec<_>>())
+        };
+        assert_eq!(theirs.entries.len(), 2);
+        // The same records as the server's: agreed, without a write.
+        w.settings.versions.insert(ARCHIVE.into(), 2);
+        let same = [archived("b", 2), archived("c", 3)];
+        assert!(matches!(
+            w.archive(&same, false).as_slice(),
+            [Outcome::Archive {
+                pulled: None,
+                agreed: Some(_),
+                version: None
+            }]
+        ));
+        // An older copy is refused.
+        *lock(&held) = (1, Vec::new());
+        assert!(
+            matches!(w.archive(&same, false).as_slice(), [Outcome::Error(e)] if e.contains("not going back"))
+        );
+    }
+
+    #[test]
+    fn what_the_chain_holds_in_a_profile_private_here_is_not_written_away() {
+        // This device's sidebar: a profile that is private here.
+        let mut mine = snapshot("Work");
+        mine.profiles.push(Profile {
+            id: "secret".into(),
+            name: "Secret".into(),
+            is_default: false,
+            ephemeral: true,
+            isolated: false,
+            color: None,
+            other: magnetite_core::Other::new(),
+        });
+        // The chain's: the same, with another device's tab in that profile.
+        let mut chain = mine.clone();
+        chain.spaces[0].today.push(magnetite_core::TabItem {
+            profile_id: Some("secret".into()),
+            ..magnetite_core::TabItem::new("t", "https://example.org/t", "t")
+        });
+        let puts = Arc::new(AtomicUsize::new(0));
+        let code = SyncCode::generate();
+        let server = {
+            let keys = code.keys();
+            let sidebar = keys.collection_id(SIDEBAR);
+            let puts = puts.clone();
+            fake_server(move |method, path| {
+                if method == "PUT" {
+                    puts.fetch_add(1, Ordering::SeqCst);
+                    return (200, r#"{"version":4}"#.into());
+                }
+                let (id, plain) = if path.ends_with(sidebar.as_str()) {
+                    (sidebar.clone(), serde_json::to_vec(&chain).unwrap())
+                } else {
+                    let plain = SyncedSettings::from(&Settings::default());
+                    (
+                        keys.collection_id(SETTINGS),
+                        serde_json::to_vec(&plain).unwrap(),
+                    )
+                };
+                let body = CollectionResponse::new(3, keys.seal(&id, 3, &plain).unwrap());
+                (200, serde_json::to_string(&body).unwrap())
+            })
+        };
+        let dir = data_dir("private-here");
+        save_code(&dir, &code).unwrap();
+        let mut w = Worker::new(dir, SyncSettings::default());
+        let mut settings = sync_settings(3);
+        settings.sync.server_url = server;
+        // Leaving the tab out would close it on the other device: this
+        // device writes nothing, and agrees on its own sidebar.
+        let out = w.sync(&mine, &settings, false);
+        assert!(
+            matches!(out.as_slice(), [Outcome::Pushed { versions, agreed: Some(agreed) }]
+                if versions.is_empty() && **agreed == mine),
+            "{:?}",
+            out.iter().map(describe).collect::<Vec<_>>()
+        );
+        assert_eq!(puts.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_sidebar_written_while_the_settings_arrive_is_agreed_on() {
+        let code = SyncCode::generate();
+        let server = {
+            let keys = code.keys();
+            let sidebar = keys.collection_id(SIDEBAR);
+            fake_server(move |method, path| {
+                if method == "PUT" {
+                    return (200, r#"{"version":4}"#.into());
+                }
+                // The sidebar as this device saw it last; settings another
+                // device wrote since.
+                let (id, version, plain) = if path.ends_with(sidebar.as_str()) {
+                    let plain = serde_json::to_vec(&snapshot("Old")).unwrap();
+                    (sidebar.clone(), 3, plain)
+                } else {
+                    let plain = SyncedSettings::from(&Settings::default());
+                    let plain = serde_json::to_vec(&plain).unwrap();
+                    (keys.collection_id(SETTINGS), 4, plain)
+                };
+                let sealed = keys.seal(&id, version, &plain).unwrap();
+                let body = CollectionResponse::new(version, sealed);
+                (200, serde_json::to_string(&body).unwrap())
+            })
+        };
+        let dir = data_dir("written-and-pulled");
+        save_code(&dir, &code).unwrap();
+        let mut w = Worker::new(dir, SyncSettings::default());
+        let mut settings = sync_settings(3);
+        settings.sync.server_url = server;
+        let out = w.sync(&snapshot("New"), &settings, false);
+        // The settings are taken, and the device still learns that the
+        // chain holds its sidebar now.
+        let [
+            Outcome::Pulled {
+                sidebar: None,
+                settings: Some(_),
+                agreed,
+                ..
+            },
+        ] = out.as_slice()
+        else {
+            panic!("{:?}", out.iter().map(describe).collect::<Vec<_>>())
+        };
+        assert_eq!(agreed.as_deref(), Some(&snapshot("New")));
+    }
+
+    #[test]
+    fn a_sidebar_the_server_holds_is_agreed_on_while_the_settings_fail() {
+        let code = SyncCode::generate();
+        let server = {
+            let keys = code.keys();
+            let sidebar = keys.collection_id(SIDEBAR);
+            fake_server(move |_, path| {
+                if !path.ends_with(sidebar.as_str()) {
+                    return (500, "{}".into());
+                }
+                let plain = serde_json::to_vec(&snapshot("Same")).unwrap();
+                let body = CollectionResponse::new(3, keys.seal(&sidebar, 3, &plain).unwrap());
+                (200, serde_json::to_string(&body).unwrap())
+            })
+        };
+        let dir = data_dir("held-settings-failed");
+        save_code(&dir, &code).unwrap();
+        let mut w = Worker::new(dir, SyncSettings::default());
+        let mut settings = sync_settings(3);
+        settings.sync.server_url = server;
+        let out = w.sync(&snapshot("Same"), &settings, false);
+        assert!(
+            matches!(out.as_slice(), [Outcome::Pushed { versions, agreed: Some(agreed) }, Outcome::Error(_)]
+                if versions.is_empty() && **agreed == snapshot("Same")),
+            "{:?}",
+            out.iter().map(describe).collect::<Vec<_>>()
+        );
     }
 
     /// A worker whose server holds a phone's sent tab in `devices`, at the
@@ -1454,7 +1989,7 @@ mod tests {
         let out = w.sync(&snapshot("Stale"), &at(5), false);
         assert!(
             out.iter()
-                .all(|o| matches!(o, Outcome::Pushed { versions } if versions.is_empty()))
+                .all(|o| matches!(o, Outcome::Pushed { versions, .. } if versions.is_empty()))
         );
         assert_eq!(puts.load(Ordering::SeqCst), 0);
 
@@ -1506,11 +2041,13 @@ mod tests {
         let mut settings = sync_settings(3);
         settings.sync.server_url = server;
 
-        // Round after round with the same data: nothing is written.
+        // Round after round with the same data: nothing is written, and
+        // the device knows that it and the chain agree on this sidebar.
         for _ in 0..3 {
             let out = w.sync(&snapshot("Same"), &settings, false);
             assert!(
-                matches!(out.as_slice(), [Outcome::Pushed { versions }] if versions.is_empty()),
+                matches!(out.as_slice(), [Outcome::Pushed { versions, agreed: Some(agreed) }]
+                    if versions.is_empty() && **agreed == snapshot("Same")),
                 "{:?}",
                 out.iter().map(describe).collect::<Vec<_>>()
             );
@@ -1519,9 +2056,11 @@ mod tests {
 
         // A sidebar that differs only by what this device keeps of its own
         // since it took the chain's (`sidebar_unchanged`) is not written
-        // either: the other device would take it and answer in kind.
+        // either: it holds nothing new for the other devices.
         let out = w.sync(&snapshot("Kept here"), &settings, true);
-        assert!(matches!(out.as_slice(), [Outcome::Pushed { versions }] if versions.is_empty()));
+        assert!(
+            matches!(out.as_slice(), [Outcome::Pushed { versions, agreed: None }] if versions.is_empty())
+        );
         assert_eq!(puts.load(Ordering::SeqCst), 0);
 
         // Nor is a sidebar without spaces (all of them kept on this device):
@@ -1529,15 +2068,18 @@ mod tests {
         let mut kept_here = snapshot("Kept here");
         kept_here.spaces.clear();
         let out = w.sync(&kept_here, &settings, false);
-        assert!(matches!(out.as_slice(), [Outcome::Pushed { versions }] if versions.is_empty()));
+        assert!(
+            matches!(out.as_slice(), [Outcome::Pushed { versions, .. }] if versions.is_empty())
+        );
         assert_eq!(puts.load(Ordering::SeqCst), 0);
 
         // A changed sidebar is written; the unchanged settings are not.
         let out = w.sync(&snapshot("Renamed"), &settings, false);
-        let [Outcome::Pushed { versions }] = out.as_slice() else {
+        let [Outcome::Pushed { versions, agreed }] = out.as_slice() else {
             panic!("{:?}", out.iter().map(describe).collect::<Vec<_>>())
         };
         assert_eq!(versions, &[(SIDEBAR.into(), 4)]);
+        assert_eq!(agreed.as_deref(), Some(&snapshot("Renamed")));
         assert_eq!(puts.load(Ordering::SeqCst), 1);
     }
 
@@ -1643,6 +2185,57 @@ mod tests {
             out.iter().map(describe).collect::<Vec<_>>()
         );
         assert!(load_pending_delete(&dir).is_none());
+    }
+
+    #[test]
+    fn a_sidebar_in_a_newer_format_is_neither_taken_nor_written_over() {
+        let code = SyncCode::generate();
+        let keys = code.keys();
+        let puts = Arc::new(AtomicUsize::new(0));
+        let counted = puts.clone();
+        let ids = [keys.collection_id(SIDEBAR), keys.collection_id(SETTINGS)];
+        let server = fake_server(move |method, path| {
+            if method == "PUT" {
+                counted.fetch_add(1, Ordering::SeqCst);
+                return (200, r#"{"version":4}"#.into());
+            }
+            let Some(id) = ids.iter().find(|id| path.ends_with(id.as_str())) else {
+                return (404, "{}".into());
+            };
+            let mut newer = snapshot("Newer");
+            newer.version = SidebarSnapshot::VERSION + 1;
+            let plain = if *id == ids[0] {
+                serde_json::to_vec(&newer).unwrap()
+            } else {
+                serde_json::to_vec(&SyncedSettings::from(&Settings::default())).unwrap()
+            };
+            let body = CollectionResponse::new(3, keys.seal(id, 3, &plain).unwrap());
+            (200, serde_json::to_string(&body).unwrap())
+        });
+        let dir = data_dir("newer-format");
+        save_code(&dir, &code).unwrap();
+        let mut w = Worker::new(dir, SyncSettings::default());
+        let mut settings = sync_settings(2);
+        settings.sync.server_url.clone_from(&server);
+        // Round after round: the user is told, and nothing of the sidebar
+        // is taken or written.
+        for _ in 0..2 {
+            let out = w.sync(&snapshot("Local"), &settings, false);
+            assert!(
+                out.iter()
+                    .any(|o| matches!(o, Outcome::Error(e) if e.contains("newer version"))),
+                "{:?}",
+                out.iter().map(describe).collect::<Vec<_>>()
+            );
+            assert!(!out.iter().any(|o| matches!(
+                o,
+                Outcome::Pulled {
+                    sidebar: Some(_),
+                    ..
+                }
+            )));
+        }
+        assert_eq!(puts.load(Ordering::SeqCst), 0);
     }
 
     #[test]
@@ -1837,6 +2430,8 @@ mod tests {
             settings: Box::new(settings_with(&w.settings)),
             sidebar_unchanged: false,
             me: Me::default(),
+            archive: Vec::new(),
+            archive_unchanged: true,
         };
         client.submit(sync());
         let _connection = stalled.accept().unwrap(); // the worker is now stuck
@@ -1893,7 +2488,7 @@ mod tests {
             );
             let words = code_words(&d1).expect("code stored");
             let out = a.sync(&snapshot("Work"), &settings_with(&a.settings), false);
-            let Outcome::Pushed { versions } = &out[0] else {
+            let Outcome::Pushed { versions, .. } = &out[0] else {
                 panic!("expected push, got {}", describe(&out[0]))
             };
             assert_eq!(versions.len(), 2);

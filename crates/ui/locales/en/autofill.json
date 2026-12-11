@@ -10,7 +10,8 @@
     "manage": "Saved passwords…",
     "test_key": "This run uses Chromium's test key (--mock-keychain): what it saves is not protected by your keychain.",
     "breach": "Warn about passwords from data breaches",
-    "breach_hint": "While this is on, Chromium asks a Google service at each sign-in whether the password appeared in a known breach. It sends an encrypted fragment, not the password."
+    "breach_hint": "While this is on, Chromium asks a Google service at each sign-in whether the password appeared in a known breach.",
+    "breach_hint_help": "It sends an encrypted fragment, not the password."
   },
   "forms": {
     "title": "Forms",

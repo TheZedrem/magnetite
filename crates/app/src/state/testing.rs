@@ -36,9 +36,12 @@ pub(crate) fn state() -> AppState {
         runtime: HashMap::new(),
         content_to_tab: HashMap::new(),
         archive: vec![],
+        closed_here: Vec::new(),
+        closed_together: Vec::new(),
+        closing_together: None,
         history: super::History::load(&dir),
         splits: Vec::new(),
-        peek: None,
+        peeks: HashMap::new(),
         web_panel: None,
         minis: Vec::new(),
         phones: Vec::new(),
@@ -48,15 +51,21 @@ pub(crate) fn state() -> AppState {
         private_home: 1,
         private_alone: false,
         private_profiles: std::collections::BTreeSet::new(),
+        pruned_private: Vec::new(),
+        fresh_private: std::collections::BTreeSet::new(),
+        sidebar_write_due: false,
         unsynced_spaces: std::collections::BTreeSet::new(),
         first_start: false,
+        pages_dark: true,
         recent_tabs: Vec::new(),
         closed_folders: std::collections::HashSet::new(),
         switcher: None,
         synced_sidebar: None,
+        synced_archive: None,
         device_tabs: Vec::new(),
         settings: Settings::default(),
         sidebar_visible: true,
+        placement: None,
         window: 1,
         views: HashMap::new(),
         reopen: Vec::new(),
@@ -65,5 +74,21 @@ pub(crate) fn state() -> AppState {
         downloads: crate::downloads::Downloads::default(),
         saver: super::persist::Saver::new(dir.join("state.json")),
         path: dir.join("state.json"),
+    }
+}
+
+/// `tab` as one more favorite of the default profile, last of all.
+pub fn favorite(s: &mut AppState, tab: TabItem) {
+    let profile_id = s.default_profile_id();
+    s.sidebar
+        .favorites
+        .push(magnetite_core::Favorite { profile_id, tab });
+}
+
+/// The favorites are `tabs`, all of the default profile.
+pub fn favorites(s: &mut AppState, tabs: Vec<TabItem>) {
+    s.sidebar.favorites.clear();
+    for tab in tabs {
+        favorite(s, tab);
     }
 }

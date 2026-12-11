@@ -1,7 +1,8 @@
 {
   "spaces": {
     "label": "Spaces",
-    "hint": "Ein Space, der nur auf diesem Gerät liegt, wird nicht synchronisiert. Geräte, die ihn bisher synchronisiert haben, verlieren ihn beim nächsten Sync. Profile und Favoriten, die nur von solchen Spaces genutzt werden, bleiben ebenfalls auf diesem Gerät.",
+    "hint": "Ein Space, der nur auf diesem Gerät liegt, wird nicht synchronisiert: Geräte, die ihn bisher synchronisiert haben, verlieren ihn beim nächsten Sync.",
+    "hint_help": "Profile und Favoriten, die nur von solchen Spaces genutzt werden, bleiben ebenfalls auf diesem Gerät.",
     "only": "Nur auf diesem Gerät",
     "only_switch": "{space} nur auf diesem Gerät behalten"
   },
@@ -13,7 +14,8 @@
   },
   "code": {
     "label": "Dein Sync-Code",
-    "hint": "Gib diese 24 Wörter auf einem anderen Gerät ein, um es zu synchronisieren. Auf einem Smartphone liest Magnetite mit „QR-Code scannen“ stattdessen den QR-Code ein; wo dieser Schritt fehlt, gibst du die Wörter ein. Die Wörter sind der einzige Schlüssel zu deinen synchronisierten Daten, und auch der QR-Code enthält sie. Der Server kann die Daten nicht lesen, und niemand kann die Wörter für dich wiederherstellen.",
+    "hint": "Gib diese 24 Wörter auf einem anderen Gerät ein, um es zu synchronisieren. Sie sind der einzige Schlüssel zu deinen synchronisierten Daten: Niemand kann sie für dich wiederherstellen.",
+    "hint_help": "Auf einem Smartphone liest Magnetite mit „QR-Code scannen“ stattdessen den QR-Code ein; wo dieser Schritt fehlt, gibst du die Wörter ein. Auch der QR-Code enthält die Wörter. Der Server kann deine Daten nicht lesen.",
     "write_down": "Schreib dir diese Wörter jetzt auf oder speichere sie in deinem Passwortmanager.",
     "qr_label": "Dein Sync-Code als QR-Code",
     "qr_caption": "Für „QR-Code scannen“ in Magnetite auf einem Smartphone",

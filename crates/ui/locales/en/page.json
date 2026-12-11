@@ -96,6 +96,11 @@
       "switch": "Block ads on this site",
       "hint": "For all of {site}. The page loads again."
     },
+    "third_party_cookies": {
+      "label": "Allow third-party cookies",
+      "switch": "Allow third-party cookies on this site",
+      "hint": "For all of {site}: its pages can use the cookies of other sites, which a web app may need. The page loads again."
+    },
     "site_shortcuts": {
       "label": "Site's shortcuts first",
       "switch": "This site gets the keys of shortcuts first",
@@ -155,9 +160,7 @@
   },
   "empty": {
     "hint": "Press {keys} to open a tab",
-    "close_panel": "Close the panel",
-    "panel_width": "Web panel width",
-    "panel_resize_hint": "Drag to resize the panel · double-click to reset"
+    "close_panel": "Close the panel"
   },
   "shared": {
     "title": "Shared folder",
@@ -172,5 +175,25 @@
     "title": "Licenses",
     "notices": "Open-source licenses",
     "chromium": "Chromium licenses"
+  },
+  "find": {
+    "title": "Find in page",
+    "placeholder": "Find in page",
+    "matches": "{active}/{total}",
+    "matches_capped": "{active}/{total}+",
+    "invalid": "Invalid pattern",
+    "match_case": "Match case",
+    "whole_word": "Match whole word",
+    "diacritics": "Match diacritics (é, ü, ñ)",
+    "regex": "Use regular expression",
+    "previous": "Previous match ({keys})",
+    "next": "Next match ({keys})",
+    "close": "Close (Esc)"
+  },
+  "cookie_bar": {
+    "text": "{site} may not work while third-party cookies are blocked.",
+    "allow": "Allow on this site",
+    "hint": "Its pages can then use the cookies of other sites, as some web apps need for signing in or for calls. Take it back in the site panel or in Settings → Data and privacy.",
+    "close": "Close. Magnetite asks again for this site after a restart."
   }
 }

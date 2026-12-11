@@ -6,8 +6,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use magnetite_core::split::SplitNode;
-use magnetite_core::{Id, SidebarSnapshot, Space, TabItem, UnixSeconds};
-use magnetite_engine::{ContentId, WindowId};
+use magnetite_core::{Id, SidebarSnapshot, Space, UnixSeconds};
+use magnetite_engine::{ColorMode, ContentId, WindowId, WindowPlacement};
 use serde::{Deserialize, Serialize};
 
 mod adopt;
@@ -15,6 +15,7 @@ mod bookmarks;
 mod folders;
 mod history;
 pub mod import;
+mod isolation;
 mod panels;
 mod persist;
 mod phone_edits;
@@ -28,19 +29,22 @@ mod splits;
 mod tabs;
 #[cfg(test)]
 pub(crate) mod testing;
+mod trees;
 mod windows;
 
-pub use adopt::icon_image_ok;
+pub use adopt::{carry_private_tabs, icon_image_ok};
 pub(crate) use folders::folder_in_tree_mut;
 pub use history::{History, Visit};
 pub use private::ShowIn;
 pub use profiles::ChosenProfile;
 pub use settings::{
-    AdblockSettings, Appearance, LibraryView, NewTabLinks, NewTabPlace, PROTECTED_VIDEO_SITES,
-    Settings, SidebarEffect, SiteSearch, SyncSettings, SystemEngine, TabOrder, typed_site,
+    AdblockSettings, Appearance, LibraryView, NewTabLinks, NewTabOpens, NewTabPlace,
+    PROTECTED_VIDEO_SITES, Settings, SidebarEffect, SiteSearch, SyncSettings, SystemEngine,
+    TabOrder, TodayEnd, typed_site,
 };
 pub use share::read_link as read_shared;
 pub use tabs::TabSwitch;
+pub use trees::{join_level_at, leave_tree};
 
 /// What the sidebar UI receives on every change.
 #[derive(Serialize)]
@@ -55,7 +59,8 @@ pub struct UiState<'a> {
     pub archive_count: usize,
     /// Tabs open on other devices of the sync chain; a click takes one over.
     pub device_tabs: &'a [crate::devices::RemoteTab],
-    /// Visits in the history: the history view asks again when it changes.
+    /// Visits in the history of the profile in front: the history view
+    /// asks again when it changes.
     pub history_count: usize,
     /// Tabs currently on screen in the active space (one, or a split's pages).
     pub panes: Vec<Id>,
@@ -124,6 +129,22 @@ pub struct Peek {
     pub profile: String,
 }
 
+/// What a peek lies over (`peek.md`): the tab in front when it opened,
+/// which it stays with, or a window with no tab in front, until one is.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum PeekOver {
+    Tab(Id),
+    Window(WindowId),
+}
+
+impl PeekOver {
+    /// Over `tab`, the tab in front of window `win`, or over `win` itself
+    /// while it has none.
+    pub fn front(tab: Option<&Id>, win: WindowId) -> Self {
+        tab.map_or(Self::Window(win), |t| Self::Tab(t.clone()))
+    }
+}
+
 /// The phone of a responsive split: a second page of tab `tab`, shown right
 /// of it while that tab is on screen. No tab of its own: it is in no
 /// sidebar, archive or sync, and goes with its tab.
@@ -162,6 +183,13 @@ pub struct TabRuntime {
     /// what it is shown as (`dev.rs`).
     #[serde(default)]
     pub dev: crate::dev::DevState,
+    /// The unread count the page shows in its title (`(3) WhatsApp`), for
+    /// the bubble on its tab (`magnetite_core::unread`). Never saved.
+    pub unread_count: Option<u32>,
+    /// The site the bar above the page offers to allow third-party cookies
+    /// on: the page seems to need them (`app/cookie_sites.rs`). Never saved.
+    #[serde(default)]
+    pub cookie_offer: Option<String>,
     /// The tab whose page opened this one and under which it was placed
     /// (`AppState::place_below_opener`). In memory only.
     #[serde(skip)]
@@ -171,8 +199,9 @@ pub struct TabRuntime {
 impl TabRuntime {
     /// Forget the tab's page window (made again when the tab is shown): the
     /// tab is no longer loaded, loading or playing, nor muted, and nothing
-    /// is known about its connection or its use of camera and microphone,
-    /// and it is no longer shared or sharing.
+    /// is known about its connection, its use of camera and microphone or
+    /// its unread count, it is no longer shared or sharing, and the offer
+    /// to allow cross-site cookies goes.
     /// Returns the window for the caller to close.
     pub fn unload(&mut self) -> Option<ContentId> {
         self.loaded = false;
@@ -185,16 +214,13 @@ impl TabRuntime {
         self.shared = false;
         self.sharing = false;
         self.dev = crate::dev::DevState::default();
+        self.unread_count = None;
+        self.cookie_offer = None;
         self.content.take()
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ArchivedTab {
-    pub tab: TabItem,
-    pub space_id: Id,
-    pub archived_at: UnixSeconds,
-}
+pub use magnetite_core::archive::ArchivedTab;
 
 /// What a start does about other browsers' data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,8 +237,9 @@ pub enum ArcImport {
 
 pub struct AppState {
     pub sidebar: SidebarSnapshot,
-    /// The window `active_space`, `active_tab`, `peek`, `web_panel` and
-    /// `sidebar_visible` are of: the current one (`windows.rs`).
+    /// The window `active_space`, `active_tab`, `peek`, `web_panel`,
+    /// `sidebar_visible` and `placement` are of: the current one
+    /// (`windows.rs`).
     pub window: WindowId,
     /// What the other windows show.
     pub views: HashMap<WindowId, windows::View>,
@@ -224,12 +251,28 @@ pub struct AppState {
     pub runtime: HashMap<Id, TabRuntime>,
     pub content_to_tab: HashMap<ContentId, Id>,
     pub archive: Vec<ArchivedTab>,
+    /// The records this device archived (`archive::Key`), oldest first,
+    /// the last `CLOSED_HERE_KEPT`: "Reopen closed tab" takes one of them,
+    /// not a tab closed on another device that synced in later
+    /// (`reopen_closed_here`). Saved.
+    pub closed_here: Vec<magnetite_core::archive::Key>,
+    /// The records of `closed_here` that were archived in one go (several
+    /// tabs chosen in the sidebar, Clear), each run in the order its tabs
+    /// stood in: "Reopen closed tab" brings such a run back whole. The last
+    /// `CLOSED_TOGETHER_KEPT` runs, for this run of the app only.
+    pub closed_together: Vec<Vec<magnetite_core::archive::Key>>,
+    /// The records archived since `begin_closing_together`, until
+    /// `end_closing_together` makes a run of them.
+    pub closing_together: Option<Vec<magnetite_core::archive::Key>>,
     /// Pages visited on this device (`history.json`, saved apart).
     pub history: History,
     /// Split views: which tabs tile the page area together, and how. A tab
     /// is in at most one; the one holding the active tab is on screen.
     pub splits: Vec<SplitNode<Id>>,
-    pub peek: Option<Peek>,
+    /// The peeks, by what they lie over. The one over what is in front of
+    /// a window shows there (`AppState::peek`); the others wait hidden
+    /// until their tab is in front again. In memory only.
+    pub peeks: HashMap<PeekOver, Peek>,
     /// The favorite whose web panel is open (`panels.rs`). In memory only.
     pub web_panel: Option<Id>,
     /// Pages in mini windows, in the order they opened. Like the peek, they
@@ -248,24 +291,46 @@ pub struct AppState {
     /// it (`set_folder_open`). `Ctrl+Tab` skips their tabs. In memory only.
     pub closed_folders: HashSet<Id>,
     pub sidebar_visible: bool,
+    /// Where the window is (`EngineEvent::FramePlaced`), or was at the last
+    /// run until it reports: it opens there at the next start.
+    pub placement: Option<WindowPlacement>,
     /// Smart folder accounts of this device (tokens on disk, owner-only).
     pub accounts: crate::smart::Accounts,
     pub smart_status: HashMap<Id, SmartStatus>,
     pub downloads: crate::downloads::Downloads,
-    /// The sidebar as this device would have sent it right after it last
-    /// took one from sync: while what it would send now is still this, the
-    /// device has changed nothing and writes nothing. Not saved.
+    /// The sidebar this device and its sync chain last agreed on: as the
+    /// device would have sent it right after it took one from the chain, or
+    /// as it wrote it. While what it would send now is still this, the
+    /// device has changed nothing and writes nothing; what differs is what
+    /// it changed since, and is merged into a sidebar that arrives
+    /// (`adopt_pull`). Saved, so changes made before a restart count too.
     pub synced_sidebar: Option<SidebarSnapshot>,
+    /// The chain holds what this device has to write away, private
+    /// favorites an earlier version sent (`adopt_pull`): the next round
+    /// writes the sidebar even if it is the one agreed on. Saved, so a
+    /// write that failed before a restart is still made: the chain's
+    /// version counts as taken, and is not pulled again.
+    pub sidebar_write_due: bool,
+    /// The archive's records this device and its sync chain last agreed
+    /// on (`magnetite_core::archive::Key`): what was added or removed here
+    /// since is what differs from them (`adopt_archive`). Saved.
+    pub synced_archive: Option<Vec<magnetite_core::archive::Key>>,
     /// The tabs open on the chain's other devices, as of the last sync.
     /// Not saved.
     pub device_tabs: Vec<crate::devices::RemoteTab>,
     /// Nothing was saved in this data folder before this start. Not saved.
     pub first_start: bool,
+    /// Magnetite's pages are dark (`prefers-color-scheme`), as the sidebar
+    /// last reported: the system's mode while the colour mode follows it
+    /// (`dark`). Saved, so the next start begins with it.
+    pub pages_dark: bool,
     /// Spaces kept on this device alone ("Only on this device"). The
     /// device's own choice, never synced: such a space is not sent
     /// (`sidebar_for_sync`), and a sidebar that arrives leaves it as it is
     /// (`adopt_sidebar`). A profile that only such spaces use stays with
-    /// them (`unsynced_profiles`).
+    /// them (`unsynced_profiles`). A deleted one stays listed while the
+    /// archive holds tabs of it, so they do not sync either
+    /// (`delete_space`).
     pub unsynced_spaces: BTreeSet<Id>,
     /// Profiles deleted on this device, oldest first. The device's own
     /// memory, never synced: a deleted profile is not taken back from
@@ -290,6 +355,13 @@ pub struct AppState {
     /// and one per tab. Not saved, never synced, and each is dropped once
     /// nothing runs in it (`release_private_profiles`).
     pub private_profiles: BTreeSet<Id>,
+    /// Private profiles dropped from the list (`prune_private_profiles`)
+    /// whose in-memory contexts the engine has yet to let go of: handed on
+    /// by `release_private_profiles`. Not saved.
+    pub pruned_private: Vec<Id>,
+    /// Private profiles just made (`new_profile`) that no command has given
+    /// to anything yet: pruning spares them until one does. Not saved.
+    pub fresh_private: BTreeSet<Id>,
     path: PathBuf,
     saver: persist::Saver,
 }
@@ -326,11 +398,11 @@ impl AppState {
             sidebar_visible: self.sidebar_visible,
             archive_count: self.archive.len(),
             device_tabs: &self.device_tabs,
-            history_count: self.history.len(),
+            history_count: self.history.count(&self.shown_history_profile()),
             panes: self.visible_panes(),
             split: self.visible_split(),
             splits: self.live_splits().collect(),
-            peek: self.peek.as_ref(),
+            peek: self.peek(),
             web_panel: self.web_panel.as_deref(),
             switcher: self.switcher.as_ref(),
             settings: &self.settings,
@@ -389,7 +461,11 @@ impl AppState {
     pub fn pins_mut(&mut self, profile: &str) -> &mut Vec<String> {
         let shown = self.settings.pinned_extensions.clone();
         for p in &self.sidebar.profiles {
-            if !p.is_default && !p.ephemeral && !self.private_profiles.contains(&p.id) {
+            if !p.is_default
+                && !p.ephemeral
+                && !p.isolated
+                && !self.private_profiles.contains(&p.id)
+            {
                 let own = self.settings.profile_pins.entry(p.id.clone());
                 own.or_insert_with(|| shown.clone());
             }
@@ -439,11 +515,24 @@ impl AppState {
         (byte(c.red) << 16) | (byte(c.green) << 8) | byte(c.blue)
     }
 
-    /// Mix the active space accent into the base graphite, as much as
-    /// Settings → Appearance says (8% unless changed), keeping every space's
-    /// chrome at the same lightness.
+    /// Whether the window is dark: as chosen in Settings → Appearance, or
+    /// as the system's mode, which the pages see.
+    pub fn dark(&self) -> bool {
+        match self.settings.appearance.color_mode {
+            ColorMode::System => self.pages_dark,
+            ColorMode::Light => false,
+            ColorMode::Dark => true,
+        }
+    }
+
+    /// Mix the active space accent into the base colour, graphite or paper
+    /// (`dark`), as much as Settings → Appearance says (8% unless
+    /// changed), keeping every space's chrome at the same lightness. The
+    /// bases are `--bg` in `index.css`.
     pub fn chrome_rgb(&self) -> u32 {
-        const BASE: (f32, f32, f32) = (27.0, 27.0, 30.0); // #1b1b1e
+        const DARK: (f32, f32, f32) = (27.0, 27.0, 30.0); // #1b1b1e
+        const LIGHT: (f32, f32, f32) = (244.0, 243.0, 240.0); // #f4f3f0
+        let base = if self.dark() { DARK } else { LIGHT };
         let accent = self.space(&self.active_space).and_then(|s| s.accent);
         // At most 30, so the cast is exact.
         #[allow(clippy::cast_precision_loss)]
@@ -457,11 +546,11 @@ impl AppState {
         let mix = |base: f32, accent: f32| base * (1.0 - tint) + accent * 255.0 * tint;
         let (r, g, b) = match accent {
             Some(c) => (
-                mix(BASE.0, c.red),
-                mix(BASE.1, c.green),
-                mix(BASE.2, c.blue),
+                mix(base.0, c.red),
+                mix(base.1, c.green),
+                mix(base.2, c.blue),
             ),
-            None => BASE,
+            None => base,
         };
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let ch = |v: f32| v.round().clamp(0.0, 255.0) as u32;
@@ -512,6 +601,9 @@ mod tests {
             name: "Work".into(),
             is_default: false,
             ephemeral: false,
+            isolated: false,
+            color: None,
+            other: magnetite_core::Other::new(),
         });
         assert_eq!(s.pins("work"), ids(&["ours"]));
         assert!(s.follow_chromium_pins("work", ids(&["vault"])));

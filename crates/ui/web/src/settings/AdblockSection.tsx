@@ -40,7 +40,7 @@ export function AdblockChoice({ info, reload }: { info: Info; reload: () => void
       />
       </Group>
       {adblock.enabled && (
-        <Group title={t("adblock.lists.title")} hint={t("adblock.lists.hint")}>
+        <Group title={t("adblock.lists.title")} hint={t("adblock.lists.hint")} help={t("adblock.lists.hint_help")}>
           {adblock.lists.length === 0 && <p className="set-row set-hint" style={{ color: "var(--warn)", marginTop: 0 }}>{t("adblock.lists.none_chosen")}</p>}
           {info.adblock.lists.map((l) => {
             const on = adblock.lists.includes(l.id);

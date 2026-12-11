@@ -11,14 +11,6 @@ export type ImageSlot = "empty" | "sidebar";
 /** Address of space `space`'s stored image for `slot`; `stamp` changes with every new image. */
 export const userImageUrl = (slot: ImageSlot, space: Id, stamp: number) => `/user-images/${slot}-${space}?v=${stamp}`;
 
-/** Fine white noise, the same for every space. */
-const GRAIN = `url("data:image/svg+xml,${encodeURIComponent(
-  "<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'>" +
-    "<filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/>" +
-    "<feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0.7 0 0 0 0'/></filter>" +
-    "<rect width='100%' height='100%' filter='url(#n)' opacity='0.22'/></svg>",
-)}")`;
-
 /** `c` with its hue turned by `degrees`, as CSS with `alpha`. */
 function turned(c: Color | undefined, degrees: number, alpha: number): string {
   const { red: r, green: g, blue: b } = c ?? DEFAULT_ACCENT;
@@ -38,9 +30,9 @@ const patch = (colour: string, at: string, size: string) => `radial-gradient(${s
  * A part of the window that paints its own background: the sidebar (docked
  * or floating), the frame around the pages, the top bar.
  */
-export type WindowPart = "sidebar" | "frame" | "topbar" | "devbar";
+export type WindowPart = "sidebar" | "frame" | "topbar" | "devbar" | "cookiebar";
 
-/** How far above the developer bar the window begins: the top bar's height while it is on (`--above`, set by the bar). */
+/** How far above the developer bar or the cookie bar the window begins: the height of the bars above it (`--above`, set by the bar). */
 const ABOVE = "var(--above, 0px)";
 
 /** The window's width and height on this page (`--win-w` and `--win-h` are the app's, in window points; `--zoom` is the text size). */
@@ -56,13 +48,13 @@ const WINDOW_SIZE = `${WINDOW_W} ${WINDOW_H}`;
  * that its tiles count from the window's top left corner everywhere; a
  * percentage places a tile against the part's far edge, and a whole tile
  * more or less changes nothing, so "100% minus the window's size" is the
- * window's near edge. The frame and the developer bar are on the far side
- * from the sidebar; the top bar spans the window.
+ * window's near edge. The frame, the developer bar and the cookie bar are
+ * on the far side from the sidebar; the top bar spans the window.
  */
 function placement(part: WindowPart, side: SidebarSide): { anchor: string; grain: string } {
   const right = part !== "topbar" && (part === "sidebar") === (side === "right");
   const [x, grainX] = right ? ["right", `calc(100% - ${WINDOW_W})`] : ["left", "0"];
-  const [y, grainY] = part === "topbar" ? ["top", "0"] : part === "devbar" ? [ABOVE, ABOVE] : ["bottom", `calc(100% - ${WINDOW_H})`];
+  const [y, grainY] = part === "topbar" ? ["top", "0"] : part === "devbar" || part === "cookiebar" ? [ABOVE, ABOVE] : ["bottom", `calc(100% - ${WINDOW_H})`];
   return { anchor: `${x} ${y}`, grain: `${grainX} ${grainY}` };
 }
 
@@ -80,7 +72,8 @@ export function windowBackground(part: WindowPart, chrome: string, space: Id, lo
   // The grain repeats; the effect's layers under it span the window once.
   const effect = (...images: string[]): CSSProperties => ({
     ...flat,
-    backgroundImage: [GRAIN, ...images].join(", "),
+    // The grain is light or dark with the page (`--grain` in index.css).
+    backgroundImage: ["var(--grain)", ...images].join(", "),
     backgroundRepeat: ["repeat", ...images.map(() => "no-repeat")].join(", "),
     backgroundSize: ["auto", ...images.map(() => WINDOW_SIZE)].join(", "),
     backgroundPosition: [at.grain, ...images.map(() => at.anchor)].join(", "),

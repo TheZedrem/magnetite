@@ -22,7 +22,7 @@
   "updates": {
     "label": "Updates",
     "idle": "Noch nicht geprüft.",
-    "unavailable": "Dieser Build aktualisiert sich nicht selbst, weil er keinen Release-Schlüssel hat. Updates gibt es mit dem nächsten Release auf der Projektseite.",
+    "unavailable": "Dieser Build aktualisiert sich nicht selbst, weil er keinen Release-Schlüssel hat. Updates gibt es auf <link:website>www.magnetitebrowser.org</link>.",
     "system": "Neue Versionen von Magnetite kommen über die Updates deines Systems (dnf, apt oder das Software-Center). Sobald eine installiert ist, bietet Magnetite einen Neustart an.",
     "checking": "Wird geprüft …",
     "up_to_date": "Magnetite ist auf dem neuesten Stand. Zuletzt geprüft: {when}.",
@@ -37,7 +37,8 @@
     "how_to": "Update-Anleitung",
     "check_now": "Jetzt prüfen",
     "auto": "Automatisch nach Updates suchen",
-    "auto_hint": "Beim Start und einmal täglich fragt Magnetite auf der Release-Seite des Projekts bei GitHub nach einer neuen Version – ohne Kennungen und ohne Nutzungsdaten. Bevor Magnetite ein Update installiert, prüft es dieses anhand des Release-Manifests, das mit dem Schlüssel des Projekts signiert ist."
+    "auto_hint": "Sucht beim Start und danach alle fünf Stunden nach einer neuen Version.",
+    "auto_hint_help": "Magnetite fragt auf der Release-Seite des Projekts bei GitHub nach – ohne Kennungen und ohne Nutzungsdaten. Bevor Magnetite ein Update installiert, prüft es dieses anhand des Release-Manifests, das mit dem Schlüssel des Projekts signiert ist."
   },
   "system_dialog": {
     "title": "Magnetite {version} ist verfügbar",

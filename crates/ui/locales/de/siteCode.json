@@ -12,7 +12,8 @@
   "remove": "Code für {site} entfernen",
   "remove_this": "Code für diese Website entfernen",
   "not_saved": "Nicht gespeichert: {reason}",
-  "intro": "CSS wirkt sofort nach dem Speichern auf offene Seiten der Website; JavaScript läuft jedes Mal, nachdem eine ihrer Seiten geladen wurde. Eine Website umfasst auch ihre Subdomains. Der Code läuft als Teil der Seite und kann alles darauf lesen und ändern. Füge daher nur Code hinzu, den du verstehst. Er bleibt auf diesem Computer.",
+  "intro": "CSS und JavaScript für die Seiten einer Website. Der Code kann alles auf der Seite lesen und ändern: Füge nur Code hinzu, den du verstehst.",
+  "intro_help": "CSS wirkt sofort nach dem Speichern auf offene Seiten der Website; JavaScript läuft jedes Mal, nachdem eine ihrer Seiten geladen wurde. Eine Website umfasst auch ihre Subdomains. Der Code bleibt auf diesem Computer.",
   "full": "Es werden höchstens {max} Websites gespeichert.",
   "add": "Website hinzufügen"
 }

@@ -166,9 +166,11 @@ impl AppState {
             }),
             profile_id,
             shortcut: None,
+            auto_archive_hours: None,
             pinned: vec![],
             today: vec![],
             bookmarks: vec![],
+            other: magnetite_core::Other::new(),
         });
         self.private_space = Some(id.clone());
         self.private_home = self.window;
@@ -184,6 +186,9 @@ impl AppState {
             name: magnetite_ui::t!("app.names.private").into(),
             is_default: false,
             ephemeral: true,
+            isolated: false,
+            color: None,
+            other: magnetite_core::Other::new(),
         });
         self.private_profiles.insert(id.clone());
         id
@@ -210,9 +215,8 @@ impl AppState {
         let mut contents: Vec<ContentId> =
             tabs.iter().filter_map(|t| self.archive_tab(t)).collect();
         let private = |profile: &str| self.private_profiles.contains(profile);
-        let peeks = (self.peek.iter()).chain(self.views.values().filter_map(|v| v.peek.as_ref()));
         contents.extend(
-            peeks
+            (self.peeks.values())
                 .chain(self.minis.iter())
                 .filter(|p| private(&p.profile))
                 .map(|p| p.content),
@@ -232,9 +236,11 @@ impl AppState {
 
     /// The profiles of the private space that nothing runs in any more (a
     /// closed tab's, all of them once the space is closed) are dropped from
-    /// the list. Returns them, for the engine to drop their data.
+    /// the list. Returns them, and the private profiles dropped since the
+    /// last call (`prune_private_profiles`), for the engine to drop their
+    /// data.
     pub fn release_private_profiles(&mut self) -> Vec<Id> {
-        let unused: Vec<Id> = (self.private_profiles.iter())
+        let mut unused: Vec<Id> = (self.private_profiles.iter())
             .filter(|id| !self.profile_in_use(id))
             .cloned()
             .collect();
@@ -242,6 +248,7 @@ impl AppState {
             self.private_profiles.remove(id);
             self.sidebar.profiles.retain(|p| &p.id != id);
         }
+        unused.append(&mut self.pruned_private);
         unused
     }
 
@@ -309,7 +316,7 @@ mod tests {
         let ui = serde_json::to_value(s.ui_state(&[])).unwrap();
         assert!(ui["private_space"].is_null());
         assert!(!ui["sidebar"].to_string().contains("secret"));
-        assert_eq!(s.search("secret").len(), 0);
+        assert_eq!(s.search("secret").results.len(), 0);
         assert_eq!(s.window_for_space(&private), ShowIn::Here);
 
         // Going to it there moves it over; the window it was in goes on
@@ -427,7 +434,7 @@ mod tests {
         assert!(ui["private_space"].is_null());
         assert!(!ui["sidebar"].to_string().contains("secret"));
         assert!(s.listed_spaces().all(|sp| sp.id != private));
-        assert_eq!(s.search("secret").len(), 0);
+        assert_eq!(s.search("secret").results.len(), 0);
         // Still open: the tab and its profile are in use.
         assert!(s.in_private_space(&tab));
         assert_eq!(s.release_private_profiles(), [] as [String; 0]);
@@ -436,7 +443,7 @@ mod tests {
         assert_eq!(s.open_private_space(false), private);
         assert!(s.listed_spaces().any(|sp| sp.id == private));
         assert_eq!(s.ui_state(&[]).private_space, Some(private.as_str()));
-        assert_eq!(s.search("secret").len(), 1);
+        assert_eq!(s.search("secret").results.len(), 1);
     }
 
     #[test]
@@ -484,20 +491,23 @@ mod tests {
         let of_two = s.profile_for_tab(&two).unwrap();
         s.runtime.entry(two.clone()).or_default().content = Some(7);
         s.content_to_tab.insert(7, two);
-        s.peek = Some(Peek {
-            content: 8,
-            url: "https://example.org/peek".into(),
-            title: String::new(),
-            runtime: TabRuntime::default(),
-            profile: of_two,
-        });
+        s.peeks.insert(
+            s.peek_over(),
+            Peek {
+                content: 8,
+                url: "https://example.org/peek".into(),
+                title: String::new(),
+                runtime: TabRuntime::default(),
+                profile: of_two,
+            },
+        );
         let mut closed = s.close_private_space();
         closed.sort_unstable();
         assert_eq!(closed, [7, 8]);
         assert_eq!(s.active_space, first);
         assert!(s.private_space.is_none() && s.archive.is_empty());
         // The engine reports the peek closed; then its profile goes too.
-        s.peek = None;
+        s.peeks.clear();
         assert_eq!(s.release_private_profiles().len(), 2);
         assert_eq!(s.sidebar.profiles.len(), profiles);
         assert!(s.private_profiles.is_empty());
@@ -613,7 +623,7 @@ mod tests {
             s.archive_tab(&t.id);
         }
         s.open_window(2);
-        s.peek = Some(page(9, &of_tab));
+        s.peeks.insert(s.peek_over(), page(9, &of_tab));
         s.enter(1);
         assert!(!s.release_private_profiles().contains(&of_tab));
         assert_eq!(s.close_private_space(), [9]);

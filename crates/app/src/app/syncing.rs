@@ -1,14 +1,26 @@
 //! Sync as the app sees it: starting or joining a chain, each round, and
 //! what its outcomes change.
 
+use std::time::{Duration, Instant};
+
 use magnetite_engine::Engine;
 
 use crate::devices::{DEVICES, Me, RemoteTab};
+use crate::lock;
 use crate::state::{SyncSettings, now};
 use crate::sync::{self, Job, Outcome, SyncClient};
-use crate::url_policy;
 
 use super::{MagnetiteApp, global};
+
+/// The shortest time between two rounds run again because another device
+/// wrote first.
+const SYNC_AGAIN_EVERY: Duration = Duration::from_secs(10);
+
+/// When a round was last run again because another device wrote first.
+#[derive(Default)]
+pub(super) struct SyncPace {
+    again: Option<Instant>,
+}
 
 impl MagnetiteApp {
     pub(super) fn sync_client(&self) -> &SyncClient {
@@ -78,11 +90,16 @@ impl MagnetiteApp {
                 taken: s.settings.sync.taken.clone(),
                 applied: s.settings.sync.applied.clone(),
             };
+            let archive = s.archive_for_sync();
             Some(Job::Sync {
                 me,
-                sidebar_unchanged: s.synced_sidebar.as_ref() == Some(&snapshot),
+                sidebar_unchanged: !s.sidebar_write_due
+                    && s.synced_sidebar.as_ref() == Some(&snapshot),
                 snapshot: Box::new(snapshot),
                 settings: Box::new(s.settings.clone()),
+                archive_unchanged: s.synced_archive.as_ref()
+                    == Some(&magnetite_core::archive::keys(&archive)),
+                archive,
             })
         });
         if let Some(job) = job {
@@ -110,16 +127,21 @@ impl MagnetiteApp {
                     sy.last_error = None;
                     sy.started_here = created;
                     s.synced_sidebar = None;
+                    s.synced_archive = None;
                 });
                 self.push_state(engine);
                 self.sync_now();
             }
-            Outcome::Pushed { versions, .. } => {
+            Outcome::Pushed { versions, agreed } => {
                 self.with_state(|s| {
                     for (name, v) in versions {
                         // A stored version never goes down (rollback protection).
                         let known = s.settings.sync.versions.entry(name).or_insert(0);
                         *known = (*known).max(v);
+                    }
+                    if let Some(agreed) = agreed {
+                        s.synced_sidebar = Some(*agreed);
+                        s.sidebar_write_due = false;
                     }
                     s.settings.sync.last_sync_at = Some(now());
                     s.settings.sync.last_error = None;
@@ -130,8 +152,17 @@ impl MagnetiteApp {
                 sidebar,
                 settings,
                 versions,
+                agreed,
             } => {
-                let contents = self.with_state(|s| s.adopt_pull(sidebar, settings, versions));
+                let (contents, write) = self.with_state(|s| {
+                    // Before `sidebar_to_write`: a sidebar written while the
+                    // settings arrived is what the chain holds now.
+                    if let Some(agreed) = agreed {
+                        s.synced_sidebar = Some(*agreed);
+                    }
+                    let contents = s.adopt_pull(sidebar, settings, versions);
+                    (contents, s.sidebar_to_write())
+                });
                 for c in contents {
                     engine.close_content(c);
                 }
@@ -145,6 +176,58 @@ impl MagnetiteApp {
                 // Shows what is open already; nothing new loads (`adopt_pull`).
                 self.present(engine);
                 self.push_state(engine);
+                // What this device changed meanwhile was merged in: the
+                // chain gets it now, not with the next round in minutes.
+                if write {
+                    self.sync_now();
+                }
+            }
+            Outcome::Archive {
+                pulled,
+                agreed,
+                version,
+            } => {
+                let write = self.with_state(|s| {
+                    if let Some(v) = version {
+                        // A stored version never goes down (rollback protection).
+                        let known = s
+                            .settings
+                            .sync
+                            .versions
+                            .entry(sync::ARCHIVE.into())
+                            .or_insert(0);
+                        *known = (*known).max(v);
+                    }
+                    if let Some(agreed) = agreed {
+                        s.synced_archive = Some(agreed);
+                    }
+                    // What was closed or brought back here meanwhile is
+                    // merged in, and written right after.
+                    let merged = pulled.is_some();
+                    if let Some(remote) = pulled {
+                        s.adopt_archive(*remote);
+                    }
+                    merged && s.archive_to_write()
+                });
+                self.push_state(engine);
+                if write {
+                    self.sync_now();
+                }
+            }
+            // Read what the other device wrote, then write. Not without
+            // end, should a server keep saying so.
+            Outcome::Behind => {
+                let again = {
+                    let mut pace = lock(&self.sync_pace);
+                    let again = (pace.again).is_none_or(|at| at.elapsed() >= SYNC_AGAIN_EVERY);
+                    if again {
+                        pace.again = Some(Instant::now());
+                    }
+                    again
+                };
+                if again {
+                    self.sync_now();
+                }
             }
             Outcome::Devices {
                 tabs,
@@ -208,6 +291,7 @@ impl MagnetiteApp {
                 self.with_state(|s| {
                     s.settings.sync = SyncSettings::default();
                     s.synced_sidebar = None;
+                    s.synced_archive = None;
                     s.device_tabs.clear();
                 });
                 self.push_state(engine);
@@ -229,31 +313,13 @@ impl MagnetiteApp {
         }
     }
 
-    /// Open `tab` of another device as a Today tab of its space (the space
-    /// in front if this device does not have that one) and note it as taken,
-    /// so its device closes it. `background`: unread, behind the tab in front.
-    fn take_device_tab(&self, engine: &Engine, tab: &RemoteTab, background: bool) {
-        let opened = self.with_state(|s| {
-            // The round lists none this device does not open (`devices`);
-            // checked again here, where the address is opened.
-            if !url_policy::allowed(&tab.url, url_policy::Source::Stored) {
-                return None;
-            }
-            s.settings.sync.taken.push(tab.id.clone());
-            let space = s.device_tab_space(tab.space.as_ref());
-            let title = if tab.title.is_empty() {
-                &tab.url
-            } else {
-                &tab.title
-            };
-            let id = s.new_today_tab(&space, &tab.url, title);
-            if background && let Some(t) = s.find_tab_mut(&id) {
-                t.unread = true;
-            }
-            Some((space, id))
-        });
+    /// Take `tab` of another device over (`AppState::take_device_tab`). A
+    /// clicked one comes to the front; one `sent` here stays behind the tab
+    /// in front.
+    fn take_device_tab(&self, engine: &Engine, tab: &RemoteTab, sent: bool) {
+        let opened = self.with_state(|s| s.take_device_tab(tab, sent));
         if let Some((space, id)) = opened
-            && !background
+            && !sent
         {
             if self.with_state(|s| s.active_space != space) {
                 self.activate_space(engine, &space);

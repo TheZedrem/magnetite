@@ -1,29 +1,18 @@
 {
   "space": {
-    "label": "Space",
-    "hint": "Every space has bookmarks of its own. They show in the sidebar's bookmarks view of that space.",
+    "label": "Manage bookmarks in",
+    "hint_help": "Every space has bookmarks of its own. The sidebar's bookmarks view lists them under the name of the space.",
     "pick_label": "Space whose bookmarks show"
-  },
-  "of_space": {
-    "title": "Bookmarks in {space}",
-    "hint": "Saved addresses of this space, apart from its tabs."
   },
   "none": "No bookmarks",
   "count_one": "{count} bookmark",
   "count_other": "{count} bookmarks",
-  "delete": {
-    "hint": "Deleting removes all of them, folders included. It cannot be undone.",
-    "confirm": "Click again to delete",
-    "button": "Delete bookmarks…",
-    "done_one": "{count} bookmark deleted.",
-    "done_other": "{count} bookmarks deleted."
-  },
   "pinned": {
     "label": "Add pinned tabs to bookmarks",
-    "hint": "{pinned} Copy keeps them pinned. Move closes them after: they are bookmarks then, and in the archive. Folders come along; smart folders do not.",
-    "none": "This space has no pinned tabs.",
-    "count_one": "{count} pinned tab.",
-    "count_other": "{count} pinned tabs.",
+    "hint_one": "{count} pinned tab in {space}. Copy keeps it pinned, Move closes it.",
+    "hint_other": "{count} pinned tabs in {space}. Copy keeps them pinned, Move closes them.",
+    "hint_help": "A moved tab is a bookmark then, and stays in the archive. Folders of pinned tabs become folders of bookmarks; smart folders are left out. A tab that is a bookmark already is not added again.",
+    "none": "{space} has no pinned tabs.",
     "move": "Move…",
     "move_confirm": "Click again to move",
     "added_one": "{count} bookmark added",
@@ -34,5 +23,14 @@
     "copied": "{added}.",
     "moved": "{added}; {closed}."
   },
-  "as_file": "As a file"
+  "delete": {
+    "label": "Delete bookmarks",
+    "hint_one": "The {count} bookmark in {space}, folders included. This cannot be undone.",
+    "hint_other": "All {count} bookmarks in {space}, folders included. This cannot be undone.",
+    "none": "{space} has no bookmarks.",
+    "confirm": "Click again to delete",
+    "button": "Delete…",
+    "done_one": "{count} bookmark deleted.",
+    "done_other": "{count} bookmarks deleted."
+  }
 }

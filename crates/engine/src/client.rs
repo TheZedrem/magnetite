@@ -38,6 +38,12 @@ fn page_asks_for_app(kind: Kind, frame: Option<&Frame>, url: Option<&CefString>)
     asks
 }
 
+/// Whether `url` is a `file:` address.
+fn is_local_file(url: &str) -> bool {
+    url.get(..5)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:"))
+}
+
 /// Our own UI asks with the app's trust; everything else is a page.
 fn url_source(kind: Kind) -> UrlSource {
     if matches!(kind, Kind::Sidebar | Kind::TopBar | Kind::Overlay) {
@@ -69,7 +75,7 @@ wrap_client! {
             Some(MagnetiteCommandHandler::new(self.kind))
         }
         fn focus_handler(&self) -> Option<FocusHandler> {
-            matches!(self.kind, Kind::Content | Kind::DevTools).then(MagnetiteFocusHandler::new)
+            Some(MagnetiteFocusHandler::new(self.kind))
         }
         fn permission_handler(&self) -> Option<PermissionHandler> {
             (self.kind == Kind::Content).then(MagnetitePermissionHandler::new)
@@ -88,6 +94,9 @@ wrap_client! {
         }
         fn dialog_handler(&self) -> Option<DialogHandler> {
             Some(crate::downloads::MagnetiteDialogHandler::new())
+        }
+        fn find_handler(&self) -> Option<FindHandler> {
+            (self.kind == Kind::Content).then(crate::find::MagnetiteFindHandler::new)
         }
         fn on_process_message_received(
             &self,
@@ -123,6 +132,15 @@ wrap_client! {
                 let reported = msg.argument_list().map(|a| CefString::from(&a.string(0)).to_string()).unwrap_or_default();
                 Engine::global().on_protected_report(browser.as_deref(), frame, &reported);
                 return 1;
+            }
+            // Magnetite's CEF: an extension pinned, removed or activated the
+            // page's tab (`pinning.rs`).
+            if self.kind == Kind::Content
+                && source_process == ProcessId::BROWSER
+                && let Some(msg) = message.as_ref()
+                && let Some(handled) = Engine::global().on_extension_message(browser.as_deref(), msg)
+            {
+                return handled.into();
             }
             let router = Engine::global().lock().router.clone();
             match router {
@@ -180,7 +198,7 @@ wrap_display_handler! {
             if frame.is_some_and(|f| f.is_main() == 0) { return; }
             let engine = Engine::global();
             if let Some(id) = engine.content_id_for(browser.as_deref()) {
-                let url = url.map(CefString::to_string).unwrap_or_default();
+                let url = shown_address(browser.as_deref(), url.map(CefString::to_string).unwrap_or_default());
                 engine.update_mini_address(id, &url);
                 engine.emit(EngineEvent::UrlChanged { id, url });
             }
@@ -252,6 +270,21 @@ wrap_display_handler! {
     }
 }
 
+/// `url`, the address `browser`'s page loaded from, as the page shows it: a
+/// page shown as its source keeps `view-source:` in front. Without it, a tab
+/// loaded again from its address (after an unload, at the next start) would
+/// show the page instead of its source.
+fn shown_address(browser: Option<&Browser>, url: String) -> String {
+    let shown = browser
+        .and_then(ImplBrowser::host)
+        .and_then(|h| h.visible_navigation_entry())
+        .map(|e| CefString::from(&e.display_url()).to_string());
+    match shown {
+        Some(shown) if shown.strip_prefix("view-source:") == Some(url.as_str()) => shown,
+        _ => url,
+    }
+}
+
 /// First entry of a CEF string list (see `strings`).
 pub(crate) fn first_string(list: &mut CefStringList) -> Option<String> {
     strings(list).into_iter().next()
@@ -294,12 +327,12 @@ wrap_life_span_handler! {
             target_url: Option<&CefString>,
             _target_frame_name: Option<&CefString>,
             target_disposition: WindowOpenDisposition,
-            _user_gesture: ::std::os::raw::c_int,
+            user_gesture: ::std::os::raw::c_int,
             _popup_features: Option<&PopupFeatures>,
             _window_info: Option<&mut WindowInfo>,
             _client: Option<&mut Option<Client>>,
             _settings: Option<&mut BrowserSettings>,
-            _extra_info: Option<&mut Option<DictionaryValue>>,
+            extra_info: Option<&mut Option<DictionaryValue>>,
             _no_javascript_access: Option<&mut ::std::os::raw::c_int>,
         ) -> ::std::os::raw::c_int {
             crate::trace(&format!("popup asked: disposition {}", target_disposition.get_raw()));
@@ -309,8 +342,9 @@ wrap_life_span_handler! {
             if popup_id == crate::content::EXTENSION_TAB_POPUP {
                 let url = target_url.map(CefString::to_string).unwrap_or_default();
                 let background = target_disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB;
+                let wishes = crate::content::extension_tab_wishes(extra_info);
                 let taken = self.kind == Kind::Content
-                    && Engine::global().expect_extension_tab(browser.as_deref(), url, background);
+                    && Engine::global().expect_extension_tab(browser.as_deref(), url, background, wishes);
                 return i32::from(!taken);
             }
             // What was expected of an earlier popup that never came.
@@ -326,8 +360,19 @@ wrap_life_span_handler! {
                 return 0;
             }
             let url = target_url.map(CefString::to_string).unwrap_or_default();
-            // A tab the page opens in front is the page's own popup, shown
-            // as a tab: the page gets its window (`expect_page_tab`).
+            // A link the page opens in front to a site a rule opens as an
+            // isolated tab: that, and no window of the page's. Any other tab
+            // the page opens in front is the page's own popup, shown as a
+            // tab: the page gets its window (`expect_page_tab`).
+            if self.kind == Kind::Content
+                && target_disposition == WindowOpenDisposition::NEW_FOREGROUND_TAB
+                && user_gesture != 0
+                && link_opens_isolated(browser.as_deref(), &url)
+            {
+                let from = Engine::global().content_id_for(browser.as_deref());
+                Engine::global().emit(EngineEvent::OpenIsolatedRequested { url, from, background: Some(false) });
+                return 1;
+            }
             if self.kind == Kind::Content
                 && target_disposition == WindowOpenDisposition::NEW_FOREGROUND_TAB
                 && Engine::global().expect_page_tab(browser.as_deref(), &url)
@@ -382,12 +427,24 @@ wrap_life_span_handler! {
 
 // A page got keyboard focus (clicked into, tabbed into): in split view that
 // page becomes the active tab. Docked DevTools count as their page, so keys
-// typed there act on it and not on the pane focused before.
+// typed there act on it and not on the pane focused before. On Linux the top
+// bar and the developer bar (both `Kind::TopBar`) do not keep the keyboard;
+// other kinds are left alone.
 wrap_focus_handler! {
-    struct MagnetiteFocusHandler {}
+    struct MagnetiteFocusHandler {
+        kind: Kind,
+    }
     impl FocusHandler {
         fn on_got_focus(&self, browser: Option<&mut Browser>) {
             let engine = Engine::global();
+            // The bars have nothing to type in (`page_keyboard.rs`).
+            #[cfg(target_os = "linux")]
+            if self.kind == Kind::TopBar
+                && let Some(win) = browser.as_deref().and_then(|b| engine.window_of_browser(b.identifier()))
+            {
+                Engine::bar_took_keyboard(win);
+            }
+            if !matches!(self.kind, Kind::Content | Kind::DevTools) { return; }
             let page = engine
                 .content_id_for(browser.as_deref())
                 .or_else(|| engine.devtools_owner(browser.as_deref()));
@@ -401,6 +458,16 @@ wrap_focus_handler! {
                 engine.update_focus_ring(Some(id));
                 #[cfg(target_os = "linux")]
                 engine.keep_web_panel_above(id);
+                // Not from inside the focus change: a window hides, and on
+                // Windows the click that raised the page is done.
+                Engine::post(Box::new(move || {
+                    let engine = Engine::global();
+                    engine.in_window(home, || {
+                        engine.page_took_keyboard();
+                        #[cfg(target_os = "windows")]
+                        engine.keep_web_panel_above(id);
+                    });
+                }));
                 engine.emit(EngineEvent::ContentFocused { id });
             }
         }
@@ -482,11 +549,14 @@ wrap_load_handler! {
                     engine.in_window(win, || engine.update_page_shadows());
                 }
             }
-            // The user's own CSS and JavaScript for the site.
+            // The user's own CSS and JavaScript for the site; a JSON
+            // document in the viewer.
             if self.kind == Kind::Content && frame.is_main() != 0 {
                 let engine = Engine::global();
                 engine.put_site_style(frame);
                 engine.run_site_script(frame);
+                let url = CefString::from(&frame.url()).to_string();
+                engine.show_json_viewer(frame, &shown_address(Some(&*browser), url));
             }
         }
         fn on_load_start(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition_type: TransitionType) {
@@ -510,6 +580,7 @@ wrap_load_handler! {
                     engine.emit_site_state(id);
                     engine.on_media_report(browser.as_deref(), "null");
                     engine.end_captures(id);
+                    engine.end_find_for(id);
                     // Before the page shows anything: the user's own CSS.
                     engine.put_site_style(f);
                 }
@@ -615,6 +686,19 @@ wrap_request_handler! {
                 engine.emit(EngineEvent::OpenUrlRequested { from: Some(id), url, background: false, new_window: false, own_window: false, locked: true, source: UrlSource::Page, context });
                 return 1;
             }
+            // A click to a site a rule opens as an isolated tab: there, and
+            // the page stays where it was. Only GET, as above, and not what
+            // Magnetite itself loads. The decision goes with the event.
+            if self.kind == Kind::Content && user_gesture != 0 && is_redirect == 0 && main
+                && request.as_ref().is_some_and(|r| CefString::from(&r.method()).to_string() == "GET")
+                && let Some(id) = engine.content_id_for(browser.as_deref())
+                && !engine.take_app_load(id)
+                && let Some(url) = request.as_ref().map(|r| CefString::from(&r.url()).to_string())
+                && engine.delegate.link_opens_isolated(engine, id, &url)
+            {
+                engine.emit(EngineEvent::OpenIsolatedRequested { url, from: Some(id), background: Some(false) });
+                return 1;
+            }
             // A page headed for a site of the system's engine changes its
             // engine (`system.rs`) instead of going there. Only GET, as
             // above; a page's popup window and a mini window stay Chromium's.
@@ -626,7 +710,26 @@ wrap_request_handler! {
                 && let Some(id) = engine.content_id_for(browser.as_deref())
                 && !engine.is_mini(id)
             {
+                // Without its tracking parameters, as Chromium would load it.
+                let referrer = CefString::from(&r.referrer_url()).to_string();
+                let url = crate::trackers::navigation_target(&url, &referrer).unwrap_or(url);
                 Engine::post(Box::new(move || Engine::global().change_engine(id, &url)));
+                return 1;
+            }
+            // A page's address loses its tracking parameters before the
+            // page asks for anything, also where a service worker would
+            // answer instead of the site (`trackers.rs`). Redirects are
+            // seen to by the request's own handler.
+            if self.kind == Kind::Content && main && is_redirect == 0
+                && let Some(r) = request.as_ref()
+                && CefString::from(&r.method()).to_string() == "GET"
+                && let Some(id) = engine.content_id_for(browser.as_deref())
+                && let Some(clean) = crate::trackers::navigation_target(
+                    &CefString::from(&r.url()).to_string(),
+                    &CefString::from(&r.referrer_url()).to_string(),
+                )
+            {
+                Engine::post(Box::new(move || Engine::global().content_load_url(id, &clean)));
                 return 1;
             }
             if let Some(r) = engine.lock().router.clone() {
@@ -671,6 +774,17 @@ wrap_request_handler! {
             if target_disposition == WindowOpenDisposition::OFF_THE_RECORD {
                 return 1;
             }
+            let url = target_url.map(CefString::to_string).unwrap_or_default();
+            // A file dropped on a page: Chromium asks for a new tab for it,
+            // one per file. A page hands over only addresses its process may
+            // load (Chromium turns any other into `about:blank#blocked`
+            // first), and a web page's process may load a local file only
+            // once the user dropped it there. A local page may load other
+            // local files, as in Chrome.
+            let source = match url_source(self.kind) {
+                UrlSource::Page if is_local_file(&url) => UrlSource::Drop,
+                source => source,
+            };
             // A new window asked for here is a Shift+click on a link (on
             // macOS that is a popup request instead): it asks for a new
             // window as a page does and so gets a peek. "Open Link in New
@@ -678,8 +792,8 @@ wrap_request_handler! {
             // command opens its mini window itself (`on_context_menu_command`).
             Engine::global().request_open(
                 browser.as_deref(),
-                target_url.map(CefString::to_string).unwrap_or_default(),
-                url_source(self.kind),
+                url,
+                source,
                 target_disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB,
                 target_disposition == WindowOpenDisposition::NEW_WINDOW,
                 false,
@@ -738,7 +852,8 @@ wrap_command_handler! {
             }
             // A window Chromium opened itself (the DevTools of an extension
             // popup): its keys are its own, not commands for our tabs.
-            if self.kind == Kind::Stray { return 0; }
+            // Chromium's find bar in a mini window, run by us, is Chromium's.
+            if self.kind == Kind::Stray || crate::find::chromium_find_running() { return 0; }
             let shortcut = match keys::shortcut_for_chrome_command(command_id) {
                 keys::ChromeCommand::Pass => return 0,
                 keys::ChromeCommand::Drop => return 1,
@@ -791,15 +906,19 @@ wrap_keyboard_handler! {
             // The sidebar's and the top bar's shortcuts run here, not in their pages: the keys are
             // the user's (`keymap.rs`), and a hidden sidebar can still hold
             // focus while Chromium drops input to hidden pages.
-            // The floating sidebar is an overlay window; the other overlays
-            // (the command bar, the capture tool) keep their keys.
+            // The floating sidebar, the floating top bar and the find bar are overlay windows; the
+            // other overlays (the command bar, the capture tool) keep their
+            // keys. The find bar's act on the page it searches.
+            let is = |other: Option<Browser>| {
+                other.is_some_and(|o| browser.as_deref().is_some_and(|b| b.identifier() == o.identifier()))
+            };
             let floating = self.kind == Kind::Overlay
-                && engine.float_sidebar_browser().is_some_and(|float| {
-                    browser.as_deref().is_some_and(|b| b.identifier() == float.identifier())
-                });
-            if matches!(self.kind, Kind::Sidebar | Kind::TopBar) || floating {
+                && (is(engine.float_sidebar_browser()) || is(engine.float_top_bar_browser()));
+            let find_bar = self.kind == Kind::Overlay && is(engine.find_bar_browser());
+            if matches!(self.kind, Kind::Sidebar | Kind::TopBar) || floating || find_bar {
                 let Some(shortcut) = event.and_then(keys::any_shortcut) else { return 0 };
-                engine.emit(EngineEvent::Shortcut { from: None, shortcut });
+                let from = if find_bar { engine.find_page() } else { None };
+                engine.emit(EngineEvent::Shortcut { from, shortcut });
                 return 1;
             }
             if self.kind != Kind::Content { return 0; }
@@ -892,6 +1011,10 @@ impl Engine {
     ) {
         let owner = self.devtools_owner(browser);
         let from = self.content_id_for(browser);
+        // The new page loads with no referrer: where the user came from.
+        if let Some(page) = browser.and_then(ImplBrowser::main_frame) {
+            crate::trackers::remember_opener(&url, &CefString::from(&page.url()).to_string());
+        }
         let locked = from.is_some_and(|id| self.content_lock(id).is_some());
         let context = match from.or(owner) {
             Some(id) => self.content_context(id),
@@ -926,6 +1049,15 @@ impl Engine {
     }
 }
 
+/// Whether the app opens the link to `url` that the user clicked in page
+/// `browser` as an isolated tab (`EngineDelegate::link_opens_isolated`).
+fn link_opens_isolated(browser: Option<&Browser>, url: &str) -> bool {
+    let engine = Engine::global();
+    engine
+        .content_id_for(browser)
+        .is_some_and(|id| engine.delegate.link_opens_isolated(engine, id, url))
+}
+
 /// Same registrable site (Public Suffix List, `sitedata::registrable_domain`).
 pub(crate) fn same_site(a: &str, b: &str) -> bool {
     crate::sitedata::registrable_domain(a) == crate::sitedata::registrable_domain(b)
@@ -934,11 +1066,24 @@ pub(crate) fn same_site(a: &str, b: &str) -> bool {
 /// Command id of "Open Link in Peek" in a page's menu: the first id CEF
 /// leaves to us.
 const OPEN_LINK_IN_PEEK: ::std::os::raw::c_int = sys::cef_menu_id_t::MENU_ID_USER_FIRST as _;
+/// Command id of "Open Link in Isolated Tab", the next one.
+const OPEN_LINK_ISOLATED: ::std::os::raw::c_int = OPEN_LINK_IN_PEEK + 1;
+/// Command id of "Open Image in New Window".
+const OPEN_IMAGE_NEW_WINDOW: ::std::os::raw::c_int = OPEN_LINK_IN_PEEK + 2;
+/// Command id of "Open Image in Peek".
+const OPEN_IMAGE_IN_PEEK: ::std::os::raw::c_int = OPEN_LINK_IN_PEEK + 3;
+
+/// Whether the menu of the page `browser` may offer a peek. The peek and a
+/// web panel go without, since a Shift+click there opens a tab.
+fn menu_may_peek(browser: Option<&Browser>) -> bool {
+    let engine = Engine::global();
+    let page = engine.content_id_for(browser);
+    page.is_some() && page != engine.peek_content() && page != engine.web_panel_content()
+}
 
 /// Put "Open Link in Peek" below "Open Link in New Window" in the menu `m`
 /// of the page `browser`: a Shift+click for the mouse. Chromium has that item
-/// only for a link it can open. The peek and a web panel go without, since a
-/// Shift+click there opens a tab.
+/// only for a link it can open.
 fn add_open_link_in_peek(m: &MenuModel, browser: Option<&Browser>) {
     let Some(new_window) = keys::command_id_for("IDC_CONTENT_CONTEXT_OPENLINKNEWWINDOW") else {
         return;
@@ -946,9 +1091,7 @@ fn add_open_link_in_peek(m: &MenuModel, browser: Option<&Browser>) {
     let Ok(at) = usize::try_from(m.index_of(new_window)) else {
         return;
     };
-    let engine = Engine::global();
-    let page = engine.content_id_for(browser);
-    if page.is_none() || page == engine.peek_content() || page == engine.web_panel_content() {
+    if !menu_may_peek(browser) {
         return;
     }
     m.insert_item_at(
@@ -958,37 +1101,178 @@ fn add_open_link_in_peek(m: &MenuModel, browser: Option<&Browser>) {
     );
 }
 
+/// Put "Open Link in Isolated Tab" below "Open Link in Peek" (or "Open Link
+/// in New Window" where there is no peek item) in the menu `m` of a page.
+fn add_open_link_isolated(m: &MenuModel) {
+    let peek = m.index_of(OPEN_LINK_IN_PEEK);
+    let after = if peek >= 0 {
+        peek
+    } else {
+        match keys::command_id_for("IDC_CONTENT_CONTEXT_OPENLINKNEWWINDOW") {
+            Some(new_window) => m.index_of(new_window),
+            None => return,
+        }
+    };
+    let Ok(at) = usize::try_from(after) else {
+        return;
+    };
+    m.insert_item_at(
+        at + 1,
+        OPEN_LINK_ISOLATED,
+        Some(&CefString::from(magnetite_ui::t!("app.isolated.open_link"))),
+    );
+}
+
+/// Put "Open Image in New Window" and "Open Image in Peek" below Chromium's
+/// "Open Image in New Tab" in the menu `m` of the page `browser`, in the
+/// order of the link items above them. Chromium has that item only for an
+/// image it can open. No peek where `menu_may_peek` says so.
+fn add_open_image_items(m: &MenuModel, browser: Option<&Browser>) {
+    let Some(new_tab) = keys::command_id_for("IDC_CONTENT_CONTEXT_OPENIMAGENEWTAB") else {
+        return;
+    };
+    let Ok(at) = usize::try_from(m.index_of(new_tab)) else {
+        return;
+    };
+    m.insert_item_at(
+        at + 1,
+        OPEN_IMAGE_NEW_WINDOW,
+        Some(&CefString::from(magnetite_ui::t!(
+            "app.page_menu.open_image_new_window"
+        ))),
+    );
+    if menu_may_peek(browser) {
+        m.insert_item_at(
+            at + 2,
+            OPEN_IMAGE_IN_PEEK,
+            Some(&CefString::from(magnetite_ui::t!("app.peek.open_image"))),
+        );
+    }
+}
+
+/// Put "Copy Link Text" below "Copy Link Address" ("Copy Email Address" for a
+/// `mailto:` link, the same command) in the menu `m` of a page, made with
+/// `params`. Chromium has the command (it copies the link's text as the page
+/// shows it) but lists it only in menus opened by touch. An image's link goes
+/// without, as there. A link without text gets it too: CEF does not pass the
+/// text, so it cannot be told apart here, and the item copies an empty text.
+fn add_copy_link_text(m: &MenuModel, params: Option<&ContextMenuParams>) {
+    let (Some(address), Some(text)) = (
+        keys::command_id_for("IDC_CONTENT_CONTEXT_COPYLINKLOCATION"),
+        keys::command_id_for("IDC_CONTENT_CONTEXT_COPYLINKTEXT"),
+    ) else {
+        return;
+    };
+    let Ok(at) = usize::try_from(m.index_of(address)) else {
+        return;
+    };
+    let image = params.is_some_and(|p| p.media_type() == ContextMenuMediaType::IMAGE);
+    if image || m.index_of(text) >= 0 {
+        return;
+    }
+    m.insert_item_at(
+        at + 1,
+        text,
+        Some(&CefString::from(magnetite_ui::t!(
+            "app.page_menu.copy_link_text"
+        ))),
+    );
+}
+
+/// The `view-source:` address "View Page Source" or "View Frame Source"
+/// (`command_id`) in a page's menu made with `params` stands for. The page
+/// item carries the id of Chromium's own View Source command.
+fn view_source_address(command_id: i32, params: &ContextMenuParams) -> Option<String> {
+    let url = if Some(command_id) == keys::command_id_for("IDC_VIEW_SOURCE") {
+        params.page_url()
+    } else if Some(command_id) == keys::command_id_for("IDC_CONTENT_CONTEXT_VIEWFRAMESOURCE") {
+        params.frame_url()
+    } else {
+        return None;
+    };
+    let url = CefString::from(&url).to_string();
+    (!url.is_empty()).then(|| format!("view-source:{url}"))
+}
+
+/// The selected text `params` were made for.
+fn selection_of(params: Option<&ContextMenuParams>) -> String {
+    params
+        .map(|p| CefString::from(&p.selection_text()).to_string())
+        .unwrap_or_default()
+}
+
+/// Name the search engine of Settings → Search in Chromium's "Search Google
+/// for “…”" of the menu `m`; `on_context_menu_command` then searches with
+/// it (`web_search.rs`).
+fn name_search_engine(m: &MenuModel, params: Option<&ContextMenuParams>) {
+    let Some(search) = keys::command_id_for("IDC_CONTENT_CONTEXT_SEARCHWEBFOR") else {
+        return;
+    };
+    if m.index_of(search) < 0 {
+        return;
+    }
+    if let Some(label) = crate::web_search::menu_label(&selection_of(params)) {
+        m.set_label(search, Some(&CefString::from(label.as_str())));
+    }
+}
+
 wrap_context_menu_handler! {
     struct MagnetiteContextMenuHandler {
         kind: Kind,
     }
     impl ContextMenuHandler {
-        /// Our UI pages draw their own menus; CEF's menu there keeps only its
-        /// text editing items (`keep_text_editing`). Pages lose "Open Link in
-        /// Incognito Window", which opens nothing here (`on_open_urlfrom_tab`),
-        /// and gain "Open Link in Peek".
+        /// Our UI pages draw their own menus, also the ones shown as a tab
+        /// (Settings, Downloads): CEF's menu there keeps only its text editing
+        /// items (`keep_text_editing`). Pages lose "Open Link in Incognito
+        /// Window", which opens nothing here (`on_open_urlfrom_tab`), and gain
+        /// "Open Link in Peek" and "Open Link in Isolated Tab", and for an
+        /// image "Open Image in New Window" and "Open Image in Peek". Their
+        /// search item, and that of a page's popup window, names the search
+        /// engine of Settings. Pages and popup windows both get "Copy Link
+        /// Text" for a link.
         fn on_before_context_menu(
             &self,
             browser: Option<&mut Browser>,
             _frame: Option<&mut Frame>,
-            _params: Option<&mut ContextMenuParams>,
+            params: Option<&mut ContextMenuParams>,
             model: Option<&mut MenuModel>,
         ) {
             let Some(m) = model else { return };
+            let page_url = params.as_deref().map(|p| CefString::from(&p.page_url()).to_string()).unwrap_or_default();
             if matches!(self.kind, Kind::Sidebar | Kind::TopBar | Kind::Overlay) {
-                keep_text_editing(m);
+                // These pages are Alloy style: CEF lists the standard items
+                // with its own ids, not Chromium's `IDC_*`, Undo to Select All
+                // as one block.
+                use sys::cef_menu_id_t::{MENU_ID_SELECT_ALL, MENU_ID_UNDO};
+                let editing = MENU_ID_UNDO as i32..=MENU_ID_SELECT_ALL as i32;
+                keep_text_editing(m, |id| editing.contains(&id));
+            } else if self.kind == Kind::Content && crate::router::is_ui_url(&page_url) {
+                // A tab is Chrome style: the items carry Chromium's ids.
+                let editing: Vec<i32> = CHROME_TEXT_EDITING.iter().filter_map(|name| keys::command_id_for(name)).collect();
+                keep_text_editing(m, |id| editing.contains(&id));
             } else if self.kind == Kind::Content {
                 if let Some(incognito) = keys::command_id_for("IDC_CONTENT_CONTEXT_OPENLINKOFFTHERECORD") {
                     m.remove(incognito);
                 }
                 add_open_link_in_peek(m, browser.as_deref());
+                add_open_link_isolated(m);
+                add_open_image_items(m, browser.as_deref());
+            }
+            if matches!(self.kind, Kind::Content | Kind::Stray) {
+                name_search_engine(m, params.as_deref());
+                add_copy_link_text(m, params.as_deref());
             }
         }
         /// "Inspect" in a page's menu opens `DevTools` through us, at the
         /// clicked element, so they dock and get our menu items. "Open Link
         /// in New Window" opens a mini window through us: Chromium would ask
         /// for it just as for a Shift+click (`on_open_urlfrom_tab`). "Open
-        /// Link in Peek" asks for what a Shift+click asks for.
+        /// Link in Peek" asks for what a Shift+click asks for. "Open Image in
+        /// New Window" and "Open Image in Peek" ask for the image's address
+        /// as those two do for a link's. "Search … for"
+        /// asks for a new tab that searches with the engine of Settings,
+        /// where Chromium would search Google. "View Page Source" and "View
+        /// Frame Source" ask for a tab with the `view-source:` address.
         fn on_context_menu_command(
             &self,
             browser: Option<&mut Browser>,
@@ -1000,6 +1284,37 @@ wrap_context_menu_handler! {
             if self.kind == Kind::Content && command_id == OPEN_LINK_IN_PEEK {
                 let Some(url) = params.map(|p| CefString::from(&p.link_url()).to_string()) else { return 0 };
                 Engine::global().request_open(browser.as_deref(), url, UrlSource::Page, false, true, false);
+                return 1;
+            }
+            if self.kind == Kind::Content && matches!(command_id, OPEN_IMAGE_NEW_WINDOW | OPEN_IMAGE_IN_PEEK) {
+                let Some(url) = params.map(|p| CefString::from(&p.source_url()).to_string()) else { return 0 };
+                let peek = command_id == OPEN_IMAGE_IN_PEEK;
+                Engine::global().request_open(browser.as_deref(), url, UrlSource::Page, false, peek, !peek);
+                return 1;
+            }
+            if self.kind == Kind::Content && command_id == OPEN_LINK_ISOLATED {
+                let Some(url) = params.map(|p| CefString::from(&p.link_url()).to_string()) else { return 0 };
+                let from = Engine::global().content_id_for(browser.as_deref());
+                Engine::global().emit(EngineEvent::OpenIsolatedRequested { url, from, background: None });
+                return 1;
+            }
+            // Chromium would give the source a window of its own, and that
+            // window's load is the page's plain address (`adopt_stray` opens
+            // it as one more tab of the page). Chosen by the user like a typed
+            // address, so the address rules for typed input apply. A page's
+            // popup window (`Kind::Stray`) is left out: the app would pick
+            // the profile for an address from no tab of ours.
+            if self.kind == Kind::Content
+                && let Some(url) = params.as_deref().and_then(|p| view_source_address(command_id, p))
+            {
+                Engine::global().request_open(browser.as_deref(), url, UrlSource::Ui, false, false, false);
+                return 1;
+            }
+            if matches!(self.kind, Kind::Content | Kind::Stray)
+                && Some(command_id) == keys::command_id_for("IDC_CONTENT_CONTEXT_SEARCHWEBFOR")
+            {
+                let Some(url) = crate::web_search::menu_address(&selection_of(params.as_deref())) else { return 0 };
+                Engine::global().request_open(browser.as_deref(), url, url_source(self.kind), false, false, false);
                 return 1;
             }
             // A page's popup window (`Kind::Stray`) has the item too.
@@ -1022,17 +1337,25 @@ wrap_context_menu_handler! {
     }
 }
 
-/// Trims the menu of a sidebar, top bar or overlay page to its text editing
-/// items: a text field there gets Cut, Copy and Paste, a selection Copy.
-/// Anywhere else nothing is left, and CEF shows no menu at all.
-fn keep_text_editing(m: &MenuModel) {
-    use sys::cef_menu_id_t::{MENU_ID_SELECT_ALL, MENU_ID_UNDO};
-    // CEF lists its standard items with its own ids, not Chromium's `IDC_*`:
-    // Undo to Select All are one block.
-    let editing = MENU_ID_UNDO as i32..=MENU_ID_SELECT_ALL as i32;
+/// Chromium's names for the text editing items of a Chrome style page's menu.
+const CHROME_TEXT_EDITING: [&str; 8] = [
+    "IDC_CONTENT_CONTEXT_UNDO",
+    "IDC_CONTENT_CONTEXT_REDO",
+    "IDC_CONTENT_CONTEXT_CUT",
+    "IDC_CONTENT_CONTEXT_COPY",
+    "IDC_CONTENT_CONTEXT_PASTE",
+    "IDC_CONTENT_CONTEXT_PASTE_AND_MATCH_STYLE",
+    "IDC_CONTENT_CONTEXT_DELETE",
+    "IDC_CONTENT_CONTEXT_SELECTALL",
+];
+
+/// Trims the menu of one of our UI pages to the items for which `editing`
+/// holds: a text field there gets Cut, Copy and Paste, a selection Copy.
+/// Anywhere else nothing is left, and no menu shows at all.
+fn keep_text_editing(m: &MenuModel, editing: impl Fn(i32) -> bool) {
     let separator = |i| m.type_at(i) == MenuItemType::SEPARATOR;
     for i in (0..m.count()).rev() {
-        if !separator(i) && !editing.contains(&m.command_id_at(i)) {
+        if !separator(i) && !editing(m.command_id_at(i)) {
             m.remove_at(i);
         }
     }
@@ -1065,10 +1388,11 @@ wrap_drag_handler! {
             }
             let regions = regions.map(<[DraggableRegion]>::to_vec).unwrap_or_default();
             let engine = Engine::global();
-            // The developer bar drags nothing: it is no part of the frame's
-            // draggable area (`apply_drag_regions`).
+            // The developer bar and the cookie bar drag nothing: they are no
+            // part of the frame's draggable area (`apply_drag_regions`).
             let id = browser.as_ref().map(|b| b.identifier());
-            if id.is_some() && engine.dev_bar_browser().map(|b| b.identifier()) == id {
+            let bar = |b: Option<Browser>| id.is_some() && b.map(|b| b.identifier()) == id;
+            if bar(engine.dev_bar_browser()) || bar(engine.cookie_bar_browser()) {
                 return;
             }
             // The window whose sidebar or top bar this is, current or not.

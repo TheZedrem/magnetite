@@ -6,13 +6,14 @@
 // They sit in a bar of their own across the top of the page area (`DevBar`).
 import { useEffect, useLayoutEffect, useState } from "react";
 import { windowBackground } from "./backgrounds";
+import { COOKIE_BAR, cookieOffer, topBarAbove } from "./CookieBar";
 import { t } from "./i18n";
 import { record } from "./recorder";
 import { useDismiss } from "./dismiss";
 import { CaptureSetIcon, Check, ClearDataIcon, ConsoleIcon, EmulateIcon, PickerIcon, RecordIcon, RequestsIcon, Reset, ResponsiveIcon, StopIcon, TimezoneIcon } from "./Icons";
 import { Switch } from "./settings/fields";
 import { keysHint } from "./settings/shortcutKeys";
-import { IS_MAC, accentCss, applyAppearance, dockedSide, findTab, hostOf, lookOf, onRecord, send, subscribe, type DevState, type Emulation, type TabItem, type TopBarPopupKind, type UiState } from "./bridge";
+import { IS_LINUX, IS_MAC, accentCss, applyAppearance, dockedSide, findTab, hostOf, lookOf, onRecord, send, subscribe, type DevState, type Emulation, type TabItem, type TopBarPopupKind, type UiState } from "./bridge";
 
 /** The time zones offered, west to east; any other is set from the command bar. */
 export const TIMEZONES: [zone: string, place: string][] = [
@@ -62,8 +63,8 @@ export function showsDevTools(state: UiState, dev: DevState | undefined): dev is
   return (dev.local && state.settings.developer.enabled) || emulationLabels(dev.emulation).length > 0 || dev.responsive || state.recording !== null;
 }
 
-/** The error count as a badge shows it. */
-export function errorCount(n: number): string {
+/** A count as a badge shows it (console errors, a site's unread count). */
+export function countLabel(n: number): string {
   return n > 99 ? "99+" : String(n);
 }
 
@@ -174,7 +175,7 @@ function DevTools({ state, dev, clears, onPanel }: { state: UiState; dev: DevSta
         onClick={() => send({ cmd: "dev_panel", panel: "console" })}
       >
         <ConsoleIcon width={14} height={14} />
-        {dev.errors > 0 && <span className="dev-count">{errorCount(dev.errors)}</span>}
+        {dev.errors > 0 && <span className="dev-count">{countLabel(dev.errors)}</span>}
       </button>
       <button className="dev-btn no-drag" title={`${t("developer.bar.network")}${keysHint(state.keys, "dev_network")}`} aria-label={t("developer.bar.network")} onClick={() => send({ cmd: "dev_panel", panel: "network" })}>
         <RequestsIcon width={14} height={14} />
@@ -259,9 +260,6 @@ function DevName({ item, dev }: { item: TabItem; dev: DevState }) {
 /** The sizes of the bar's pop-ups, in points. */
 const POPUP = { emulate: { width: 300, height: 330 }, timezone: { width: 280, height: 470 } } as const;
 
-/** The top bar's height in window points: the window begins that far above this bar while it is on. */
-const TOP_BAR = 42;
-
 /**
  * The developer bar (magnetite://ui/devbar): across the top of the page
  * area while the page in front has developer tools. The name at its left,
@@ -288,13 +286,18 @@ export function DevBar() {
     const { width, height } = POPUP[kind];
     send({ cmd: "top_bar_popup", popup: kind, dev_bar: true, x: Math.max(8, Math.round(r.right - width)), y: Math.round(r.bottom + 4), width, height });
   };
-  // With the sidebar hidden and no top bar, macOS' window buttons lie over the bar's left end.
-  const buttons = IS_MAC && !state.sidebar_visible && !state.settings.appearance.top_bar;
+  // The cookie bar sits above this one while it shows.
+  const cookieBar = cookieOffer(state) != null;
+  const above = topBarAbove(state) + (cookieBar ? COOKIE_BAR : 0);
+  // With the sidebar hidden and no bar above, macOS' window buttons lie over the bar's left end.
+  const buttons = IS_MAC && !state.sidebar_visible && !state.settings.appearance.top_bar && !cookieBar;
   return (
     <div
       className="devbar"
       data-buttons={buttons || undefined}
-      style={{ ["--space" as string]: accentCss(space?.accent), ["--bg" as string]: state.chrome, ["--above" as string]: state.settings.appearance.top_bar ? `calc(-${TOP_BAR}px / var(--zoom, 1))` : "0px", ...windowBackground("devbar", state.chrome, state.active_space, look, dockedSide(state.settings.appearance), space?.accent) }}
+      // Chromium does not tell which part of the window a press went to (`page_keyboard.rs`).
+      onPointerDownCapture={() => IS_LINUX && send({ cmd: "bar_pressed" })}
+      style={{ ["--space" as string]: accentCss(space?.accent), ["--bg" as string]: state.chrome, ["--above" as string]: `calc(-${above}px / var(--zoom, 1))`, ...windowBackground("devbar", state.chrome, state.active_space, look, dockedSide(state.settings.appearance), space?.accent) }}
     >
       {item && showsDevTools(state, dev) && (
         <div className="dev-row" data-waiting={dev.waiting ? true : undefined}>

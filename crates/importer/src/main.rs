@@ -75,7 +75,7 @@ fn main() -> anyhow::Result<()> {
     };
 
     if cli.summary {
-        let favs: usize = snapshot.favorites.iter().map(|f| f.items.len()).sum();
+        let favs = snapshot.favorites.len();
         eprintln!("{} spaces, {favs} favorites", snapshot.spaces.len());
         for s in &snapshot.spaces {
             let pinned = s

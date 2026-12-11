@@ -326,8 +326,8 @@ impl Engine {
     /// `pos` (screen DIP along the dock's axis), let go or double-clicked
     /// (back to the default size). Let go, the app keeps the size.
     // The divider is a native window on macOS (`mac/chrome.rs`) and
-    // Windows (`win/dividers.rs`).
-    #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+    // Windows (`win/dividers.rs`), else drawn by the page behind the tabs
+    // (`drag_page_divider`).
     pub(crate) fn devtools_divider(&self, id: ContentId, action: DividerAction) {
         let (slot, dock) = {
             let inner = self.lock();
@@ -405,8 +405,14 @@ impl Engine {
             });
             (window, inner.docked.get(&id).and_then(|d| d.window.clone()))
         };
-        let (page, tools) = self.split_slot(id, slot);
-        let page = self.device_rect(id, page);
+        let (page, tools) = if let Some(full) = self.fullscreen_page_rect(id) {
+            // In its own full screen, over its docked DevTools too
+            // (`fullscreen.rs`).
+            (full, None)
+        } else {
+            let (page, tools) = self.split_slot(id, slot);
+            (self.device_rect(id, page), tools)
+        };
         // Square where the page reaches the window's edges (`PageFrame`).
         let radius = self.corner_radius(id);
         let place = |w: &Window, rect: &Rect| {
@@ -676,6 +682,18 @@ wrap_window_delegate! {
         fn can_minimize(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { self.separate.into() }
         fn can_close(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { 1 }
         fn window_runtime_style(&self) -> RuntimeStyle { RuntimeStyle::CHROME }
+        // Docked `DevTools` that lose the keyboard may get it back by
+        // themselves, as their page does (`page_keyboard.rs`). A separate
+        // window gets it back from the system. Posted, as for the page.
+        fn on_window_activation_changed(&self, _window: Option<&mut Window>, active: ::std::os::raw::c_int) {
+            #[cfg(target_os = "linux")]
+            if active == 0 && !self.separate {
+                let place = crate::page_keyboard::KeyboardPlace::DevTools(self.id);
+                Engine::post(Box::new(move || Engine::global().lost_keyboard(place)));
+            }
+            #[cfg(not(target_os = "linux"))]
+            let _ = active;
+        }
     }
 }
 

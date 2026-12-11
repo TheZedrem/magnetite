@@ -4,12 +4,17 @@
 use std::collections::HashSet;
 
 use magnetite_core::split::SplitNode;
+use magnetite_core::unread::split_unread;
 use magnetite_core::{Color, Id, SidebarNode, Space, TabItem, UnixSeconds};
-use magnetite_engine::{ContentId, MemoryPressure};
+use magnetite_engine::{ContentId, MediaState, MemoryPressure};
 
 use super::history::page_of;
 use super::settings::{MAX_ARCHIVE_DAYS, NEVER_ARCHIVE};
-use super::{AppState, ArchivedTab, ChosenProfile, NewTabPlace, Peek, TabRuntime, new_id, now};
+use super::trees;
+use super::{
+    AppState, ArchivedTab, ChosenProfile, NewTabOpens, NewTabPlace, Peek, PeekOver, TabRuntime,
+    TodayEnd, new_id, now,
+};
 
 /// The page of `split` whose row shows the split in space `sp`: the first
 /// of its pages, in reading order, with a row there, as the sidebar draws
@@ -55,6 +60,14 @@ pub struct TabSwitch {
     pub round: u64,
 }
 
+/// How many of the tabs it archived a device remembers for "Reopen closed
+/// tab" (`AppState::closed_here`).
+pub(super) const CLOSED_HERE_KEPT: usize = 100;
+
+/// How many runs of tabs closed in one go are remembered as runs
+/// (`AppState::closed_together`).
+const CLOSED_TOGETHER_KEPT: usize = 20;
+
 impl AppState {
     /// The tab to show on switching to space `id`: the one last used there if
     /// it is still in that space or a favorite, else the space's first tab.
@@ -89,10 +102,8 @@ impl AppState {
 
     /// Find a tab anywhere (favorites, any space) with the space it belongs to.
     pub fn find_tab(&self, id: &str) -> Option<(Option<&Space>, &TabItem)> {
-        for f in &self.sidebar.favorites {
-            if let Some(t) = f.items.iter().find(|t| t.id == id) {
-                return Some((None, t));
-            }
+        if let Some(f) = self.sidebar.favorites.iter().find(|f| f.tab.id == id) {
+            return Some((None, &f.tab));
         }
         for s in &self.sidebar.spaces {
             if let Some(t) = s.find_tab(id) {
@@ -102,20 +113,66 @@ impl AppState {
         None
     }
 
-    /// The page outside the sidebar in window `id`: the peek, a mini
-    /// window's page, or the phone of a responsive split.
+    /// The page outside the sidebar in window `id`: a peek (on screen or
+    /// not), a mini window's page, or the phone of a responsive split.
     pub fn page_outside(&self, id: ContentId) -> Option<&Peek> {
-        (self.peek.iter())
+        (self.peeks.values())
             .chain(self.minis.iter())
             .chain(self.phones.iter().map(|p| &p.page))
             .find(|p| p.content == id)
     }
 
     pub fn page_outside_mut(&mut self, id: ContentId) -> Option<&mut Peek> {
-        (self.peek.iter_mut())
+        (self.peeks.values_mut())
             .chain(self.minis.iter_mut())
             .chain(self.phones.iter_mut().map(|p| &mut p.page))
             .find(|p| p.content == id)
+    }
+
+    /// What a peek opened now in the current window lies over.
+    pub fn peek_over(&self) -> PeekOver {
+        PeekOver::front(self.active_tab.get(&self.active_space), self.window)
+    }
+
+    /// The peek on screen in the current window: the one over the tab in
+    /// front, or over the window while no tab is.
+    pub fn peek(&self) -> Option<&Peek> {
+        self.peeks.get(&self.peek_over())
+    }
+
+    /// Take the peek on screen in the current window out of the state.
+    pub fn take_peek(&mut self) -> Option<Peek> {
+        let over = self.peek_over();
+        self.peeks.remove(&over)
+    }
+
+    /// The peeks on screen, at most one per window.
+    pub fn peeks_on_screen(&self) -> impl Iterator<Item = &Peek> {
+        let others = (self.views.iter()).map(|(win, view)| view.peek_over(*win));
+        (std::iter::once(self.peek_over()).chain(others)).filter_map(|over| self.peeks.get(&over))
+    }
+
+    /// Take out the peeks that lost their place: a tab whose page is gone
+    /// (closed, archived or unloaded: its peek goes with it), or a window
+    /// that is gone or has a tab in front now. Returns their page windows.
+    pub fn drop_stale_peeks(&mut self) -> Vec<ContentId> {
+        let has_place = |over: &PeekOver| match over {
+            PeekOver::Tab(tab) => {
+                self.find_tab(tab).is_some()
+                    && (self.runtime.get(tab)).is_some_and(|rt| rt.content.is_some())
+            }
+            PeekOver::Window(win) if *win == self.window => self.active_tab_id().is_none(),
+            PeekOver::Window(win) => (self.views.get(win))
+                .is_some_and(|view| !view.active_tab.contains_key(&view.active_space)),
+        };
+        let stale: Vec<PeekOver> = (self.peeks.keys())
+            .filter(|over| !has_place(over))
+            .cloned()
+            .collect();
+        (stale.iter())
+            .filter_map(|over| self.peeks.remove(over))
+            .map(|p| p.content)
+            .collect()
     }
 
     /// The phone in window `id` is gone: its tab has none beside it.
@@ -162,6 +219,61 @@ impl AppState {
         Some(self.runtime.entry(tab).or_default())
     }
 
+    /// Record page `id`'s new title (`EngineEvent::TitleChanged`). An
+    /// unread count in it (`(3) WhatsApp`) goes to the tab's runtime, for
+    /// the bubble on its row or tile, and stays out of the tab's title and
+    /// the history: those are saved and synced, and a count there would be
+    /// stale. A renamed tab keeps its name and still gets the count. The
+    /// peek and the mini windows show their page's title as it is and keep
+    /// the count for when they are kept as a tab (`keep_page`).
+    pub fn set_page_title(&mut self, id: ContentId, title: &str) {
+        if let Some(p) = self.page_outside_mut(id) {
+            title.clone_into(&mut p.title);
+        }
+        let (count, title) = split_unread(title);
+        self.record_title(id, &title);
+        if let Some(rt) = self.page_runtime(id) {
+            rt.unread_count = count;
+        }
+        let Some(tab) = self.content_to_tab.get(&id).cloned() else {
+            return;
+        };
+        if let Some(t) = self.find_tab_mut(&tab)
+            && !t.custom_title
+            && !title.is_empty()
+        {
+            t.title = title.into_owned();
+        }
+    }
+
+    /// Record what page `id` plays now (`EngineEvent::MediaChanged`), and
+    /// tell whether a sidebar shows the change. A sidebar shows a page's
+    /// media in two places: the speaker on its tab's row while it plays
+    /// sound (`Rows.tsx`), and the media bar, which lists the tabs that are
+    /// not on screen in its window (`App.tsx`). A muted video that starts
+    /// and stops in the tab on screen, as a feed's videos do while it
+    /// scrolls, shows in neither: the next state the sidebar gets carries
+    /// it. Neither does the media of a page outside the sidebar (the peek,
+    /// a mini window, a phone).
+    pub fn set_media(&mut self, id: ContentId, media: Option<MediaState>) -> bool {
+        let sound = |m: &Option<MediaState>| m.as_ref().is_some_and(|m| m.playing && !m.silent);
+        let outside = self.page_outside(id).is_some();
+        let Some(rt) = self.page_runtime(id) else {
+            return false;
+        };
+        let before = std::mem::replace(&mut rt.media, media);
+        if outside || before == rt.media {
+            return false;
+        }
+        if sound(&before) != sound(&rt.media) {
+            return true;
+        }
+        // With another window, its media bar lists the tab.
+        let on_screen =
+            (self.content_to_tab.get(&id)).is_some_and(|tab| self.visible_panes().contains(tab));
+        !on_screen || !self.views.is_empty()
+    }
+
     /// The tabs a page that shares a tab could share instead, as with
     /// Chromium's "Share this tab instead": the loaded tabs of that page's
     /// profile (the share dialog offers no others), except the shared one
@@ -188,7 +300,7 @@ impl AppState {
     /// Turn the peek into a Today tab of the active space, reusing its
     /// window and what is known about its page. Returns the tab's id.
     pub fn keep_peek(&mut self) -> Option<Id> {
-        let p = self.peek.take()?;
+        let p = self.take_peek()?;
         let space = self.keep_space(&p.profile, &self.active_space);
         Some(self.keep_page(p, &space))
     }
@@ -237,17 +349,29 @@ impl AppState {
         Some(id)
     }
 
-    /// Tab `id`, just opened at the top of Today by the page of tab
-    /// `opener`, goes below that tab's row if Settings → Links says so and
-    /// both are in the Today list of one space (a pinned tab's or a
-    /// favorite's new tab stays at the top, as does one that went to
-    /// another space). A split the opener is in is one row, at its first
-    /// page with a row in the space (`split_row`): the tab goes below it,
-    /// or stays at the top when that row is a pinned one. The tabs the
-    /// row's pages opened before, and the tabs those opened, stay between,
-    /// so links opened one after the other read from the top down.
+    /// The tab whose row shows tab `tab` in space `sp`: the tab itself, or
+    /// for a page of a split, the split's row there (`split_row`).
+    pub fn row_of(&self, sp: &Space, tab: &str) -> Option<Id> {
+        let tab = tab.to_string();
+        match self.splits.iter().find(|t| t.contains(&tab)) {
+            Some(split) => split_row(sp, split),
+            None => Some(tab),
+        }
+    }
+
+    /// Tab `id`, just opened in Today by the page of tab `opener`, goes
+    /// below that tab's row when both are in the Today list of one space (a
+    /// pinned tab's or a favorite's new tab stays with the other new tabs,
+    /// as does one that went to another space): into the row's tree, at the
+    /// end of its branch, when the row grows one (`grows_tree`), else where
+    /// Settings → Links says. A split the opener is in is one row, at its
+    /// first page with a row in the space (`split_row`): the tab goes below
+    /// it, or stays with the other new tabs when that row is a pinned one.
+    /// Without a tree, the tabs the row's pages opened before, and the tabs
+    /// those opened, stay between, so links opened one after the other read
+    /// from the top down.
     pub fn place_below_opener(&mut self, id: &str, opener: &str) {
-        if self.settings.new_tab_place != NewTabPlace::Below || id == opener {
+        if id == opener {
             return;
         }
         let has = |sp: &Space, tab: &str| sp.today.iter().any(|t| t.id == tab);
@@ -263,6 +387,10 @@ impl AppState {
         let Some(at) = row.and_then(|r| sp.today.iter().position(|t| t.id == r)) else {
             return;
         };
+        let tree = self.grows_tree(&sp.today[at]);
+        if !tree && self.settings.new_tab_place != NewTabPlace::Below {
+            return;
+        }
         // Opened by one of the row's pages, or by a tab opened so. Bounded,
         // should the chain ever loop.
         let opened_from_row = |tab: &str| {
@@ -275,24 +403,38 @@ impl AppState {
         let no_row = |tab: &Id| {
             (self.splits.iter()).any(|t| t.contains(tab) && split_row(sp, t).as_ref() != Some(tab))
         };
-        let mut to = at + 1;
-        while (sp.today.get(to)).is_some_and(|t| opened_from_row(&t.id) || no_row(&t.id)) {
-            to += 1;
-        }
+        let to = if tree {
+            trees::branch_end(&sp.today, at)
+        } else {
+            let mut to = trees::branch_end(&sp.today, at);
+            while (sp.today.get(to)).is_some_and(|t| opened_from_row(&t.id) || no_row(&t.id)) {
+                to += 1;
+            }
+            to
+        };
         let Some(from) = sp.today.iter().position(|t| t.id == id) else {
             return;
         };
+        // Below the row's tab, or beside it in the tree it is in.
+        let parent = if tree {
+            Some(sp.today[at].id.clone())
+        } else {
+            sp.today[at].tree_parent.clone()
+        };
         let today = &mut self.sidebar.spaces[space].today;
-        let tab = today.remove(from);
+        let mut tab = today.remove(from);
+        tab.tree_parent = parent;
         today.insert(if from < to { to - 1 } else { to }, tab);
         self.runtime.entry(id.to_string()).or_default().opener = Some(opener.to_string());
     }
 
-    /// Page `p` becomes a Today tab at the top of space `space`: its window
+    /// Page `p` becomes a new Today tab of space `space`: its window
     /// and what is known about it carry over, and it stays in its profile
     /// (its page already runs there), also when that is not the space's.
+    /// The tab's title comes without the page's unread count, which its
+    /// runtime already holds (`set_page_title`).
     fn keep_page(&mut self, p: Peek, space: &str) -> Id {
-        let id = self.new_today_tab(space, &p.url, &p.title);
+        let id = self.new_today_tab(space, &p.url, &split_unread(&p.title).1);
         let space_profile = self.space(space).map(|sp| sp.profile_id.clone());
         if space_profile.as_deref() != Some(p.profile.as_str())
             && let Some(t) = self.find_tab_mut(&id)
@@ -305,10 +447,9 @@ impl AppState {
     }
 
     pub fn find_tab_mut(&mut self, id: &str) -> Option<&mut TabItem> {
-        for f in &mut self.sidebar.favorites {
-            if let Some(t) = f.items.iter_mut().find(|t| t.id == id) {
-                return Some(t);
-            }
+        let favorites = &mut self.sidebar.favorites;
+        if let Some(at) = favorites.iter().position(|f| f.tab.id == id) {
+            return Some(&mut favorites[at].tab);
         }
         for s in &mut self.sidebar.spaces {
             if let Some(t) = s.today.iter_mut().find(|t| t.id == id) {
@@ -337,8 +478,8 @@ impl AppState {
 
     /// The tab `Ctrl+Tab` (`forward`) or `Ctrl+Shift+Tab` goes to: the next
     /// or previous row of `visible_tab_ids`, wrapping around, past the tabs
-    /// of closed folders. From a tab with no row there (a favorite), the
-    /// first or the last row.
+    /// of closed folders and collapsed branches. From a tab with no row
+    /// there (a favorite), the first or the last row.
     pub fn cycle_tab(&self, forward: bool) -> Option<Id> {
         let active = self.active_tab_id();
         let mut hidden = Vec::new();
@@ -347,6 +488,7 @@ impl AppState {
             &self.closed_folders,
             &mut hidden,
         );
+        hidden.extend(trees::hidden_by_collapse(&self.active_space().today));
         // The active tab keeps its row, also in a closed folder: the round goes on from there.
         let order: Vec<Id> = (self.visible_tab_ids().into_iter())
             .filter(|t| Some(t.as_str()) == active || !hidden.contains(&t.as_str()))
@@ -376,7 +518,7 @@ impl AppState {
         let space = self.active_space();
         // A web panel is no tab to switch to: it opens over one.
         let favorites = (self.sidebar.favorites.iter())
-            .flat_map(|f| f.items.iter())
+            .map(|f| &f.tab)
             .filter(|t| self.sidebar.favorite_shows(t, &space.id));
         let pinned = space.pinned.iter().flat_map(SidebarNode::tabs);
         let kept = favorites.chain(pinned).filter(|t| !t.panel);
@@ -440,15 +582,17 @@ impl AppState {
         still.then(|| chosen.clone())
     }
 
-    /// Remove a tab from wherever it is. Returns it and its space (None for favorites).
+    /// Remove a tab from wherever it is. Returns it and its space (None for
+    /// favorites). A Today tab leaves its tree: the tabs that grew from it
+    /// move up a level.
     pub fn take_tab(&mut self, id: &str) -> Option<(TabItem, Option<Id>)> {
-        for f in &mut self.sidebar.favorites {
-            if let Some(pos) = f.items.iter().position(|t| t.id == id) {
-                return Some((f.items.remove(pos), None));
-            }
+        let favorites = &mut self.sidebar.favorites;
+        if let Some(pos) = favorites.iter().position(|f| f.tab.id == id) {
+            return Some((favorites.remove(pos).tab, None));
         }
         for s in &mut self.sidebar.spaces {
             if let Some(pos) = s.today.iter().position(|t| t.id == id) {
+                trees::leave_tree(&mut s.today, pos);
                 return Some((s.today.remove(pos), Some(s.id.clone())));
             }
             if let Some(SidebarNode::Tab(t)) =
@@ -460,8 +604,24 @@ impl AppState {
         None
     }
 
-    /// A new tab at the top of Today of space `space_id`. In the private
-    /// space it gets a profile of its own (`private.rs`).
+    /// The Today tabs of space `space` that Clear archives: all but `keep`
+    /// and, when `keep` is a page of a split, the split's other pages, which
+    /// share its row.
+    pub fn today_to_clear(&self, space: &str, keep: Option<&str>) -> Vec<Id> {
+        let kept = keep.map_or_else(Vec::new, |k| {
+            let k = k.to_string();
+            (self.splits.iter().find(|t| t.contains(&k))).map_or_else(|| vec![k], SplitNode::ids)
+        });
+        (self.space(space).iter())
+            .flat_map(|sp| &sp.today)
+            .filter(|t| !kept.contains(&t.id))
+            .map(|t| t.id.clone())
+            .collect()
+    }
+
+    /// A new tab of space `space_id`, at the end of Today that Settings
+    /// names (`new_tabs_at`). In the private space it gets a profile of its
+    /// own (`private.rs`).
     pub fn new_today_tab(&mut self, space_id: &str, url: &str, title: &str) -> Id {
         let id = new_id();
         let profile_id =
@@ -472,10 +632,29 @@ impl AppState {
             profile_id,
             ..TabItem::new(id.clone(), url, title)
         };
+        let bottom = self.settings.new_tabs_at == TodayEnd::Bottom;
         if let Some(s) = self.space_mut(space_id) {
-            s.today.insert(0, tab);
+            s.today.insert(if bottom { s.today.len() } else { 0 }, tab);
         }
         id
+    }
+
+    /// The profile whose extension's page New Tab opens, if Settings has it
+    /// open one (`new_tab_opens`): the active space's, where the tab goes.
+    /// None for the command bar, and in the private space: its profiles live
+    /// in memory, and Chromium shows no extension's page as their new tab
+    /// page.
+    pub fn new_tab_page_profile(&self) -> Option<&str> {
+        let wanted = self.settings.new_tab_opens == NewTabOpens::Extension;
+        (wanted && !self.is_private_space(&self.active_space))
+            .then(|| self.active_space().profile_id.as_str())
+    }
+
+    /// Whether a space other than the private one runs in profile `id`:
+    /// only there can New Tab open an extension's page.
+    pub fn space_uses_profile(&self, id: &str) -> bool {
+        let mut spaces = self.sidebar.spaces.iter();
+        spaces.any(|sp| sp.profile_id == id && !self.is_private_space(&sp.id))
     }
 
     /// Whether tab `id` is in use out of sight: it has media, playing or
@@ -486,24 +665,43 @@ impl AppState {
         (self.runtime.get(id)).is_some_and(|r| r.media.is_some() || r.shared)
     }
 
-    /// The Today tabs to archive now: out of sight for longer than the
-    /// auto-archive period (counted from creation if never shown). Not the
-    /// tabs in `active` (on screen, or the one a space returns to), not
-    /// those with media or being shared, and not those kept active. None
-    /// with auto-archive turned off (`NEVER_ARCHIVE`).
+    /// The Today tabs to archive now: out of sight for longer than their
+    /// space's auto-archive period (`archive_seconds`; counted from creation
+    /// if never shown). Not the tabs in `active` (on screen, or the one a
+    /// space returns to), not those with media or being shared, and not
+    /// those kept active. None of a space whose period is "never".
     pub fn stale_today_tabs(&self, now: UnixSeconds, active: &HashSet<Id>) -> Vec<Id> {
-        if self.settings.auto_archive_hours == NEVER_ARCHIVE {
-            return Vec::new();
-        }
-        let period = i64::from(self.settings.auto_archive_hours) * 3600;
         (self.sidebar.spaces.iter())
-            .flat_map(|space| space.today.iter())
-            .filter(|t| !t.keep_active && !active.contains(&t.id) && !self.in_use(&t.id))
-            .filter(|t| {
-                now.saturating_sub(t.last_active_at.or(t.created_at).unwrap_or(now)) > period
+            .filter_map(|space| Some((space, self.archive_seconds(space)?)))
+            .flat_map(|(space, period)| {
+                space.today.iter().filter(move |t| {
+                    now.saturating_sub(t.last_active_at.or(t.created_at).unwrap_or(now)) > period
+                })
             })
+            .filter(|t| !t.keep_active && !active.contains(&t.id) && !self.in_use(&t.id))
             .map(|t| t.id.clone())
             .collect()
+    }
+
+    /// After how many seconds out of sight a Today tab of `space` is
+    /// archived: the space's own time if it has one, else Settings'. None
+    /// for never (`NEVER_ARCHIVE`).
+    fn archive_seconds(&self, space: &Space) -> Option<i64> {
+        let hours = space
+            .auto_archive_hours
+            .unwrap_or(self.settings.auto_archive_hours);
+        (hours != NEVER_ARCHIVE).then(|| i64::from(hours.max(1)) * 3600)
+    }
+
+    /// Give space `id` its own auto-archive time in hours (`NEVER_ARCHIVE`
+    /// for never), or None to follow Settings again. False if there is no
+    /// such space.
+    pub fn set_space_archive_hours(&mut self, id: &str, hours: Option<u32>) -> bool {
+        let Some(space) = self.space_mut(id) else {
+            return false;
+        };
+        space.auto_archive_hours = hours.map(|h| h.max(1));
+        true
     }
 
     /// The tabs to load at start (Settings: `load_pinned_at_start`), in
@@ -524,7 +722,7 @@ impl AppState {
     /// them this time.
     fn start_loads(&self) -> impl Iterator<Item = &TabItem> {
         let on = self.settings.load_pinned_at_start;
-        let favorites = (self.sidebar.favorites.iter()).flat_map(|f| f.items.iter());
+        let favorites = (self.sidebar.favorites.iter()).map(|f| &f.tab);
         let pinned = (self.sidebar.spaces.iter())
             .flat_map(|space| space.pinned.iter().flat_map(SidebarNode::tabs));
         favorites.chain(pinned).filter(move |t| {
@@ -615,26 +813,93 @@ impl AppState {
             tab.home_url = None;
             tab.keep_active = false;
             tab.end_panel();
+            let archived_at = now();
+            // A favorite has no space: it comes back in the one in front,
+            // never the private one, which keeps nothing.
+            let space = space.unwrap_or_else(|| self.lasting_space(&self.active_space));
             self.archive.push(ArchivedTab {
                 tab,
-                space_id: space.unwrap_or_else(|| self.active_space.clone()),
-                archived_at: now(),
+                space_id: space,
+                archived_at,
+                other: magnetite_core::Other::new(),
             });
+            self.closed_here.push((id.to_string(), archived_at));
+            if let Some(run) = &mut self.closing_together {
+                run.push((id.to_string(), archived_at));
+            }
+            let over = self.closed_here.len().saturating_sub(CLOSED_HERE_KEPT);
+            self.closed_here.drain(..over);
         }
         self.forget_tab(id)
+    }
+
+    /// The tabs archived from now until `end_closing_together` are closed
+    /// in one go: "Reopen closed tab" brings them back together.
+    pub fn begin_closing_together(&mut self) {
+        self.closing_together = Some(Vec::new());
+    }
+
+    /// The end of `begin_closing_together`. `order`: the tabs as they stood
+    /// in the sidebar, whatever the order they were closed in; they come
+    /// back in it. One tab alone is no run.
+    pub fn end_closing_together(&mut self, order: &[Id]) {
+        let Some(mut run) = self.closing_together.take() else {
+            return;
+        };
+        if run.len() < 2 {
+            return;
+        }
+        let place = |key: &magnetite_core::archive::Key| order.iter().position(|id| *id == key.0);
+        run.sort_by_key(place);
+        self.closed_together.push(run);
+        let over = (self.closed_together.len()).saturating_sub(CLOSED_TOGETHER_KEPT);
+        self.closed_together.drain(..over);
+    }
+
+    /// "Reopen closed tab": restore the record this device archived last
+    /// that is still in the archive (`closed_here`), and with it the others
+    /// it was closed in one go with (`closed_together`), in the order they
+    /// stood in. A tab closed on another device comes back from the archive
+    /// view or the command bar only, also when this device closed it once
+    /// before. Returns the restored tabs, the one closed last first.
+    pub fn reopen_closed_here(&mut self) -> Vec<Id> {
+        while let Some(last) = self.closed_here.pop() {
+            let run = (self.closed_together.iter())
+                .rposition(|run| run.contains(&last))
+                .map(|at| self.closed_together.remove(at));
+            // Each lands on top of Today: the lowest one first.
+            let keys =
+                run.map_or_else(|| vec![last.clone()], |run| run.into_iter().rev().collect());
+            let mut restored = Vec::new();
+            for key in &keys {
+                self.closed_here.retain(|k| k != key);
+                let record = |a: &ArchivedTab| a.key() == *key;
+                let pos = self.archive.iter().rposition(record);
+                if let Some(id) = pos.and_then(|pos| self.restore_archived(pos)) {
+                    restored.push(id);
+                }
+            }
+            if !restored.is_empty() {
+                // The one to bring to the front: the one closed last.
+                restored.sort_by_key(|id| *id != last.0);
+                return restored;
+            }
+        }
+        Vec::new()
     }
 
     /// Archive pinned tab `id` (`remove_pinned`) at the page it was pinned
     /// for, not at the one it was left on. Its own title names that page only
     /// while it is loaded there: closing a pinned tab takes it home and keeps
     /// the last page's title. Otherwise it takes the page's title from the
-    /// history, or none. A title the user gave stays.
+    /// history of the tab's profile, or none. A title the user gave stays.
     pub fn archive_pinned(&mut self, id: &str) -> Option<ContentId> {
         let home = self.find_tab(id).and_then(|(_, t)| t.home_url.clone());
         if let Some(home) = home {
             let page = page_of(&home);
             let loaded = self.runtime.get(id).is_some_and(|r| r.loaded);
-            let known = (self.history.newest())
+            let profile = self.history_profile(self.profile_for_tab(id).as_deref());
+            let known = (self.history.newest(&profile))
                 .find(|v| page_of(&v.url) == page && !v.title.is_empty())
                 .map(|v| v.title.clone());
             if let Some(t) = self.find_tab_mut(id) {
@@ -646,6 +911,28 @@ impl AppState {
             }
         }
         self.archive_tab(id)
+    }
+
+    /// Remove favorite `id` (Settings → Favorites): archived at its address,
+    /// as a removed pinned tab is (`archive_pinned`), unless it runs in a
+    /// private profile. Then nothing of it is kept, and the profile goes as
+    /// well once nothing else uses it: its name carries the site's. Returns
+    /// its page window, if it had one, for the caller to close.
+    pub fn remove_favorite(&mut self, id: &str) -> Option<ContentId> {
+        // It ran in the profile of its list: the record keeps that one, so
+        // it comes back signed in as it was, whatever space it comes back
+        // in. Only a favorite is for some spaces and not others.
+        let profile = self.profile_for_tab(id);
+        if let Some(tab) = self.find_tab_mut(id) {
+            if tab.profile_id.is_none() {
+                tab.profile_id = profile;
+            }
+            tab.only_in.clear();
+        }
+        let content = self.archive_pinned(id);
+        self.normalise_favorites();
+        self.prune_private_profiles();
+        content
     }
 
     /// Take the archive record at `pos` back into Today of its space (the
@@ -676,7 +963,12 @@ impl AppState {
         } else {
             self.lasting_space(&self.active_space)
         };
-        self.space_mut(&space)?.today.insert(0, tab);
+        let sp = self.space_mut(&space)?;
+        // A profile of its own only where it is not the space's.
+        if tab.profile_id.as_ref() == Some(&sp.profile_id) {
+            tab.profile_id = None;
+        }
+        sp.today.insert(0, tab);
         Some(id)
     }
 
@@ -715,7 +1007,8 @@ impl AppState {
     /// last while it is open), with the star icon (unless `icon` names
     /// another glyph) and a violet colour, running in `profile` (`None`: the
     /// default profile). Returns its id, or why it was not added: the
-    /// profile chosen is gone, or is one of the private space's.
+    /// profile chosen is gone, is one of the private space's, or is private
+    /// (a space never is: private browsing is the private space's).
     pub fn new_space(
         &mut self,
         title: &str,
@@ -726,7 +1019,17 @@ impl AppState {
             "" => magnetite_ui::t!("app.names.new_space"),
             title => title,
         };
-        // A private one is named like the one a space's page makes.
+        // A space is never private: private browsing is the private space's.
+        let private = |id: &str| (self.sidebar.profiles.iter()).any(|p| p.id == id && p.ephemeral);
+        match &profile {
+            Some(ChosenProfile::Private) => {
+                return Err(magnetite_ui::t!("app.errors.space_not_private"));
+            }
+            Some(ChosenProfile::Id(id)) if private(id) => {
+                return Err(magnetite_ui::t!("app.errors.space_not_private"));
+            }
+            _ => {}
+        }
         let profile_id = self.chosen_profile(profile, title)?;
         let id = new_id();
         let space = Space {
@@ -741,9 +1044,11 @@ impl AppState {
             }),
             profile_id,
             shortcut: None,
+            auto_archive_hours: None,
             pinned: vec![],
             today: vec![],
             bookmarks: vec![],
+            other: magnetite_core::Other::new(),
         };
         let spaces = &self.sidebar.spaces;
         let at = spaces.iter().position(|sp| self.is_private_space(&sp.id));
@@ -773,7 +1078,11 @@ impl AppState {
             .collect();
         let contents = tabs.iter().filter_map(|t| self.archive_tab(t)).collect();
         self.sidebar.spaces.retain(|sp| sp.id != id);
-        self.unsynced_spaces.remove(id);
+        // A space kept on this device stays so for its tabs in the archive:
+        // they must not sync now that it is gone (`archived_here_only`).
+        if !self.archive.iter().any(|a| a.space_id == id) {
+            self.unsynced_spaces.remove(id);
+        }
         self.active_tab.remove(id);
         if self.active_space == id {
             self.active_space = self.sidebar.spaces[0].id.clone();
@@ -821,17 +1130,20 @@ mod tests {
     fn favorites_and_pinned_tabs_load_at_start_when_asked_but_not_panels_or_files() {
         let mut s = state();
         let profile = s.sidebar.spaces[0].profile_id.clone();
-        s.sidebar.favorites = vec![magnetite_core::FavoriteSet {
-            profile_id: profile,
-            items: vec![
-                tab("f"),
-                TabItem {
-                    panel: true,
-                    ..tab("w")
-                },
-                TabItem::new("l", "file:///home/me/notes.html", "l"),
-            ],
-        }];
+        s.sidebar.favorites = (vec![
+            tab("f"),
+            TabItem {
+                panel: true,
+                ..tab("w")
+            },
+            TabItem::new("l", "file:///home/me/notes.html", "l"),
+        ]
+        .into_iter())
+        .map(|tab| magnetite_core::Favorite {
+            profile_id: profile.clone(),
+            tab,
+        })
+        .collect();
         assert_eq!(s.tabs_to_load_at_start(), Vec::<Id>::new());
         s.settings.load_pinned_at_start = true;
         assert_eq!(s.tabs_to_load_at_start(), ["f", "p"]);
@@ -847,7 +1159,7 @@ mod tests {
         let space = s.active_space.clone();
         s.active_tab.insert(space.clone(), "c".into());
         assert_eq!(s.cycle_tab(true).as_deref(), Some("p"), "wraps around");
-        s.sidebar.favorites[0].items.push(tab("fav"));
+        crate::state::testing::favorite(&mut s, tab("fav"));
         s.active_tab.insert(space, "fav".into());
         assert_eq!(s.cycle_tab(true).as_deref(), Some("p"));
         assert_eq!(s.cycle_tab(false).as_deref(), Some("c"));
@@ -863,6 +1175,7 @@ mod tests {
                 icon: None,
                 children,
                 smart: None,
+                other: magnetite_core::Other::new(),
             })
         };
         // Rows: p, open o [x, closed n [y]], closed f [z, open g [w]], then a, b, c.
@@ -951,6 +1264,57 @@ mod tests {
     }
 
     #[test]
+    fn new_tabs_go_to_the_end_of_today_settings_name() {
+        let mut s = state();
+        let space = s.active_space.clone();
+        let today = |s: &AppState| -> Vec<String> {
+            let tabs = s.active_space().today.iter();
+            tabs.map(|t| t.title.clone()).collect()
+        };
+        s.new_today_tab(&space, "https://example.org/", "top");
+        s.settings.new_tabs_at = TodayEnd::Bottom;
+        s.new_today_tab(&space, "https://example.org/", "bottom");
+        assert_eq!(today(&s), ["top", "a", "b", "c", "bottom"]);
+        // Below its opener still puts a page's tab right under that tab.
+        s.settings.new_tab_place = NewTabPlace::Below;
+        let id = s.new_today_tab(&space, "https://example.org/", "a1");
+        s.place_below_opener(&id, "a");
+        assert_eq!(today(&s), ["top", "a", "a1", "b", "c", "bottom"]);
+    }
+
+    #[test]
+    fn new_tab_opens_an_extensions_page_only_when_asked_and_never_in_private() {
+        let mut s = state();
+        assert_eq!(s.new_tab_page_profile(), None);
+        s.settings.new_tab_opens = NewTabOpens::Extension;
+        let profile = s.active_space().profile_id.clone();
+        assert_eq!(s.new_tab_page_profile(), Some(profile.as_str()));
+        assert!(s.space_uses_profile(&profile));
+        assert!(!s.space_uses_profile("no-space-has-it"));
+        s.active_space = s.open_private_space(false);
+        assert_eq!(s.new_tab_page_profile(), None);
+    }
+
+    #[test]
+    fn clear_leaves_the_kept_tab_with_the_pages_of_its_split() {
+        let mut s = state();
+        let space = s.active_space.clone();
+        assert_eq!(s.today_to_clear(&space, None), ["a", "b", "c"]);
+        assert_eq!(s.today_to_clear(&space, Some("b")), ["a", "c"]);
+        // Split a | c: either page keeps the whole split.
+        let mut split = SplitNode::pane("a".to_string());
+        split.insert(
+            &"a".to_string(),
+            "c".to_string(),
+            magnetite_core::split::Side::Right,
+        );
+        s.splits = vec![split];
+        assert_eq!(s.today_to_clear(&space, Some("c")), ["b"]);
+        // A pinned tab in front keeps no Today tab.
+        assert_eq!(s.today_to_clear(&space, Some("p")), ["a", "b", "c"]);
+    }
+
+    #[test]
     fn a_pages_new_tab_goes_below_its_splits_row() {
         let mut s = state();
         let space = s.active_space.clone();
@@ -1006,6 +1370,80 @@ mod tests {
     }
 
     #[test]
+    fn an_unread_count_goes_from_the_title_to_the_runtime() {
+        let mut s = state();
+        s.content_to_tab.insert(1, "a".into());
+        s.content_to_tab.insert(2, "p".into());
+        s.find_tab_mut("p").unwrap().custom_title = true;
+        s.set_page_title(1, "(3) Chat");
+        s.set_page_title(2, "Inbox (12) - Mail");
+        assert_eq!(s.find_tab("a").unwrap().1.title, "Chat");
+        assert_eq!(s.runtime["a"].unread_count, Some(3));
+        // A renamed tab keeps its name.
+        assert_eq!(s.find_tab("p").unwrap().1.title, "p");
+        assert_eq!(s.runtime["p"].unread_count, Some(12));
+        // Read: the bubble goes.
+        s.set_page_title(1, "Chat");
+        assert_eq!(s.runtime["a"].unread_count, None);
+        // A page that goes takes its count along.
+        s.runtime.get_mut("p").unwrap().unload();
+        assert_eq!(s.runtime["p"].unread_count, None);
+    }
+
+    #[test]
+    fn a_peek_kept_as_a_tab_brings_its_count_but_not_in_the_title() {
+        let mut s = state();
+        let over = s.peek_over();
+        let profile = s.active_space().profile_id.clone();
+        s.peeks.insert(
+            over,
+            crate::state::Peek {
+                content: 5,
+                url: "https://example.org/chat".into(),
+                title: String::new(),
+                runtime: TabRuntime::default(),
+                profile,
+            },
+        );
+        s.set_page_title(5, "(4) Chat");
+        assert_eq!(s.peek().unwrap().title, "(4) Chat");
+        let id = s.keep_peek().unwrap();
+        assert_eq!(s.find_tab(&id).unwrap().1.title, "Chat");
+        assert_eq!(s.runtime[&id].unread_count, Some(4));
+    }
+
+    #[test]
+    fn media_changes_reach_the_sidebar_only_where_it_shows_them() {
+        let mut s = state();
+        s.content_to_tab.insert(1, "a".into());
+        s.content_to_tab.insert(2, "b".into());
+        let video = |playing: bool, silent: bool| {
+            Some(MediaState {
+                playing,
+                video: true,
+                silent,
+                ..MediaState::default()
+            })
+        };
+        // `b` is on screen: its muted video starting and stopping shows
+        // nowhere, but is kept.
+        assert!(!s.set_media(2, video(true, true)));
+        assert!(!s.set_media(2, None));
+        assert!(!s.set_media(2, video(false, true)));
+        assert_eq!(s.runtime["b"].media, video(false, true));
+        // Sound starting or stopping shows on its row.
+        assert!(s.set_media(2, video(true, false)));
+        assert!(s.set_media(2, video(true, true)));
+        // `a` is not on screen: the media bar lists it.
+        assert!(s.set_media(1, video(true, true)));
+        assert!(!s.set_media(1, video(true, true)));
+        // Another window's media bar lists `b`.
+        s.open_window(2);
+        s.enter(1);
+        assert!(s.set_media(2, video(false, true)));
+    }
+
+    #[test]
     fn switching_space_shows_its_last_tab_only_if_it_is_still_there() {
         let mut s = state();
         let first = s.active_space.clone();
@@ -1015,7 +1453,7 @@ mod tests {
             today: vec![tab("t")],
             ..s.sidebar.spaces[0].clone()
         });
-        s.sidebar.favorites[0].items.push(tab("fav"));
+        crate::state::testing::favorite(&mut s, tab("fav"));
         assert_eq!(s.tab_for_space("two").as_deref(), Some("t"), "first tab");
         s.active_tab.insert("two".into(), "fav".into());
         assert_eq!(s.tab_for_space("two").as_deref(), Some("fav"));
@@ -1055,17 +1493,21 @@ mod tests {
     #[test]
     fn a_kept_peek_knows_what_its_page_was_doing() {
         let mut s = state();
-        s.peek = Some(crate::state::Peek {
-            content: 7,
-            url: "https://example.org/video".into(),
-            title: "Video".into(),
-            runtime: TabRuntime {
-                content: Some(7),
-                loaded: true,
-                ..TabRuntime::default()
+        let over = s.peek_over();
+        s.peeks.insert(
+            over,
+            crate::state::Peek {
+                content: 7,
+                url: "https://example.org/video".into(),
+                title: "Video".into(),
+                runtime: TabRuntime {
+                    content: Some(7),
+                    loaded: true,
+                    ..TabRuntime::default()
+                },
+                profile: s.active_space().profile_id.clone(),
             },
-            profile: s.active_space().profile_id.clone(),
-        });
+        );
         // Events of the peek's page go to the peek, not to a tab.
         let rt = s.page_runtime(7).expect("the peek");
         rt.can_go_back = true;
@@ -1074,13 +1516,91 @@ mod tests {
         assert!(s.page_runtime(8).is_none(), "no such page");
 
         let id = s.keep_peek().expect("a tab");
-        assert!(s.peek.is_none());
+        assert!(s.peeks.is_empty());
         let kept = &s.runtime[&id];
         assert_eq!(kept.content, Some(7));
         assert!(kept.loaded && kept.can_go_back && kept.camera);
         // From now on the page's events go to the tab.
         s.page_runtime(7).expect("the tab").can_go_back = false;
         assert!(!s.runtime[&id].can_go_back);
+    }
+
+    #[test]
+    fn a_peek_stays_with_its_tab_until_the_tabs_page_goes() {
+        let mut s = state();
+        let space = s.active_space.clone();
+        let page = |content| Peek {
+            content,
+            url: format!("https://example.org/peek-{content}"),
+            title: String::new(),
+            runtime: TabRuntime::default(),
+            profile: String::new(),
+        };
+        for (tab, content) in [("a", 1), ("b", 2), ("c", 3)] {
+            s.runtime.entry(tab.into()).or_default().content = Some(content);
+        }
+        let front = |s: &AppState| s.peek().map(|p| p.content);
+        // A peek over "b", then one over "a": each shows while its tab is
+        // in front.
+        s.peeks.insert(s.peek_over(), page(12));
+        s.active_tab.insert(space.clone(), "a".into());
+        assert_eq!(front(&s), None, "a has no peek yet");
+        s.peeks.insert(s.peek_over(), page(11));
+        assert_eq!(front(&s), Some(11));
+        s.active_tab.insert(space.clone(), "b".into());
+        assert_eq!(front(&s), Some(12), "back on b, its peek is there");
+        assert!(
+            s.page_outside(11).is_some(),
+            "a hidden peek still hears its page"
+        );
+        assert_eq!(s.drop_stale_peeks(), [] as [ContentId; 0]);
+
+        // Its tab unloaded or archived: the peek goes too.
+        s.runtime.get_mut("a").unwrap().content = None;
+        assert_eq!(s.drop_stale_peeks(), [11]);
+        s.archive_tab("b");
+        assert_eq!(s.drop_stale_peeks(), [12]);
+        assert!(s.peeks.is_empty());
+
+        // Over a space with no tab in front, a peek lasts until one is.
+        s.active_tab.remove(&space);
+        assert_eq!(s.peek_over(), PeekOver::Window(1));
+        s.peeks.insert(s.peek_over(), page(9));
+        assert_eq!(s.drop_stale_peeks(), [] as [ContentId; 0]);
+        s.active_tab.insert(space, "c".into());
+        assert_eq!(s.drop_stale_peeks(), [9]);
+    }
+
+    #[test]
+    fn a_private_profile_goes_with_its_last_peek_but_a_new_one_stays() {
+        let mut s = state();
+        let (fav, peeked) = (s.add_favorite(
+            "https://example.net/",
+            "example.net",
+            Some(ChosenProfile::Private),
+        ))
+        .unwrap();
+        s.runtime.entry(fav.clone()).or_default().content = Some(1);
+        let peek = Peek {
+            content: 2,
+            url: "https://example.net/peek".into(),
+            title: String::new(),
+            runtime: TabRuntime::default(),
+            profile: peeked.clone(),
+        };
+        s.peeks.insert(PeekOver::Tab(fav.clone()), peek);
+        s.remove_favorite(&fav);
+        let listed = |s: &AppState, id: &str| s.sidebar.profiles.iter().any(|p| p.id == id);
+        assert!(listed(&s, &peeked), "the peek runs in it");
+        // Just made, not given to anything yet: `new_profile`, then the
+        // command that gives it, with state pushes between them.
+        let fresh = s.add_profile("fresh (private)", true);
+        s.fresh_private.insert(fresh.clone());
+        // What every state push does (`push_state`).
+        assert_eq!(s.drop_stale_peeks(), [2]);
+        s.prune_private_profiles();
+        assert!(!listed(&s, &peeked) && listed(&s, &fresh));
+        assert_eq!(s.release_private_profiles(), [peeked]);
     }
 
     #[test]
@@ -1155,6 +1675,22 @@ mod tests {
         s.settings.auto_archive_hours = NEVER_ARCHIVE;
         assert_eq!(s.stale_today_tabs(i64::MAX, &active), [] as [Id; 0]);
         s.settings.auto_archive_hours = 12;
+        // A space's own time counts over Settings' for its tabs, either way.
+        let space = s.sidebar.spaces[0].id.clone();
+        assert!(s.set_space_archive_hours(&space, Some(NEVER_ARCHIVE)));
+        assert_eq!(s.stale_today_tabs(i64::MAX, &active), [] as [Id; 0]);
+        s.settings.auto_archive_hours = NEVER_ARCHIVE;
+        assert!(s.set_space_archive_hours(&space, Some(24)));
+        assert_eq!(s.stale_today_tabs(now(), &active), ["a"]);
+        assert!(s.set_space_archive_hours(&space, Some(72)));
+        assert_eq!(
+            s.stale_today_tabs(now(), &active),
+            [] as [Id; 0],
+            "two days is not three"
+        );
+        assert!(s.set_space_archive_hours(&space, None));
+        assert!(!s.set_space_archive_hours("gone", Some(24)));
+        s.settings.auto_archive_hours = 12;
         assert_eq!(s.tabs_to_unload(now(), &active), ["a"]);
         // Let go again, it goes the way of the others.
         s.find_tab_mut("c").unwrap().keep_active = false;
@@ -1167,10 +1703,13 @@ mod tests {
         assert_eq!(s.stale_today_tabs(now(), &active), ["c"]);
         s.runtime.get_mut("a").unwrap().shared = false;
         // Favorites and pinned tabs stay loaded without being asked to.
-        s.sidebar.favorites[0].items.push(TabItem {
-            last_active_at: Some(long_ago),
-            ..tab("fav")
-        });
+        crate::state::testing::favorite(
+            &mut s,
+            TabItem {
+                last_active_at: Some(long_ago),
+                ..tab("fav")
+            },
+        );
         s.sidebar.spaces[0].pinned.push(SidebarNode::Tab(TabItem {
             last_active_at: Some(long_ago),
             ..tab("pin")
@@ -1230,7 +1769,7 @@ mod tests {
         fn archived(url: &str, title: &str, loaded: bool, visit: Option<&str>) -> TabItem {
             let mut s = state();
             if let Some(title) = visit {
-                s.history.record("https://example.org/p", title, now());
+                s.history.record("https://example.org/p", title, "", now());
             }
             if loaded {
                 let rt = TabRuntime {
@@ -1256,7 +1795,7 @@ mod tests {
         );
         assert_eq!(archived(home, "Bug #42", false, None).title, "");
         // Loaded on its page, only the place in it changed: its own title is
-        // right, and better than the history's (another profile's, maybe).
+        // right, and better than the history's (an older one, maybe).
         let t = archived("https://example.org/p#inbox", "Inbox", true, Some("Old"));
         assert_eq!(t.title, "Inbox");
     }
@@ -1265,11 +1804,131 @@ mod tests {
     fn a_title_the_user_gave_a_removed_pinned_tab_stays() {
         let mut s = state();
         s.history
-            .record("https://example.org/p", "Project P", now());
+            .record("https://example.org/p", "Project P", "", now());
         let p = s.find_tab_mut("p").unwrap();
         (p.url, p.title, p.custom_title) = ("https://example.org/p/x".into(), "Work".into(), true);
         s.archive_pinned("p");
         assert_eq!(s.archive.pop().unwrap().tab.title, "Work");
+    }
+
+    #[test]
+    fn a_removed_favorite_is_archived_at_its_address_but_a_private_one_leaves_nothing() {
+        use crate::state::profiles::ChosenProfile;
+        let mut s = state();
+        let (kept, _) = (s.add_favorite("https://example.org/mail", "example.org", None)).unwrap();
+        let private = Some(ChosenProfile::Private);
+        let (secret, profile) =
+            (s.add_favorite("https://example.net/", "example.net", private)).unwrap();
+        for id in [&kept, &secret] {
+            s.find_tab_mut(id).unwrap().url = "https://example.org/elsewhere".into();
+        }
+        let archived = s.archive.len();
+        // Removed while the private space is in front: it comes back in a
+        // space that keeps it.
+        let lasting = s.active_space.clone();
+        s.active_space = s.open_private_space(false);
+
+        s.remove_favorite(&kept);
+        let record = s.archive.pop().unwrap();
+        assert_eq!(record.tab.id, kept);
+        assert_eq!(record.tab.url, "https://example.org/mail", "at its address");
+        assert_eq!(record.tab.home_url, None, "it comes back as a Today tab");
+        assert_eq!(record.space_id, lasting);
+        s.release_private_profiles();
+
+        s.remove_favorite(&secret);
+        assert!(s.find_tab(&secret).is_none());
+        assert_eq!(s.archive.len(), archived, "no record of a private one");
+        // Its profile is named after the site: it goes with it, and the
+        // engine lets go of its context.
+        assert!(!s.sidebar.profiles.iter().any(|p| p.id == profile));
+        assert!(!s.sidebar.favorites.iter().any(|f| f.profile_id == profile));
+        assert!(s.release_private_profiles().contains(&profile));
+    }
+
+    #[test]
+    fn a_removed_favorite_comes_back_in_the_profile_it_ran_in() {
+        let mut s = state();
+        let work = Some(ChosenProfile::New("Work".into()));
+        let (mail, work) =
+            (s.add_favorite("https://example.org/mail", "example.org", work)).unwrap();
+        let (news, default) =
+            (s.add_favorite("https://example.org/news", "example.org", None)).unwrap();
+        // Both removed while a space of the Work profile is in front.
+        let office = (s.new_space("Office", None, Some(ChosenProfile::Id(work.clone())))).unwrap();
+        s.active_space.clone_from(&office);
+        for id in [&mail, &news] {
+            s.remove_favorite(id);
+            let pos = s.archive.iter().position(|a| &a.tab.id == id).unwrap();
+            s.restore_archived(pos);
+        }
+        assert_eq!(s.profile_for_tab(&mail), Some(work));
+        let own = |id: &str| s.find_tab(id).unwrap().1.profile_id.clone();
+        assert_eq!(own(&mail), None, "the space's own");
+        assert_eq!(s.profile_for_tab(&news), Some(default), "not the space's");
+    }
+
+    #[test]
+    fn reopen_closed_takes_the_tab_closed_here_not_one_closed_elsewhere() {
+        let mut s = state();
+        s.archive_tab("a");
+        s.archive_tab("b");
+        // `b` came back from the archive view; then records of another
+        // device synced in and sort last: one of its own, and `b` closed
+        // there.
+        let pos = s.archive.iter().position(|e| e.tab.id == "b").unwrap();
+        s.restore_archived(pos);
+        for id in ["elsewhere", "b"] {
+            s.archive.push(ArchivedTab {
+                tab: tab(id),
+                space_id: s.active_space.clone(),
+                archived_at: now() + 60,
+                other: magnetite_core::Other::new(),
+            });
+        }
+        assert_eq!(s.reopen_closed_here(), ["a"]);
+        assert_eq!(
+            s.reopen_closed_here(),
+            Vec::<Id>::new(),
+            "nothing else closed here"
+        );
+        assert_eq!(s.archive.len(), 2);
+    }
+
+    #[test]
+    fn tabs_closed_in_one_go_come_back_together_in_their_order() {
+        let mut s = state();
+        let space = s.active_space.clone();
+        let today = |s: &AppState| -> Vec<Id> {
+            let sp = s.space(&s.active_space).unwrap();
+            sp.today.iter().map(|t| t.id.clone()).collect()
+        };
+        let ids: Vec<Id> = [
+            "https://one.example/",
+            "https://two.example/",
+            "https://three.example/",
+        ]
+        .iter()
+        .map(|url| s.new_today_tab(&space, url, ""))
+        .collect();
+        let before = today(&s);
+        // One closed alone first, then the three in one go, the middle one last.
+        s.archive_tab("a");
+        let alone = today(&s);
+        s.begin_closing_together();
+        for at in [0, 2, 1] {
+            s.archive_tab(&ids[at]);
+        }
+        s.end_closing_together(&before);
+        assert!(ids.iter().all(|id| s.find_tab(id).is_none()));
+
+        let back = s.reopen_closed_here();
+        assert_eq!(back.len(), 3);
+        assert_eq!(back[0], ids[1], "the one closed last comes to the front");
+        assert_eq!(today(&s), alone, "all three, where and as they stood");
+        // The run is used up: the next one is the tab closed alone.
+        assert_eq!(s.reopen_closed_here(), ["a"]);
+        assert_eq!(s.reopen_closed_here(), Vec::<Id>::new());
     }
 
     #[test]
@@ -1281,7 +1940,7 @@ mod tests {
         assert_eq!(s.restore_archived(0).as_deref(), Some("a"));
         let today = &s.sidebar.spaces[0].today;
         assert_eq!(today.iter().filter(|t| t.id == "a").count(), 1);
-        assert!(s.archive.is_empty());
+        assert_eq!(s.archive, []);
         assert_eq!(s.restore_archived(0), None, "nothing left to restore");
     }
 
@@ -1295,6 +1954,7 @@ mod tests {
                 tab: tab(id),
                 space_id: s.active_space.clone(),
                 archived_at: 100 * day - age_days * day,
+                other: magnetite_core::Other::new(),
             });
         }
         assert!(s.prune_archive(100 * day));
@@ -1408,18 +2068,14 @@ mod tests {
             .unwrap();
         assert_eq!(profile_of(&s, &office).id, lasting.id, "shared with Work");
 
-        let secret = s
-            .new_space("Secret", None, Some(ChosenProfile::Private))
-            .unwrap();
-        let private = profile_of(&s, &secret);
-        assert_eq!(
-            (private.name.as_str(), private.ephemeral),
-            ("Secret (private)", true)
+        // Never a private one: private browsing is the private space's.
+        let (spaces, profiles) = (s.sidebar.spaces.len(), s.sidebar.profiles.len());
+        assert!(
+            s.new_space("Secret", None, Some(ChosenProfile::Private))
+                .is_err()
         );
-        // The space's own, not one of the private space's: it stays while used.
-        assert!(!s.private_profiles.contains(&private.id));
-        s.prune_private_profiles();
-        assert!(s.sidebar.profiles.iter().any(|p| p.id == private.id));
+        assert_eq!(s.sidebar.spaces.len(), spaces, "no space");
+        assert_eq!(s.sidebar.profiles.len(), profiles, "no profile");
     }
 
     #[test]
@@ -1461,6 +2117,9 @@ mod tests {
             name: "Work".into(),
             is_default: false,
             ephemeral: false,
+            isolated: false,
+            color: None,
+            other: magnetite_core::Other::new(),
         });
         s.find_tab_mut("c").unwrap().profile_id = Some("work".into());
         let page = |shared, sharing| TabRuntime {

@@ -19,6 +19,15 @@ pub trait EngineDelegate: Send + Sync + 'static {
     /// so the app can keep some commands to one page. Returns the response JSON or
     /// an error message.
     fn on_ui_query(&self, engine: &Engine, origin: &str, request: &str) -> Result<String, String>;
+    /// Whether a link the user clicked in page `from` to `url` opens as a
+    /// new isolated tab (a rule for its site, Settings → Links): then the
+    /// page stays, and the app hears `OpenIsolatedRequested` instead. Asked
+    /// on the UI thread before the page leaves, for a click or a script's
+    /// navigation with the user's gesture, never for what Magnetite itself
+    /// loads (`content_load_url`). No by default.
+    fn link_opens_isolated(&self, _engine: &Engine, _from: ContentId, _url: &str) -> bool {
+        false
+    }
 }
 
 /// Browser context a page runs in, for pages outside the default context.
@@ -51,12 +60,13 @@ pub(crate) struct WindowState {
     pub web_panel: Option<ContentId>,
     /// The width asked for the web panel, in points; none: the usual.
     pub web_panel_width: Option<u32>,
-    /// The close button of a docked web panel, and the page whose window
-    /// it is an overlay of (`panel_close.rs`).
+    /// The close button of the web panel outside macOS, and the page whose
+    /// window it is an overlay of (`panel_close.rs`).
     pub panel_close: Option<(ContentId, OverlayController)>,
-    /// The peek's buttons on Linux, and the page whose window they are
-    /// overlays of (`peek_buttons.rs`).
-    pub peek_buttons: Option<(ContentId, Vec<OverlayController>)>,
+    /// The dim behind the open peek and its buttons on Linux, overlays of
+    /// the windows behind it (`peek_backdrop.rs`).
+    #[cfg(target_os = "linux")]
+    pub peek_backdrop: Option<crate::peek_backdrop::Backdrop>,
     /// The strip beyond a floating web panel's far edge on Linux, to resize
     /// it, and the panel whose window it is an overlay of, on the side away
     /// from the sidebar's (none while no panel is open): one per window,
@@ -66,6 +76,16 @@ pub(crate) struct WindowState {
     /// The page or panel that had the keyboard last, on Linux.
     #[cfg(target_os = "linux")]
     pub last_focused: Option<ContentId>,
+    /// The page, panel or docked `DevTools` that had the keyboard when
+    /// another program took it, until the frame gets it back
+    /// (`page_keyboard.rs`).
+    #[cfg(target_os = "linux")]
+    pub keyboard_left: Option<crate::page_keyboard::KeyboardPlace>,
+    /// The page, panel or docked `DevTools` that lost the keyboard last,
+    /// wherever it went: it gets it back after a divider drag
+    /// (`keyboard_back`).
+    #[cfg(target_os = "linux")]
+    pub keyboard_lost: Option<crate::page_keyboard::KeyboardPlace>,
     /// When the keyboard last went to another page or panel by itself (a
     /// click into it), and where it was before (`panel_strip_pressed`).
     #[cfg(target_os = "linux")]
@@ -80,6 +100,9 @@ pub(crate) struct WindowState {
     /// The developer bar shows above this window's pages
     /// (`set_dev_bar_visible`).
     pub dev_bar_visible: bool,
+    /// The cookie bar shows above this window's pages
+    /// (`set_cookie_bar_visible`).
+    pub cookie_bar_visible: bool,
     /// The split view's dividers as last laid out (`update_dividers`),
     /// shown together with the docked DevTools' ones (`show_dividers`).
     pub split_dividers: Vec<magnetite_core::split::Divider>,
@@ -87,10 +110,32 @@ pub(crate) struct WindowState {
     pub chrome_color: u32,
     /// The sidebar floating over the pages while the docked one is hidden.
     pub float_bar: Option<crate::floatbar::FloatBar>,
+    /// The top bar floating over the pages while it hides itself
+    /// (`floattop.rs`).
+    pub float_top: Option<crate::floattop::FloatTop>,
+    /// The window over the hidden top bar's hover zone, under Wayland
+    /// (`edge.rs`).
+    #[cfg(target_os = "linux")]
+    pub top_edge: Option<crate::edge::EdgeWindow>,
+    /// The window over the hidden sidebar's hover zone, under Wayland
+    /// (`edge.rs`).
+    #[cfg(target_os = "linux")]
+    pub edge: Option<crate::edge::EdgeWindow>,
     /// Space colour (ARGB): the outline of the focused page in a split.
     pub accent_color: u32,
     /// The page of the split on screen that has the keyboard.
     pub focused_pane: Option<ContentId>,
+    /// Where the window is: as it was asked to open (`create_frame`), then
+    /// as last reported (`EngineEvent::FramePlaced`).
+    pub placement: Option<crate::WindowPlacement>,
+    /// How often its bounds changed: they are read for `placement` once
+    /// this stays the same for a moment (`frame_bounds_changed`).
+    pub bounds_changes: u64,
+    /// The page in its own full screen (`fullscreen.rs`).
+    pub fullscreen_page: Option<ContentId>,
+    /// The window went into full screen for that page (Wayland), and
+    /// leaves it with the page.
+    pub fullscreen_for_page: bool,
 }
 
 impl WindowState {
@@ -105,22 +150,37 @@ impl WindowState {
             web_panel: None,
             web_panel_width: None,
             panel_close: None,
-            peek_buttons: None,
+            #[cfg(target_os = "linux")]
+            peek_backdrop: None,
             #[cfg(target_os = "linux")]
             panel_strip: None,
             #[cfg(target_os = "linux")]
             last_focused: None,
             #[cfg(target_os = "linux")]
             keyboard_before: None,
+            #[cfg(target_os = "linux")]
+            keyboard_left: None,
+            #[cfg(target_os = "linux")]
+            keyboard_lost: None,
             shown: None,
             sidebar_drag: Vec::new(),
             top_bar_drag: Vec::new(),
             dev_bar_visible: false,
+            cookie_bar_visible: false,
             split_dividers: Vec::new(),
             focused_pane: None,
             float_bar: None,
+            float_top: None,
+            #[cfg(target_os = "linux")]
+            top_edge: None,
+            #[cfg(target_os = "linux")]
+            edge: None,
             accent_color: 0xFF78_82FF,
             chrome_color: 0xFF1B_1B1E,
+            placement: None,
+            bounds_changes: 0,
+            fullscreen_page: None,
+            fullscreen_for_page: false,
         }
     }
 }
@@ -145,6 +205,10 @@ pub(crate) struct Inner {
     /// Content windows locked to a host (pinned tabs, favorites): user
     /// navigations to another host are redirected to the application.
     pub locks: HashMap<ContentId, String>,
+    /// Pages Magnetite itself just asked to load an address
+    /// (`content_load_url`), and when: Chromium gives such a load the
+    /// user's gesture, but it is no click to route (`take_app_load`).
+    pub app_loads: HashMap<ContentId, std::time::Instant>,
     /// Which parts of Chromium's password manager and autofill are on
     /// (`autofill.rs`), for the profiles made from now on.
     pub autofill: crate::AutofillPrefs,
@@ -157,12 +221,23 @@ pub(crate) struct Inner {
     /// Spell check and the languages websites are asked for
     /// (`languages.rs`), for the profiles made from now on.
     pub languages: crate::LanguagePrefs,
+    /// Light or dark as the user chose (`set_color_mode`).
+    pub color_mode: crate::ColorMode,
     /// The order of cameras and microphones (`device_order.rs`), for the
     /// profiles made from now on.
     pub device_order: crate::DeviceOrder,
+    /// Third-party cookies are blocked (`cookies.rs`), for the profiles
+    /// made from now on.
+    pub block_third_party_cookies: bool,
+    /// Direct connections are limited to the browser's own route
+    /// (`direct.rs`), for the profiles made from now on.
+    pub direct_connections_limited: bool,
     /// Pages the app muted. Kept here because a page gets its browser a
     /// moment after it is asked for: the mute is applied once it has one.
     pub muted: HashSet<ContentId>,
+    /// Pages whose tab is pinned in Chromium, as told to it or heard from
+    /// it (`pinning.rs`). Kept for a page that has no browser yet, too.
+    pub pinned: HashSet<ContentId>,
     /// Which tabs pages capture (`tabshare.rs`).
     pub shares: crate::tabshare::Shares,
     /// Pages shown as on a phone (`set_mobile_view`). Kept here for the
@@ -190,8 +265,15 @@ pub(crate) struct Inner {
     pub queued: Vec<crate::content::QueuedContent>,
     /// Runtime override of `EngineConfig::chrome_toolbar` (settings change).
     pub chrome_toolbar: bool,
+    /// A tab an extension asks for without an address opens the new tab
+    /// page of an extension (`set_extension_new_tabs`).
+    pub extension_new_tabs: bool,
     /// The top bar is on (`set_top_bar_visible`).
     pub top_bar_visible: bool,
+    /// The top bar hides itself while it is on, and floats over the pages
+    /// when the pointer comes to the window's top edge
+    /// (`set_top_bar_auto_hide`).
+    pub top_bar_auto_hide: bool,
     /// When the frame around the pages shows (`set_page_frame`).
     pub page_frame: crate::PageFrame,
     /// Where DevTools open, and the docked ones per page.
@@ -219,6 +301,10 @@ pub(crate) struct Inner {
     pub notifications_height: i32,
     /// The window the notification panel is in.
     pub notifications_win: WindowId,
+    /// Where the notification panel sits (`set_notifications_corner`).
+    pub notifications_corner: crate::NotificationsCorner,
+    /// The find bar (`find.rs`).
+    pub find: crate::find::FindState,
     /// Origins seen per profile id this session (clear site data).
     pub origins: HashMap<String, std::collections::BTreeSet<String>>,
     /// The address each window's page was loaded from, by browser
@@ -235,6 +321,24 @@ pub(crate) struct Inner {
     pub sidebar_width: i32,
     /// The side of the window the docked sidebar is on (`set_sidebar_side`).
     pub sidebar_side: crate::SidebarSide,
+    /// How long the pointer rests in the hidden sidebar's hover zone before
+    /// the floating sidebar slides out, in milliseconds (`set_hover_delay`).
+    pub hover_delay_ms: u32,
+    /// The hover zone's width in points, 0 for the window's own
+    /// (`set_hover_distance`).
+    pub hover_distance: u32,
+    /// The height of the top bar's hover zone in points, 0 for the window's
+    /// own (`set_top_bar_hover_distance`).
+    pub top_hover_distance: u32,
+    /// The floating sidebar and top bar slide out before they hide
+    /// (`set_float_animations`).
+    pub float_animations: bool,
+    /// In which window's hover zone the pointer rests and since when, while
+    /// that window's floating sidebar waits for the hover delay
+    /// (`pointer_at_edge`).
+    pub edge_arrived: Option<(WindowId, std::time::Instant)>,
+    /// The same for the hover zone of the top bar that hides itself.
+    pub top_arrived: Option<(WindowId, std::time::Instant)>,
     /// Installed extensions per profile (`extensions.rs`).
     pub extensions: crate::extensions::ExtensionCache,
     /// The sites whose pages the system's engine shows (`system.rs`).
@@ -311,12 +415,17 @@ impl Engine {
                 quitting: false,
                 frame_hidden: false,
                 locks: HashMap::new(),
+                app_loads: HashMap::new(),
                 autofill: crate::AutofillPrefs::default(),
                 downloads: crate::DownloadPrefs::default(),
                 default_zoom: 100,
                 languages: crate::LanguagePrefs::default(),
+                color_mode: crate::ColorMode::default(),
                 device_order: crate::DeviceOrder::default(),
+                block_third_party_cookies: true,
+                direct_connections_limited: false,
                 muted: HashSet::new(),
+                pinned: HashSet::new(),
                 shares: crate::tabshare::Shares::default(),
                 mobile: HashSet::new(),
                 ui_reloads: HashMap::new(),
@@ -327,7 +436,9 @@ impl Engine {
                 ready_contexts: HashSet::new(),
                 queued: Vec::new(),
                 chrome_toolbar: config.chrome_toolbar,
+                extension_new_tabs: false,
                 top_bar_visible: false,
+                top_bar_auto_hide: false,
                 page_frame: crate::PageFrame::default(),
                 devtools_dock: crate::DevToolsDock::default(),
                 docked: HashMap::new(),
@@ -341,11 +452,19 @@ impl Engine {
                 notifications: None,
                 notifications_height: 0,
                 notifications_win: 1,
+                notifications_corner: crate::NotificationsCorner::default(),
+                find: crate::find::FindState::default(),
                 origins: HashMap::new(),
                 loaded_urls: HashMap::new(),
                 permission_requests: HashMap::new(),
                 sidebar_width: config.sidebar_width,
                 sidebar_side: crate::SidebarSide::default(),
+                hover_delay_ms: 0,
+                hover_distance: 0,
+                top_hover_distance: 0,
+                float_animations: true,
+                edge_arrived: None,
+                top_arrived: None,
                 extensions: crate::extensions::ExtensionCache::default(),
                 system_sites: Vec::new(),
                 next_serial: 0,
@@ -457,13 +576,19 @@ impl Engine {
         } else {
             self.docked_sidebar_browser()
         };
-        // The top bar holds the address row while it is on.
-        let top_bar = self
-            .top_bar_visible()
-            .then(|| self.top_bar_browser())
-            .flatten();
+        // The top bar holds the address row while it is on: the floating
+        // one while the bar hides itself, also while it is hidden (a key
+        // that opens one of its pop-ups slides it out).
+        let top_bar = if self.top_bar_docked() {
+            self.top_bar_browser()
+        } else if self.top_bar_hides() {
+            self.float_top_bar_browser()
+        } else {
+            None
+        };
         let dev_bar = self.dev_bar_browser();
-        for frame in [browser, top_bar, dev_bar]
+        let cookie_bar = self.cookie_bar_browser();
+        for frame in [browser, top_bar, dev_bar, cookie_bar]
             .into_iter()
             .flatten()
             .filter_map(|b| b.main_frame())
@@ -486,7 +611,9 @@ impl Engine {
             self.docked_sidebar_browser(),
             self.float_sidebar_browser(),
             self.top_bar_browser(),
+            self.float_top_bar_browser(),
             self.dev_bar_browser(),
+            self.cookie_bar_browser(),
             self.empty_browser(),
             overlay,
             strip,
@@ -540,6 +667,14 @@ impl Engine {
             .frame
             .as_ref()
             .and_then(|f| f.dev_bar_browser.clone())
+    }
+
+    pub(crate) fn cookie_bar_browser(&self) -> Option<Browser> {
+        self.lock()
+            .win
+            .frame
+            .as_ref()
+            .and_then(|f| f.cookie_bar_browser.clone())
     }
 
     /// The browser a dialog of the system's opens over: the sidebar's.
@@ -603,9 +738,27 @@ impl Engine {
         self.lock().quitting
     }
 
+    /// Make `Cmd+Q` quit on the second press only, or on the first (macOS,
+    /// `mac/quit.rs`). Magnetite has no quit key of its own elsewhere.
+    pub fn set_ask_before_quitting(&self, on: bool) {
+        #[cfg(target_os = "macos")]
+        crate::mac::set_ask_before_quitting(on);
+        #[cfg(not(target_os = "macos"))]
+        let _ = on;
+    }
+
     /// Toggle Chrome's toolbar row for content windows created from now on.
     pub fn set_chrome_toolbar(&self, on: bool) {
         self.lock().chrome_toolbar = on;
+    }
+
+    /// Whether a tab that an extension asks for without an address
+    /// (`chrome.tabs.create({})`) opens the page an extension of its profile
+    /// shows as the new tab page (`new_tab_page`), as New Tab does with
+    /// Settings set so. Off, and where the profile has no such page, the
+    /// tab opens nothing.
+    pub fn set_extension_new_tabs(&self, on: bool) {
+        self.lock().extension_new_tabs = on;
     }
 
     pub fn chrome_toolbar(&self) -> bool {
@@ -740,6 +893,15 @@ impl Engine {
         self.lock().locks.get(&id).cloned()
     }
 
+    /// Whether page `id`'s navigation now is one Magnetite asked for
+    /// (`content_load_url`) a moment ago. Asked once per navigation.
+    pub(crate) fn take_app_load(&self, id: ContentId) -> bool {
+        self.lock()
+            .app_loads
+            .remove(&id)
+            .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(5))
+    }
+
     /// Start the housekeeping timer and the SIGTERM watcher.
     #[allow(clippy::unused_self)] // an Engine method like its siblings
     pub(crate) fn start_tick(&self) {
@@ -862,6 +1024,10 @@ pub(crate) fn prepare_context(ctx: &RequestContext) -> bool {
     if !downloads.apply(ctx) {
         crate::trace("cannot set the download preferences");
     }
+    // And every one of them finishes, whatever its file type.
+    if !crate::downloads::keep_risky_types(ctx) {
+        crate::trace("cannot keep Chromium from holding downloads back");
+    }
     // The zoom sites start with, as the user's settings have it.
     let zoom = Engine::global().lock().default_zoom;
     // Also 100 percent: a profile may still hold an earlier choice.
@@ -880,6 +1046,27 @@ pub(crate) fn prepare_context(ctx: &RequestContext) -> bool {
     if !devices.apply(ctx) {
         crate::trace("cannot set the order of cameras and microphones");
     }
+    // Third-party cookies as the user's settings have them. Also when
+    // they are allowed: a profile may still hold "blocked".
+    let block = Engine::global().lock().block_third_party_cookies;
+    if !crate::cookies::apply(ctx, block) {
+        crate::trace("cannot set the third-party cookie preference");
+    }
+    crate::cookies::watch(ctx);
+    // And the sites allowed them all the same. Also none: a profile may
+    // still hold sites since taken off.
+    if !crate::cookie_sites::apply(ctx) {
+        crate::trace("cannot set the sites allowed cross-site cookies");
+    }
+    // Direct connections as the user's settings have them. Also when they
+    // are not limited: a profile may still hold the limit.
+    let limited = Engine::global().lock().direct_connections_limited;
+    if !crate::direct::apply(ctx, limited) {
+        crate::trace("cannot set the direct connection preference");
+    }
+    // Light or dark as the user's settings have it. Also the system's: a
+    // profile may still hold an earlier choice.
+    crate::color_mode::apply(ctx, Engine::global().lock().color_mode);
     set
 }
 
