@@ -159,11 +159,16 @@ fn server_base(url: &str) -> Result<String, String> {
 /// `shortcuts` is left out while no shortcut has other keys, so a version
 /// from before them writes the same bytes; such a version writes without
 /// them, which reads as "all on their default keys" here. The same goes
-/// for `shortcut_priority` and `shortcut_sites`, not for `archive_days`
-/// (below). The options after it are each sent only while they differ from
-/// their default, so devices of different versions agree on the bytes and
-/// do not write in turn. The keys of the quick search are not sent at all:
-/// they stay each device's own (`Overrides::synced`).
+/// for `shortcut_priority` and `shortcut_sites`. The keys of the quick search
+/// are not sent at all: they stay each device's own (`Overrides::synced`).
+///
+/// The options from `archive_days` on are left out while they are on their
+/// default and the chain's copy does not have them, so a version from before
+/// them writes the same bytes; once the chain's copy has one, it is always
+/// sent (`carried_options`), so going back to the default reaches the
+/// others. One missing, as a version from before writes, leaves this
+/// device's as it is: the chain does not know it yet, and this device's next
+/// write sends it if it is not the default.
 #[derive(Serialize, Deserialize)]
 struct SyncedSettings {
     auto_archive_hours: u32,
@@ -178,13 +183,6 @@ struct SyncedSettings {
     shortcut_priority: magnetite_engine::Priorities,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     shortcut_sites: Vec<String>,
-    /// How long archived tabs are kept. Left out while it is the usual
-    /// period and the chain's copy has none, so a version from before
-    /// writes the same bytes; sent always once the chain's copy has it
-    /// (`period_carried`), so going back to the usual one reaches the
-    /// others. Missing, as a version from before writes, this device's
-    /// stays: read as the usual period it would delete older records for
-    /// good.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     archive_days: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -222,8 +220,7 @@ impl SyncedSettings {
             shortcuts: s.shortcuts.synced(),
             shortcut_priority: s.shortcut_priority.clone(),
             shortcut_sites: s.shortcut_sites.clone(),
-            archive_days: (s.archive_days != Settings::default().archive_days)
-                .then_some(s.archive_days),
+            archive_days: unless_default(s.archive_days, &d.archive_days),
             history_days: unless_default(s.history_days, &d.history_days),
             chrome_toolbar: unless_default(s.chrome_toolbar, &d.chrome_toolbar),
             auto_pip: unless_default(s.auto_pip, &d.auto_pip),
@@ -242,19 +239,22 @@ impl SyncedSettings {
         s.shortcuts.adopt(self.shortcuts);
         s.shortcut_priority = self.shortcut_priority;
         s.shortcut_sites = self.shortcut_sites;
-        if let Some(days) = self.archive_days {
-            s.archive_days = days;
+        // A missing option: the chain does not know it yet, this device's stays.
+        fn take<T>(theirs: Option<T>, mine: &mut T) {
+            if let Some(v) = theirs {
+                *mine = v;
+            }
         }
-        let d = Settings::default();
-        s.history_days = self.history_days.unwrap_or(d.history_days);
-        s.chrome_toolbar = self.chrome_toolbar.unwrap_or(d.chrome_toolbar);
-        s.auto_pip = self.auto_pip.unwrap_or(d.auto_pip);
-        s.strip_trackers = self.strip_trackers.unwrap_or(d.strip_trackers);
-        s.panel_autoclose = self.panel_autoclose.unwrap_or(d.panel_autoclose);
-        s.load_pinned_at_start = self.load_pinned_at_start.unwrap_or(d.load_pinned_at_start);
-        s.devtools_dock = self.devtools_dock.unwrap_or(d.devtools_dock);
-        s.check_updates = self.check_updates.unwrap_or(d.check_updates);
-        s.library_opens = self.library_opens.unwrap_or(d.library_opens);
+        take(self.archive_days, &mut s.archive_days);
+        take(self.history_days, &mut s.history_days);
+        take(self.chrome_toolbar, &mut s.chrome_toolbar);
+        take(self.auto_pip, &mut s.auto_pip);
+        take(self.strip_trackers, &mut s.strip_trackers);
+        take(self.panel_autoclose, &mut s.panel_autoclose);
+        take(self.load_pinned_at_start, &mut s.load_pinned_at_start);
+        take(self.devtools_dock, &mut s.devtools_dock);
+        take(self.check_updates, &mut s.check_updates);
+        take(self.library_opens, &mut s.library_opens);
     }
 }
 
@@ -882,11 +882,11 @@ impl Worker {
                     // changes into it, for nothing.
                     let data = keys.open(&id, remote.version, &remote.sealed()).ok();
                     // What the chain holds in profiles private here stays
-                    // as it is there (`carried`), and so does that the
-                    // settings name the archive's period (`period_carried`).
+                    // as it is there (`carried`), and an option the chain's
+                    // settings have stays in them (`carried_options`).
                     let sent = data.as_deref().and_then(|d| match *name {
                         SIDEBAR => carried(snapshot, d),
-                        _ => period_carried(settings, d),
+                        _ => carried_options(settings, d),
                     });
                     if let Some(sent) = sent {
                         *bytes = sent;
@@ -1232,17 +1232,73 @@ fn carried(snapshot: &SidebarSnapshot, chain: &[u8]) -> Option<Vec<u8>> {
         .flatten()
 }
 
-/// The settings as sent when the chain's copy (`chain`) names how long
-/// archived tabs are kept and this device's period is the usual one: with
-/// it, so a device that went back to it does not keep the old one there.
-/// None: as `SyncedSettings::from` builds them.
-fn period_carried(settings: &Settings, chain: &[u8]) -> Option<Vec<u8>> {
-    let chain: SyncedSettings = serde_json::from_slice(chain).ok()?;
-    let mut sent = SyncedSettings::from(settings);
-    if chain.archive_days.is_none() || sent.archive_days.is_some() {
+/// The settings as sent when the chain's copy (`chain`) has options this
+/// device has on their default: with them, so a device that went back to a
+/// default does not keep the old value there. None: as
+/// `SyncedSettings::from` builds them.
+fn carried_options(settings: &Settings, chain: &[u8]) -> Option<Vec<u8>> {
+    /// Sends `mine` when the chain has the option and it would be left out.
+    fn carry<T>(sent: &mut Option<T>, chain_has: bool, mine: T) -> bool {
+        let carried = sent.is_none() && chain_has;
+        if carried {
+            *sent = Some(mine);
+        }
+        carried
+    }
+    let c: SyncedSettings = serde_json::from_slice(chain).ok()?;
+    let s = settings;
+    let mut sent = SyncedSettings::from(s);
+    let carried = [
+        carry(
+            &mut sent.archive_days,
+            c.archive_days.is_some(),
+            s.archive_days,
+        ),
+        carry(
+            &mut sent.history_days,
+            c.history_days.is_some(),
+            s.history_days,
+        ),
+        carry(
+            &mut sent.chrome_toolbar,
+            c.chrome_toolbar.is_some(),
+            s.chrome_toolbar,
+        ),
+        carry(&mut sent.auto_pip, c.auto_pip.is_some(), s.auto_pip),
+        carry(
+            &mut sent.strip_trackers,
+            c.strip_trackers.is_some(),
+            s.strip_trackers,
+        ),
+        carry(
+            &mut sent.panel_autoclose,
+            c.panel_autoclose.is_some(),
+            s.panel_autoclose,
+        ),
+        carry(
+            &mut sent.load_pinned_at_start,
+            c.load_pinned_at_start.is_some(),
+            s.load_pinned_at_start,
+        ),
+        carry(
+            &mut sent.devtools_dock,
+            c.devtools_dock.is_some(),
+            s.devtools_dock,
+        ),
+        carry(
+            &mut sent.check_updates,
+            c.check_updates.is_some(),
+            s.check_updates,
+        ),
+        carry(
+            &mut sent.library_opens,
+            c.library_opens.is_some(),
+            s.library_opens,
+        ),
+    ];
+    if !carried.contains(&true) {
         return None;
     }
-    sent.archive_days = Some(settings.archive_days);
     serde_json::to_vec(&sent).ok()
 }
 
@@ -1306,18 +1362,21 @@ mod tests {
     }
 
     #[test]
-    fn an_option_another_device_does_not_send_goes_back_to_its_default() {
-        // This device changed them; the other one has them on their
-        // defaults, or is a version that does not know them.
-        let mut b = Settings {
+    fn an_option_the_chain_does_not_have_stays_as_it_is_here() {
+        // This device changed them; the chain's copy was written by a version
+        // that does not know them, or before anyone changed them.
+        let mine = Settings {
             strip_trackers: false,
             devtools_dock: magnetite_engine::DevToolsDock::Window,
             ..Settings::default()
         };
+        let mut b = mine.clone();
         received(&Settings::default()).apply(&mut b);
-        let d = Settings::default();
-        assert_eq!(b.strip_trackers, d.strip_trackers);
-        assert_eq!(b.devtools_dock, d.devtools_dock);
+        assert_eq!(b.strip_trackers, mine.strip_trackers);
+        assert_eq!(b.devtools_dock, mine.devtools_dock);
+        // And they are what this device writes next.
+        let sent = serde_json::to_string(&super::SyncedSettings::from(&b)).unwrap();
+        assert!(sent.contains(r#""strip_trackers":false"#));
     }
 
     #[test]
@@ -1390,20 +1449,23 @@ mod tests {
     }
 
     #[test]
-    fn going_back_to_the_usual_archive_period_reaches_the_chain() {
+    fn going_back_to_a_default_reaches_the_chain() {
         let usual = Settings::default();
-        let longer = Settings {
+        let changed = Settings {
             archive_days: 365,
+            strip_trackers: false,
             ..Settings::default()
         };
         let chain = |s: &Settings| serde_json::to_vec(&super::SyncedSettings::from(s)).unwrap();
-        // The chain's copy names a period: this device's goes along.
-        let sent = super::period_carried(&usual, &chain(&longer)).unwrap();
+        // The chain's copy has the options: this device's go along.
+        let sent = super::carried_options(&usual, &chain(&changed)).unwrap();
         let sent: super::SyncedSettings = serde_json::from_slice(&sent).unwrap();
         assert_eq!(sent.archive_days, Some(usual.archive_days));
-        // It names none, or this device's is sent anyway: as built.
-        assert_eq!(super::period_carried(&usual, &chain(&usual)), None);
-        assert_eq!(super::period_carried(&longer, &chain(&longer)), None);
+        assert_eq!(sent.strip_trackers, Some(usual.strip_trackers));
+        assert_eq!(sent.history_days, None);
+        // It has none, or this device's are sent anyway: as built.
+        assert_eq!(super::carried_options(&usual, &chain(&usual)), None);
+        assert_eq!(super::carried_options(&changed, &chain(&changed)), None);
     }
 
     use super::*;
