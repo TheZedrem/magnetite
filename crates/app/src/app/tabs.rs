@@ -693,7 +693,7 @@ impl MagnetiteApp {
     /// in its own window" (Settings) in a new window of its own.
     pub(super) fn open_private_space(&self, engine: &Engine) {
         let (open, alone) = self.with_state(|s| {
-            let alone = s.settings.several_windows && s.settings.private_window;
+            let alone = !s.settings.single_window && s.settings.private_window;
             (s.private_space.is_some(), alone)
         });
         if !open && alone {
@@ -1369,8 +1369,8 @@ impl MagnetiteApp {
 
     /// Remove pinned tab `tab_id` from its space: it goes to the archive at
     /// its pinned page (`archive_pinned`) and comes back from there as a
-    /// Today tab. The row's minus and a middle click do this once its page
-    /// is unloaded; the context menu also while it is loaded.
+    /// Today tab. The row's × and a middle click do this once its page is
+    /// unloaded at its pinned page; the context menu also while it is loaded.
     pub(super) fn remove_pinned(&self, engine: &Engine, tab_id: &str) {
         // The row may be out of date: a sync can have made it a favorite.
         if self.with_state(|s| s.is_pinned_tab(tab_id)) {
@@ -1659,12 +1659,12 @@ impl MagnetiteApp {
     }
 
     /// At start: the windows of the last run besides the first one open
-    /// again where they were, each showing what it showed, if several
-    /// windows are on (Settings); else they are forgotten.
+    /// again where they were, each showing what it showed, unless single
+    /// window mode is on (Settings); then they are forgotten.
     pub(super) fn reopen_windows(&self, engine: &Engine) {
-        let (reopen, on) =
-            self.with_state(|s| (std::mem::take(&mut s.reopen), s.settings.several_windows));
-        if !on {
+        let (reopen, single) =
+            self.with_state(|s| (std::mem::take(&mut s.reopen), s.settings.single_window));
+        if single {
             return;
         }
         for saved in reopen {

@@ -18,15 +18,15 @@ impl EngineDelegate for MagnetiteApp {
         trace(|| format!("event {}", event.name()));
         match event {
             EngineEvent::Ready => {
-                let (toolbar, dock, autofill, quick) = self.with_state(|s| {
+                let (toolbar, dock, autofill) = self.with_state(|s| {
                     (
                         s.settings.chrome_toolbar,
                         s.settings.devtools_dock,
                         s.settings.autofill,
-                        s.settings.quick_search,
                     )
                 });
-                engine.set_quick_search_key(quick);
+                engine.hide_new_window_item(self.with_state(|s| s.settings.single_window));
+                // Also registers the quick search's keys system-wide.
                 self.apply_shortcut_keys(engine);
                 engine.set_site_code(self.with_state(|s| s.settings.site_code.clone()));
                 // Before any profile exists: each gets these when it is made.
@@ -40,8 +40,13 @@ impl EngineDelegate for MagnetiteApp {
                 magnetite_engine::set_strip_tracking_parameters(
                     self.with_state(|s| s.settings.strip_trackers_on_open),
                 );
+                engine.set_ask_before_quitting(self.with_state(|s| s.settings.ask_before_quitting));
                 engine.set_third_party_cookies_blocked(
                     self.with_state(|s| s.settings.block_third_party_cookies),
+                );
+                self.apply_cookie_sites(engine);
+                engine.set_direct_connections_limited(
+                    self.with_state(|s| s.settings.limit_direct_connections),
                 );
                 // Off is Chromium's own choice, which the user may have
                 // changed on Chromium's settings page: left as it is.
@@ -160,6 +165,7 @@ impl EngineDelegate for MagnetiteApp {
                     }
                 });
                 self.dev_url_changed(engine, id, &url);
+                self.cookie_offer_moved(id, &url);
                 self.push_state(engine);
             }
             EngineEvent::FaviconChanged { id, url } => {
@@ -222,6 +228,12 @@ impl EngineDelegate for MagnetiteApp {
                 self.save_soon();
                 engine.set_third_party_cookies_blocked(block);
                 self.tell_settings_pages(engine);
+                if self.settle_cookie_offers() {
+                    self.push_state(engine);
+                }
+            }
+            EngineEvent::CrossSiteCookiesWanted { id, site } => {
+                self.cross_site_cookies_wanted(engine, id, site);
             }
             EngineEvent::AutofillChanged(autofill) => {
                 self.with_state(|s| s.settings.autofill = autofill);

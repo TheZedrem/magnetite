@@ -462,7 +462,14 @@ button.panel-row:disabled { opacity: 0.45; }
 .media-src:hover { background: rgb(var(--ink) / 0.06); color: var(--fg); }
 .media .ib[data-on] { color: var(--accent); }
 
-/* space switcher */
+/* space switcher (SpaceSwitcher.tsx: its sizes in px are there too) */
+.sp-row { display: flex; flex: 1; min-width: 0; min-height: 32px; align-items: center; justify-content: center; gap: 2px; position: relative; }
+.sp-row[data-style="arrows"] { justify-content: flex-end; }
+.sp-arrows { display: flex; gap: 2px; }
+.sp-row .ib[data-drop] { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 65%, transparent); color: var(--fg); }
+/* The icons that fit whole; the rest wait beside them and slide in as the current space moves. The margin keeps a drop line at the edge. */
+.sp-window { flex: none; overflow: clip; overflow-clip-margin: 2px; }
+.sp-strip { display: flex; gap: 2px; transition: transform 200ms ease; }
 .sp { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; font-size: 14px; color: var(--muted); position: relative; flex: none; }
 .sp:hover { background: rgb(var(--ink) / 0.06); }
 .sp[data-active] { color: var(--space); }
@@ -470,6 +477,16 @@ button.panel-row:disabled { opacity: 0.45; }
 .sp[data-before]::before, .sp[data-after]::after { content: ""; position: absolute; top: 6px; bottom: 6px; width: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
 .sp[data-before]::before { left: -2px; }
 .sp[data-after]::after { right: -2px; }
+/* Dots: the current one stays in the middle, the others fade toward the ends. */
+.sp-dots { position: absolute; inset: 0; overflow: hidden; pointer-events: none; mask-image: linear-gradient(to right, transparent, #000 50%, transparent); }
+.sp-dot-strip { position: absolute; left: 0; top: 50%; margin-top: -3px; display: flex; transition: transform 200ms ease; }
+.sp-dot { width: 6px; height: 6px; margin: 0 3px; border-radius: 50%; background: rgb(var(--ink) / 0.45); flex: none; transition: background-color 200ms; }
+.sp-dot[data-active] { background: var(--space); }
+/* Left of the current dot goes to the previous space, right of it to the next. */
+.sp-half { position: absolute; top: 0; height: 32px; border-radius: 8px; transition: background-color 100ms; }
+.sp-half[data-side="previous"] { left: 0; right: calc(50% + 6px); }
+.sp-half[data-side="next"] { left: calc(50% + 6px); right: 0; }
+.sp-half:hover { background: rgb(var(--ink) / 0.06); }
 
 /* menus */
 /* As wide as its widest row, from 200 px up to `--menu-wide` (ContextMenu.tsx: 320 px, less in a narrow window). */
@@ -571,7 +588,9 @@ select.field { appearance: none; -webkit-appearance: none; background-image: lin
 .label { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--secondary); margin-bottom: 6px; display: block; }
 .hint { font-size: 13px; line-height: 18px; color: var(--muted); margin-top: 6px; }
 
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+/* Settings → Appearance → Animations off (`applyAppearance`): the same. */
+:root[data-still] *, :root[data-still] *::before, :root[data-still] *::after { transition: none !important; animation: none !important; }
 
 /* Monochrome icons at rest; colour returns on hover and for the active item. */
 
@@ -619,6 +638,10 @@ select.field { appearance: none; -webkit-appearance: none; background-image: lin
 .btn.ghost:hover:not(:disabled) { color: var(--fg); background: rgb(var(--ink) / 0.06); }
 .link { display: inline-flex; align-items: center; gap: 3px; color: var(--accent); font-size: 11.5px; }
 .link:hover { text-decoration: underline; }
+/* The texts' own markup (textMarkup.tsx): a link to a web page or a setting, and words in code type. */
+.text-link { color: color-mix(in srgb, var(--accent) 75%, var(--fg)); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 2px; }
+.text-link:hover { text-decoration-color: currentColor; }
+.text-code { padding: 0 3px; border-radius: 4px; background: rgb(var(--ink) / 0.08); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em; }
 
 /* settings lists (smart folders, accounts) */
 .list { max-width: 560px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
@@ -629,7 +652,7 @@ select.field { appearance: none; -webkit-appearance: none; background-image: lin
 /* Pointer on everything clickable (native apps usually keep the arrow; Magnetite
    does not). Text fields keep the I-beam, disabled controls the arrow. */
 button, select, summary, a[href], [role="button"], [role="option"], [role="menuitem"], [role="switch"],
-.row, .fav, .sp, .split-cell, .chip, .link, .result, .new-item, .addr-text { cursor: pointer; }
+.row, .fav, .sp, .sp-half, .split-cell, .chip, .link, .result, .new-item, .addr-text { cursor: pointer; }
 button:disabled, select:disabled, [aria-disabled="true"] { cursor: default; }
 .row .rename, input, textarea { cursor: text; }
 .sf-source { display: flex; align-items: center; gap: 8px; }
@@ -647,11 +670,26 @@ button:disabled, select:disabled, [aria-disabled="true"] { cursor: default; }
 .window-buttons svg .fill { fill: rgba(0, 0, 0, 0.6); stroke: none; }
 .window-buttons:hover svg { opacity: 1; }
 
+/* the floating top bar's contents slide in each time it appears, from the window's top edge;
+   the bar's background stays, as its window does, so no strip of the page behind shows below it */
+[data-float-top] > * { animation: float-in-top 170ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes float-in-top { from { transform: translateY(-12px); opacity: 0.4; } }
+/* and out before its window hides (floating.ts); 140ms is `SLIDE_OUT_MS` in floatbar.rs */
+[data-float-top][data-leaving] > * { animation: float-out-top 140ms ease-in forwards; }
+@keyframes float-out-top { to { transform: translateY(-12px); opacity: 0.4; } }
+/* its window buttons sit where the system's do in the docked bar */
+[data-float-top] .window-buttons { padding: 0 14px 0 6px; }
+
 /* the floating sidebar slides in each time it appears, from its window edge */
 [data-float] { animation: float-in 170ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 [data-float][data-side="right"] { animation-name: float-in-right; }
 @keyframes float-in { from { transform: translateX(-16px); opacity: 0.4; } }
 @keyframes float-in-right { from { transform: translateX(16px); opacity: 0.4; } }
+/* and out before its window hides (floating.ts); 140ms is `SLIDE_OUT_MS` in floatbar.rs */
+[data-float][data-leaving] { animation: float-out 140ms ease-in forwards; }
+[data-float][data-side="right"][data-leaving] { animation-name: float-out-right; }
+@keyframes float-out { to { transform: translateX(-16px); opacity: 0.4; } }
+@keyframes float-out-right { to { transform: translateX(16px); opacity: 0.4; } }
 
 /* Pages that are not loaded: grey icon and text. Loaded pages keep their
    colours and white text; the background marks the selected one. */
@@ -692,7 +730,6 @@ button:disabled, select:disabled, [aria-disabled="true"] { cursor: default; }
    a labelled menu just above it, so the spaces stay in view. */
 .library { position: relative; flex: none; }
 .library > .ib { position: relative; }
-.library-mini { width: 20px; height: 20px; overflow: visible; }
 .library-pop { position: absolute; left: -4px; bottom: calc(100% + 4px); z-index: 40; display: grid; gap: 2px; min-width: 172px; padding: 4px; border-radius: 11px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 12px 32px rgb(0 0 0 / calc(0.45 * var(--shade))); transform-origin: 20px 100%; opacity: 0; scale: 0.6; visibility: hidden; transition: opacity 120ms, scale 160ms, visibility 0s linear 160ms; }
 .library:hover .library-pop, .library:has(:focus-visible) .library-pop { opacity: 1; scale: 1; visibility: visible; transition: opacity 140ms 120ms, scale 180ms cubic-bezier(.2,.9,.3,1.2) 120ms, visibility 0s 120ms; }
 /* Bridges the gap to the button, so the pointer can travel up without closing the menu. */
@@ -770,6 +807,7 @@ button:disabled, select:disabled, [aria-disabled="true"] { cursor: default; }
   .set-nav-title, .set-nav-list { display: none; }
   .set-search { flex: 1 0 160px; margin: 0; }
   .set-nav-pick { display: block; flex: 1 1 120px; min-width: 0; }
+  .set-nav-pick > .set-pick { display: block; }
   .set-main { padding: 20px 16px; }
   .set-main .seg { flex-wrap: wrap; max-width: 100%; }
 }
@@ -787,6 +825,8 @@ button:disabled, select:disabled, [aria-disabled="true"] { cursor: default; }
 [data-miss] { display: none !important; }
 [data-dim] { opacity: 0.35; }
 [data-dim] [data-dim] { opacity: 1; }
+/* An open list shows in full, also in a row the search greyed out. */
+[data-dim]:has(.set-pick-list) { opacity: 1; }
 /* The typed words, where a found setting names them. */
 ::highlight(settings-search) { background: color-mix(in srgb, var(--accent) 38%, transparent); color: var(--fg); }
 .set-icon { width: 44px; height: 44px; flex: none; border-radius: 12px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
@@ -797,6 +837,12 @@ button:disabled, select:disabled, [aria-disabled="true"] { cursor: default; }
 .set-more { font: inherit; color: var(--secondary); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 2px; white-space: nowrap; }
 .set-more::after { content: attr(data-label); }
 .set-more:hover { color: var(--fg); }
+/* A line that places the link itself, with `{more}`, has none after it. */
+p:has(.set-more[data-placed]) > .set-more-end { display: none; }
+/* A setting a link led to (`<setting:…>`), marked for a moment (SettingsPage). Drawn behind the row's words, clear of the card's round corners; the row stays above the next ones, so its own open list is not under them. */
+[data-setting][data-flash] { position: relative; isolation: isolate; z-index: 1; }
+[data-setting][data-flash]::before { content: ""; position: absolute; inset: 2px 4px; z-index: -1; border-radius: 8px; background: color-mix(in srgb, var(--accent) 22%, transparent); pointer-events: none; animation: set-flash 1.8s ease-out forwards; }
+@keyframes set-flash { 0%, 40% { opacity: 1; } 100% { opacity: 0; } }
 /* Over the page, under its link; above it or to its left where there is no room. */
 .set-help { position: absolute; inset: auto; top: anchor(bottom); left: anchor(left); position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; margin: 6px 0; width: max-content; max-width: min(440px, calc(100vw - 32px)); max-height: 60vh; overflow-y: auto; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 12px 32px rgb(0 0 0 / calc(0.4 * var(--shade))); font-size: 13px; line-height: 19px; color: var(--secondary); }
 .set-help p + p { margin-top: 8px; }
@@ -830,7 +876,6 @@ button:disabled, select:disabled, [aria-disabled="true"] { cursor: default; }
 .set-side { flex: none; max-width: 100%; }
 .set-side .field { max-width: 100%; }
 .set-side > .flex:has(.range) { width: 320px; max-width: 100%; }
-.set-side select.field { width: auto; min-width: 190px; padding-right: 30px; }
 .link-tile { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border-radius: 9px; background: rgb(var(--ink) / 0.05); color: var(--secondary); }
 .link-tile:hover:not(:disabled) { background: rgb(var(--ink) / 0.09); color: var(--fg); }
 .link-tile:disabled { opacity: 0.45; }
@@ -840,8 +885,9 @@ button:disabled, select:disabled, [aria-disabled="true"] { cursor: default; }
 .shortcut-row { font-size: 14px; border-top: 1px solid var(--line); }
 .shortcut-row:first-child { border-top: 0; }
 /* Who gets the keys first: quiet until it differs from the default. */
-.field.sm.shortcut-first { flex: none; width: 132px; color: var(--muted); }
-.field.sm.shortcut-first[data-changed] { color: var(--accent); }
+.shortcut-first { flex: none; }
+.shortcut-first .set-pick-button { height: 26px; padding-left: 8px; font-size: 12.5px; color: var(--muted); background-position: calc(100% - 14px) 10px, calc(100% - 9px) 10px; }
+.shortcut-first[data-changed] .set-pick-button { color: var(--accent); }
 /* The keys are a column of their own: the choice before them and the buttons after line up down the list. */
 .shortcut-keys { flex: none; min-width: 72px; display: flex; justify-content: flex-end; white-space: nowrap; }
 .shortcut-row kbd { min-width: 28px; padding: 3px 8px; border-radius: 6px; background: rgb(var(--ink) / 0.1); font: inherit; font-size: 13px; text-align: center; color: var(--fg); }
@@ -920,6 +966,14 @@ textarea.field.code { display: block; width: 100%; height: auto; min-height: 96p
 .device-bar .field.sm.device-preset { width: 104px; }
 .device-group { display: inline-flex; align-items: center; gap: 4px; }
 .device-bar .field.sm.device-size { width: 52px; padding: 0 4px; text-align: center; }
+
+/* cookie bar (CookieBar.tsx): across the top of the page area, above the
+   developer bar, while the tab in front seems to need third-party cookies */
+.cookiebar { height: 100%; padding: 6px 8px 0; }
+.cookiebar[data-buttons] { padding-left: 86px; }
+.cookie-row { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 3px 0 12px; border-radius: 9px; background: color-mix(in srgb, var(--warn) 16%, transparent); font-size: 12px; color: var(--fg); }
+.cookie-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cookie-row .btn.sm { flex: none; height: 24px; }
 
 /* developer bar (DevBar.tsx): across the top of the page area, for local pages */
 .devbar { height: 100%; padding: 6px 8px 0; }
@@ -1098,6 +1152,13 @@ html[data-sorting], html[data-sorting] * { cursor: grabbing !important; user-sel
 .set-pick-button { display: flex; align-items: center; gap: 4px; overflow: hidden; white-space: nowrap; text-align: left; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 14px) 13px, calc(100% - 9px) 13px; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 26px; }
 .set-pick-button[aria-expanded="true"] { border-color: var(--accent); }
 .set-pick-button:disabled { opacity: 0.5; }
+/* The chosen words, with every option's label unseen in the same place
+   when the list has no width of its own: as wide as the longest, as the
+   system's list is, and no less than one beside a setting. */
+.set-pick-text { display: grid; grid-template-columns: minmax(0, max-content); min-width: 0; }
+.set-pick-text > * { grid-area: 1 / 1; min-width: 0; }
+.set-pick-size { visibility: hidden; white-space: nowrap; }
+.set-side .set-pick[data-fit] { min-width: 190px; }
 /* A space on the button: its icon and name in its colour. */
 .set-tag { display: inline-flex; align-items: center; gap: 4px; min-width: 0; height: 22px; padding: 0 7px 0 6px; border-radius: 6px; font-size: 12.5px; color: var(--tag, var(--fg)); background: color-mix(in srgb, var(--tag, var(--fg)) 16%, transparent); }
 .set-tag > :first-child:not(:last-child) { flex: none; }
@@ -1118,6 +1179,8 @@ html[data-sorting], html[data-sorting] * { cursor: grabbing !important; user-sel
 .set-pick-icon { display: grid; place-items: center; flex: none; width: 16px; }
 .set-pick-hint { flex: 1; text-align: right; padding-left: 12px; font-size: 12px; color: var(--muted); }
 .set-pick-list hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+/* Above a group of options, in line with their labels. */
+.set-pick-heading { display: block; padding: 8px 10px 3px 30px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
 .set-grip:active { cursor: grabbing; }
 .set-grip { user-select: none; -webkit-user-select: none; touch-action: none; display: grid; place-items: center; width: 20px; height: 30px; flex: none; margin-left: -6px; border-radius: 6px; color: var(--muted); cursor: grab; }
 .set-grip:hover:not([aria-disabled]), .set-space:hover .set-grip:not([aria-disabled]), .set-device:hover .set-grip:not([aria-disabled]) { color: var(--fg); }
@@ -1211,7 +1274,7 @@ html[data-sorting], html[data-sorting] * { cursor: grabbing !important; user-sel
 [data-slim] .media-src > :not(.favicon) { display: none; }
 [data-slim] .media > .ib:not([data-play]) { display: none; }
 [data-slim] .footer { flex-direction: column; height: auto; padding: 6px 0 10px; gap: 4px; }
-[data-slim] .footer > .scroll { flex: none; }
+[data-slim] .footer > .sp-row { flex: none; }
 /* The icon is all a row shows: an unloaded page keeps its colours, a little faded. */
 [data-slim] :is(.row, .split-cell)[data-unloaded] .favicon img, [data-slim] :is(.fav, .fav-page)[data-unloaded] img { filter: none; opacity: 0.75; }
 /* An open folder's tabs sit on a faint ground below its icon: the indent that tells them apart has no room. */

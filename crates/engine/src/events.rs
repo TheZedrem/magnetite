@@ -103,8 +103,9 @@ pub enum Shortcut {
     /// Menu bar, `Cmd+Shift+B`: save the active tab's page to the bookmarks
     /// of its space (the page may claim the key).
     BookmarkPage,
-    /// `Cmd+Option+N`, system-wide or from the menu bar: the quick search,
-    /// whose pick opens in a mini window.
+    /// The quick search's keys, system-wide (`Action::QuickSearch`), or
+    /// File → New Mini Window: the quick search, whose pick opens in a mini
+    /// window.
     NewMini,
 }
 
@@ -376,6 +377,14 @@ pub enum EngineEvent {
     /// [`crate::Engine::set_third_party_cookies_blocked`], which sets every
     /// profile alike.
     ThirdPartyCookiesChanged(bool),
+    /// Page `id` may need third-party cookies, which are blocked: another
+    /// site refused it something its held-back cookies were meant for
+    /// (`cookie_sites.rs`). `site` is the page's site; allow it with
+    /// [`crate::Engine::set_cross_site_cookie_sites`].
+    CrossSiteCookiesWanted {
+        id: ContentId,
+        site: String,
+    },
     /// A download started, moved on (about every percent), finished or failed.
     Download(DownloadReport),
     /// A page asks for a permission; answer with
@@ -495,7 +504,7 @@ pub enum EngineEvent {
         argv: Vec<String>,
         cwd: Option<std::path::PathBuf>,
     },
-    /// The user asked to quit (Quit in a menu, the second Cmd+Q, SIGTERM;
+    /// The user asked to quit (Quit in a menu, Cmd+Q, SIGTERM;
     /// on Linux and Windows also closing the last window). The delegate
     /// should save state and call [`crate::Engine::quit`].
     QuitRequested,
@@ -551,6 +560,7 @@ impl EngineEvent {
             Self::ExtensionPinsChanged => "ExtensionPinsChanged",
             Self::AutofillChanged(_) => "AutofillChanged",
             Self::ThirdPartyCookiesChanged(_) => "ThirdPartyCookiesChanged",
+            Self::CrossSiteCookiesWanted { .. } => "CrossSiteCookiesWanted",
             Self::Download(_) => "Download",
             Self::PermissionPrompt(_) => "PermissionPrompt",
             Self::PermissionPromptClosed { .. } => "PermissionPromptClosed",

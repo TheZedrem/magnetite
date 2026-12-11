@@ -37,7 +37,7 @@ followed, an address typed, a page restored when its tab loads again.
 The history view replaces the sidebar, like the archive. It opens from:
 
 - the footer button: rest on it and choose "History", or make history what
-  a click opens (Settings → Tabs and archive);
+  a click opens (Settings → General → Sidebar);
 - History → Show History in the menu bar, or `Cmd+Y`;
 - the command "Open history".
 
@@ -55,7 +55,8 @@ search with it. In a space of a private profile, and in the private space,
 the view is empty and says that such pages leave no history.
 
 The command bar finds the visits of the current space's profile too, below
-tabs and bookmarks (`command-bar.md`).
+tabs and bookmarks, and completes the start of a visited site's host
+(`command-bar.md`, "Completing a site").
 
 ## How long visits stay
 
