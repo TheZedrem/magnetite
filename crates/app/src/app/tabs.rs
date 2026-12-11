@@ -1392,6 +1392,27 @@ impl MagnetiteApp {
         }
     }
 
+    /// Takes a favorite or pinned tab back to its pinned page: a loaded
+    /// one loads it, one without a page opens there when shown next.
+    pub(super) fn reset_tab(&self, engine: &Engine, id: &str) {
+        let (home, content) = self.with_state(|s| {
+            let home = s.find_tab(id).and_then(|(_, t)| t.home_url.clone());
+            (home, s.runtime.get(id).and_then(|r| r.content))
+        });
+        match (home, content) {
+            (Some(home), Some(_)) => self.load_in_tab(engine, id, &home),
+            (Some(home), None) => {
+                self.with_state(|s| {
+                    if let Some(t) = s.find_tab_mut(id) {
+                        t.url = home;
+                    }
+                });
+                self.push_state(engine);
+            }
+            _ => {}
+        }
+    }
+
     /// Load `url` in the page of tab `tab_id`. Magnetite's own pages are
     /// served by the default profile only (`present`), so a tab that changes
     /// between such a page and a website gets a new page window in the right

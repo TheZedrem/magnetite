@@ -94,7 +94,7 @@ export function moveRow(ctx: RowContext, move: (space: Space) => void): MenuItem
  * greyed out and says why; one that does not fit the tab at all is left out.
  * The tab in front shows the keys that do the same.
  */
-export function tabMenu(ctx: RowContext, tab: TabItem, section: Section, at: { x: number; y: number }, smart = false): MenuItem[] {
+export function tabMenu(ctx: RowContext, tab: TabItem, section: Section, at: { x: number; y: number }, smart = false, editUrl?: () => void): MenuItem[] {
   const { state } = ctx;
   const { spaces, profiles, favorites } = state.sidebar;
   const onScreen = state.panes.includes(tab.id);
@@ -143,6 +143,10 @@ export function tabMenu(ctx: RowContext, tab: TabItem, section: Section, at: { x
       section === "today" && !inPrivate && { label: t("sidebar.tab_menu.pin"), hint: keys(keysLabel(state.keys.toggle_pin)), onClick: () => send({ cmd: "pin", id: tab.id }) },
       section === "pinned" && { label: t("sidebar.tab_menu.unpin"), hint: keys(keysLabel(state.keys.toggle_pin)), onClick: () => send({ cmd: "unpin", id: tab.id }) },
       section === "pinned" && { label: t("sidebar.tab_menu.back_to_pinned"), disabled: !away, title: away ? tab.home_url : t("sidebar.tab_menu.why.at_pinned_page"), onClick: () => send({ cmd: "reset_tab", id: tab.id }) },
+      // A smart item's pinned page is its source's. The address is typed in
+      // the title's place, which the slim sidebar does not show.
+      section === "pinned" && !smart && !!editUrl && !ctx.slim && { label: t("sidebar.tab_menu.edit_pinned_url"), title: tab.home_url, onClick: editUrl },
+      section === "pinned" && !smart && { label: t("sidebar.tab_menu.replace_pinned_url"), disabled: !away, title: away ? tab.url : t("sidebar.tab_menu.why.at_pinned_page"), onClick: () => send({ cmd: "set_home_url", id: tab.id, url: tab.url }) },
       // A favorite runs in its list's profile: an isolated tab stays a tab.
       !inPrivate && !favorite && !isolation && { label: t("sidebar.tab_menu.add_to_favorites"), onClick: () => send({ cmd: "move_tab", id: tab.id, space: ctx.spaceId, section: "favorites", index: 999 }) },
       favorite && { label: t("sidebar.tab_menu.remove_from_favorites"), onClick: () => send({ cmd: "move_tab", id: tab.id, space: ctx.spaceId, section: "today", index: 0 }) },

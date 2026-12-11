@@ -71,6 +71,8 @@
     "copy_link": "Link kopieren",
     "pin": "Tab anheften",
     "unpin": "Tab lösen",
+    "edit_pinned_url": "Angeheftete URL bearbeiten…",
+    "replace_pinned_url": "Angeheftete URL durch aktuelle ersetzen",
     "back_to_pinned": "Zurück zur angehefteten Seite",
     "add_to_favorites": "Zu Favoriten hinzufügen",
     "remove_from_favorites": "Aus Favoriten entfernen",
