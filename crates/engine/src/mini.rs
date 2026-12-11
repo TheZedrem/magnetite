@@ -482,7 +482,7 @@ impl Engine {
 
     /// Whether a mini window can become a tab's page window (`mini_to_tab`).
     /// Not on Linux: a window made top-level stays one there (under Wayland
-    /// an xdg_toplevel, never a subsurface of the frame), and even
+    /// an `xdg_toplevel`, never a subsurface of the frame), and even
     /// `window-reparent.patch` moves only windows that began as children.
     /// There the mini window closes and the tab makes its page again.
     #[allow(clippy::unused_self)] // an Engine method like its siblings
