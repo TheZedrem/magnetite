@@ -61,8 +61,7 @@ A section's name has no "&": "Tabs and archive".
   `closing-and-quitting.md`),
   what a click on the sidebar's library button opens (`archive.md`),
   where downloads are saved (`downloads.md`), Magnetite's language, spell
-  check and the languages websites are asked for, the quick search from
-  anywhere and the welcome page.
+  check and the languages websites are asked for, and the welcome page.
   - **Single window mode** is off unless turned on: New Window (`Cmd+N`)
     opens another window on the same sidebar. Every window shows the same
     spaces and tabs, a tab is on screen in one window at most (choosing it
