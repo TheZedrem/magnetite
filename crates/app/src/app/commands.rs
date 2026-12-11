@@ -371,6 +371,12 @@ pub(super) enum UiCommand {
     ResetTab {
         id: String,
     },
+    /// A pinned tab's pinned page becomes `url` (a typed address, or the
+    /// page it is on). A tab that was at its old pinned page goes to the new one.
+    SetHomeUrl {
+        id: String,
+        url: String,
+    },
     /// "Keep active": spare a tab from unloading and auto-archive, or let
     /// it sleep again.
     SetKeepActive {
@@ -1659,23 +1665,23 @@ impl MagnetiteApp {
             UiCommand::Unpin { id } => self.set_pinned(engine, &id, false),
             UiCommand::RemovePinned { id } => self.remove_pinned(engine, &id),
             UiCommand::RemoveFavorite { id } => self.remove_favorite(engine, &id),
-            UiCommand::ResetTab { id } => {
-                let (home, content) = self.with_state(|s| {
-                    let home = s.find_tab(&id).and_then(|(_, t)| t.home_url.clone());
-                    (home, s.runtime.get(&id).and_then(|r| r.content))
+            UiCommand::ResetTab { id } => self.reset_tab(engine, &id),
+            UiCommand::SetHomeUrl { id, url } => {
+                let url = self.normalise_url(&url);
+                if !url_policy::allowed(&url, url_policy::Source::User) {
+                    return Ok(json!({ "ok": false }));
+                }
+                let was_home = self.with_state(|s| {
+                    let t = s.find_tab_mut(&id)?;
+                    let home = t.home_url.as_mut()?;
+                    let was_home = *home == t.url;
+                    *home = url;
+                    Some(was_home)
                 });
-                match (home, content) {
-                    (Some(home), Some(_)) => self.load_in_tab(engine, &id, &home),
-                    // Not loaded: it opens at its home page when shown next.
-                    (Some(home), None) => {
-                        self.with_state(|s| {
-                            if let Some(t) = s.find_tab_mut(&id) {
-                                t.url = home;
-                            }
-                        });
-                        self.push_state(engine);
-                    }
-                    _ => {}
+                match was_home {
+                    Some(true) => self.reset_tab(engine, &id),
+                    Some(false) => self.push_state(engine),
+                    None => {}
                 }
             }
             UiCommand::SetKeepActive { id, keep } => {

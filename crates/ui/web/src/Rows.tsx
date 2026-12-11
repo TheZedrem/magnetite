@@ -535,6 +535,10 @@ const TabRowInner = memo(
     const [over, setOver] = useState<"before" | "after" | Side | null>(null);
     // The user picks a time of their own to snooze until, in the title's place.
     const [pickingTime, setPickingTime] = useState(false);
+    // A pinned tab's pinned page is edited in the title's place.
+    const [editingUrl, setEditingUrl] = useState(false);
+    // A field in the title's place: the row neither drags nor opens its tab.
+    const typing = renaming || editingUrl;
     // A pinned tab unloaded with a middle click keeps its minus until the
     // pointer has left, so a double middle click does not remove it.
     const [justClosed, setJustClosed] = useState(false);
@@ -601,7 +605,7 @@ const TabRowInner = memo(
         data-before={over === "before" || undefined}
         data-after={over === "after" || undefined}
         data-split-preview={joining ? true : undefined}
-        draggable={!renaming}
+        draggable={!typing}
         onDragStart={(e) => {
           // One of several chosen tabs carries them all (`selection.ts`); a
           // chosen folder stays where it is, with its tabs.
@@ -636,7 +640,7 @@ const TabRowInner = memo(
           endDrag();
         }}
         onClick={(e) => {
-          if (renaming) return;
+          if (typing) return;
           // With Ctrl, ⌘ or Shift the click chooses the tab, not opens it
           // (`selection.ts`). An item of a smart folder is its source's: it
           // is not chosen.
@@ -652,14 +656,14 @@ const TabRowInner = memo(
           if (!(e.target instanceof Element && e.target.closest("button"))) ctx.setRenaming(tab.id);
         }}
         // Not from the rename or time field (a middle click pastes there on Linux).
-        onAuxClick={(e) => e.button === 1 && !renaming && !pickingTime && close(e)}
+        onAuxClick={(e) => e.button === 1 && !typing && !pickingTime && close(e)}
         onMouseLeave={() => setJustClosed(false)}
         onContextMenu={(e) => {
           e.preventDefault();
           // On one of several chosen tabs: the menu of them all. Elsewhere the menu is the row's, and nothing stays chosen.
           if (selected && ctx.selection.ids.size > 1) return ctx.openMenu(e.clientX, e.clientY, selectionMenu(ctx));
           ctx.selection.clear();
-          ctx.openMenu(e.clientX, e.clientY, tabMenu(ctx, tab, section, { x: e.screenX, y: e.screenY }, snoozable));
+          ctx.openMenu(e.clientX, e.clientY, tabMenu(ctx, tab, section, { x: e.screenX, y: e.screenY }, snoozable, () => setEditingUrl(true)));
         }}
         title={ctx.slim ? `${tab.title || hostOf(tab.url)}\n${tab.url}` : tab.url}
         data-folder={folderId}
@@ -689,6 +693,16 @@ const TabRowInner = memo(
                 send({ cmd: "smart_snooze", id: tab.id, until });
               }}
               onCancel={() => setPickingTime(false)}
+            />
+          ) : editingUrl ? (
+            <RenameInput
+              value={tab.home_url ?? tab.url}
+              label={t("sidebar.tab_menu.edit_pinned_url")}
+              onCommit={(url, from) => {
+                if (url.trim() && url !== from) send({ cmd: "set_home_url", id: tab.id, url });
+                setEditingUrl(false);
+              }}
+              onCancel={() => setEditingUrl(false)}
             />
           ) : renaming ? (
             <RenameInput

@@ -71,6 +71,8 @@
     "copy_link": "Copy link",
     "pin": "Pin tab",
     "unpin": "Unpin tab",
+    "edit_pinned_url": "Edit pinned URL…",
+    "replace_pinned_url": "Replace pinned URL with current",
     "back_to_pinned": "Back to pinned page",
     "add_to_favorites": "Add to favorites",
     "remove_from_favorites": "Remove from favorites",

@@ -183,6 +183,11 @@ the row turns the icon into a back arrow that takes the page back.
 - Closing a favorite or a pinned tab unloads it and takes it back to its
   pinned page, which it opens at next time. Its title stays the last page's
   until then.
+- A pinned tab's menu changes its pinned page: "Edit pinned URL…" types
+  an address in the title's place (Return keeps it, Esc does not; not in
+  the slim sidebar), and "Replace pinned URL with current" takes the page
+  it is on. A tab that was at its old pinned page goes to the new one. A
+  smart folder's item has its source's page and offers neither.
 - A pinned tab without a loaded page, at its pinned page, has nothing to
   unload: on hover its row shows a × in place of the minus, which
   removes the tab from the space. (Away from its pinned page, it keeps

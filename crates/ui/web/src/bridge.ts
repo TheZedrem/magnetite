@@ -724,6 +724,7 @@ export type Command =
   | { cmd: "remove_pinned"; id: Id }
   | { cmd: "remove_favorite"; id: Id }
   | { cmd: "reset_tab"; id: Id }
+  | { cmd: "set_home_url"; id: Id; url: string }
   | { cmd: "rename_tab"; id: Id; title: string }
   | { cmd: "set_keep_active"; id: Id; keep: boolean }
   | { cmd: "set_tree"; id: Id; tree: boolean }

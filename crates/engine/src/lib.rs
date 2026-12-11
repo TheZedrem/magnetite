@@ -92,6 +92,7 @@ mod splitui;
 mod stray;
 mod strings;
 mod system;
+mod tab_order;
 mod tabshare;
 mod trackers;
 mod trash;
