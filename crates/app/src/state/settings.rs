@@ -143,6 +143,10 @@ pub struct Settings {
     pub chromium_pins_seen: HashMap<String, Vec<String>>,
     /// Look for a new release at start and every five hours (`update.rs`).
     pub check_updates: bool,
+    /// `Cmd+Q` quits on the second press only, the first showing a hint
+    /// (macOS, `closing-and-quitting.md`); off, the first press quits. On
+    /// unless turned off. This device's own choice, never synced.
+    pub ask_before_quitting: bool,
     /// What a click on the sidebar's library button opens; the button shows
     /// that view's icon.
     pub library_opens: LibraryView,
@@ -1203,6 +1207,7 @@ impl Default for Settings {
             profile_pins: HashMap::new(),
             chromium_pins_seen: HashMap::new(),
             check_updates: true,
+            ask_before_quitting: true,
             library_opens: LibraryView::Archive,
             new_tab_opens: NewTabOpens::CommandBar,
             new_tabs_at: TodayEnd::Top,
@@ -1605,6 +1610,13 @@ mod tests {
         }
         .sanitised();
         assert_eq!(fine.search_template, "https://kagi.com/search?q=%s");
+    }
+
+    /// Saved before the setting existed, `Cmd+Q` still asks for a second press.
+    #[test]
+    fn settings_from_before_ask_before_quitting_still_ask() {
+        let older: Settings = serde_json::from_str("{}").unwrap();
+        assert!(older.ask_before_quitting);
     }
 
     #[test]
