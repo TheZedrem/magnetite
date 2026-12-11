@@ -1325,15 +1325,15 @@ mod tests {
         let mut s = crate::state::testing::state();
         let now = crate::state::now();
         s.history
-            .record("https://old.example/", "Old", now - 10 * 86_400);
+            .record("https://old.example/", "Old", "", now - 10 * 86_400);
         s.history
-            .record("https://new.example/", "New", now - 86_400);
+            .record("https://new.example/", "New", "", now - 86_400);
         let other = Settings {
             history_days: 3,
             ..Settings::default()
         };
         s.adopt_pull(None, Some(received(&other)), vec![]);
-        let left: Vec<&str> = s.history.newest().map(|v| v.url.as_str()).collect();
+        let left: Vec<&str> = s.history.newest("").map(|v| v.url.as_str()).collect();
         assert_eq!(left, ["https://new.example/"]);
     }
 
