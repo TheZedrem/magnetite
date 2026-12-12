@@ -94,7 +94,8 @@ that space, at the top or bottom as new tabs go (`sidebar.md`). The page keeps i
 the tab knows at once what the page was doing (history, media, connection),
 as a kept peek does. Not on Linux, where a window of its own cannot become
 part of the main window: the mini window closes and the tab loads its page
-again, at the address it had. It stays in its profile, also when that is not the
+again, at the address it had. A `blob:` page stays in its mini window
+there, since its address may not load again. It stays in its profile, also when that is not the
 space's. The main window comes to the front with the tab active, switching
 space if needed.
 
