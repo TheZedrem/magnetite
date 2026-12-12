@@ -66,7 +66,8 @@ A section's name has no "&": "Tabs and archive".
     opens another window on the same sidebar. Every window shows the same
     spaces and tabs, a tab is on screen in one window at most (choosing it
     in another window moves it there; if both windows showed one tab alone
-    in the same space, they swap tabs), and the windows open again at the
+    in the same space, they swap tabs where a page can move to another
+    window as it is), and the windows open again at the
     next start (`closing-and-quitting.md`). On, everything stays in one
     window: the keys for New Window open a new tab, and the macOS menu bar
     has no New Window item. Windows open at that moment stay
