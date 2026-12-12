@@ -434,7 +434,12 @@ impl MagnetiteApp {
         };
         self.go_to_window_for(engine, &space_id);
         let left = self.with_state(|s| s.take_private_space(&space_id));
-        let swapped = self.with_state(|s| s.swap_front(tab_id));
+        // Only where a page can move as it is: elsewhere the swapped page
+        // would load again and lose what it had.
+        let swapped = engine
+            .can_move_pages()
+            .then(|| self.with_state(|s| s.swap_front(tab_id)))
+            .flatten();
 
         let switching = self.with_state(|s| {
             // A tab of the hidden private space is gone to only by the
@@ -1577,9 +1582,10 @@ impl MagnetiteApp {
             } else {
                 s.archive_tab(tab_id).into_iter().collect()
             };
-            // Nothing to move on to: no tab is in front (an unloaded pinned
-            // tab must not stay "active" and load again by itself).
-            if was_active && next.is_none() {
+            // The closed tab is no longer in front: an unloaded pinned tab
+            // must not stay "active" and load again by itself, nor go to
+            // another window when the next tab is chosen (`swap_front`).
+            if was_active {
                 let space = s.active_space.clone();
                 s.active_tab.remove(&space);
             }
