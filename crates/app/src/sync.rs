@@ -169,6 +169,11 @@ fn server_base(url: &str) -> Result<String, String> {
 /// others. One missing, as a version from before writes, leaves this
 /// device's as it is: the chain does not know it yet, and this device's next
 /// write sends it if it is not the default.
+///
+/// The history's period stays each device's: another device's would delete
+/// visits here that were never sent anywhere. So do where DevTools open
+/// (screens differ, like `devtools_size`) and the update check (a package
+/// manager may do it in its place).
 #[derive(Serialize, Deserialize)]
 struct SyncedSettings {
     auto_archive_hours: u32,
@@ -186,8 +191,6 @@ struct SyncedSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     archive_days: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    history_days: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     chrome_toolbar: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     auto_pip: Option<bool>,
@@ -197,17 +200,29 @@ struct SyncedSettings {
     panel_autoclose: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     load_pinned_at_start: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    devtools_dock: Option<magnetite_engine::DevToolsDock>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    check_updates: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "known_or_none"
+    )]
     library_opens: Option<crate::state::LibraryView>,
 }
 
 /// `value` unless it is `default`: what `SyncedSettings` sends of an option.
 fn unless_default<T: PartialEq>(value: T, default: &T) -> Option<T> {
     (value != *default).then_some(value)
+}
+
+/// An option as `SyncedSettings` reads it, `None` for a value this version
+/// does not know (a later version's choice): this device's then stays,
+/// instead of the whole collection failing to read.
+fn known_or_none<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let value = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(value.and_then(|v| serde_json::from_value(v).ok()))
 }
 
 impl SyncedSettings {
@@ -221,14 +236,11 @@ impl SyncedSettings {
             shortcut_priority: s.shortcut_priority.clone(),
             shortcut_sites: s.shortcut_sites.clone(),
             archive_days: unless_default(s.archive_days, &d.archive_days),
-            history_days: unless_default(s.history_days, &d.history_days),
             chrome_toolbar: unless_default(s.chrome_toolbar, &d.chrome_toolbar),
             auto_pip: unless_default(s.auto_pip, &d.auto_pip),
             strip_trackers: unless_default(s.strip_trackers, &d.strip_trackers),
             panel_autoclose: unless_default(s.panel_autoclose, &d.panel_autoclose),
             load_pinned_at_start: unless_default(s.load_pinned_at_start, &d.load_pinned_at_start),
-            devtools_dock: unless_default(s.devtools_dock, &d.devtools_dock),
-            check_updates: unless_default(s.check_updates, &d.check_updates),
             library_opens: unless_default(s.library_opens, &d.library_opens),
         }
     }
@@ -246,14 +258,11 @@ impl SyncedSettings {
             }
         }
         take(self.archive_days, &mut s.archive_days);
-        take(self.history_days, &mut s.history_days);
         take(self.chrome_toolbar, &mut s.chrome_toolbar);
         take(self.auto_pip, &mut s.auto_pip);
         take(self.strip_trackers, &mut s.strip_trackers);
         take(self.panel_autoclose, &mut s.panel_autoclose);
         take(self.load_pinned_at_start, &mut s.load_pinned_at_start);
-        take(self.devtools_dock, &mut s.devtools_dock);
-        take(self.check_updates, &mut s.check_updates);
         take(self.library_opens, &mut s.library_opens);
     }
 }
@@ -1255,11 +1264,6 @@ fn carried_options(settings: &Settings, chain: &[u8]) -> Option<Vec<u8>> {
             s.archive_days,
         ),
         carry(
-            &mut sent.history_days,
-            c.history_days.is_some(),
-            s.history_days,
-        ),
-        carry(
             &mut sent.chrome_toolbar,
             c.chrome_toolbar.is_some(),
             s.chrome_toolbar,
@@ -1279,16 +1283,6 @@ fn carried_options(settings: &Settings, chain: &[u8]) -> Option<Vec<u8>> {
             &mut sent.load_pinned_at_start,
             c.load_pinned_at_start.is_some(),
             s.load_pinned_at_start,
-        ),
-        carry(
-            &mut sent.devtools_dock,
-            c.devtools_dock.is_some(),
-            s.devtools_dock,
-        ),
-        carry(
-            &mut sent.check_updates,
-            c.check_updates.is_some(),
-            s.check_updates,
         ),
         carry(
             &mut sent.library_opens,
@@ -1345,55 +1339,91 @@ mod tests {
     }
 
     #[test]
-    fn options_changed_on_another_device_are_taken_here() {
-        let a = Settings {
-            load_pinned_at_start: true,
-            history_days: 30,
-            devtools_dock: magnetite_engine::DevToolsDock::Bottom,
-            library_opens: crate::state::LibraryView::History,
-            ..Settings::default()
-        };
-        let mut b = Settings::default();
-        received(&a).apply(&mut b);
-        assert!(b.load_pinned_at_start);
-        assert_eq!(b.history_days, 30);
-        assert_eq!(b.devtools_dock, magnetite_engine::DevToolsDock::Bottom);
-        assert_eq!(b.library_opens, crate::state::LibraryView::History);
+    fn each_option_reaches_the_other_devices_and_back_to_its_default() {
+        // One option at a time, so two swapped in `from`, `apply` or
+        // `carried_options` show.
+        let edits: [fn(&mut Settings); 7] = [
+            |s| s.archive_days = 365,
+            |s| s.chrome_toolbar = !s.chrome_toolbar,
+            |s| s.auto_pip = !s.auto_pip,
+            |s| s.strip_trackers = !s.strip_trackers,
+            |s| s.panel_autoclose = !s.panel_autoclose,
+            |s| s.load_pinned_at_start = !s.load_pinned_at_start,
+            |s| s.library_opens = crate::state::LibraryView::History,
+        ];
+        let json = |s: &Settings| serde_json::to_value(s).unwrap();
+        let usual = Settings::default();
+        for edit in edits {
+            let mut changed = Settings::default();
+            edit(&mut changed);
+            let mut here = Settings::default();
+            received(&changed).apply(&mut here);
+            assert_eq!(json(&here), json(&changed));
+            // Back on its default here: the chain's copy has it, so it is sent.
+            let chain = serde_json::to_vec(&super::SyncedSettings::from(&changed)).unwrap();
+            let sent = super::carried_options(&usual, &chain).expect("carried");
+            let sent: super::SyncedSettings = serde_json::from_slice(&sent).unwrap();
+            let mut there = changed.clone();
+            sent.apply(&mut there);
+            assert_eq!(json(&there), json(&usual));
+        }
     }
 
     #[test]
     fn an_option_the_chain_does_not_have_stays_as_it_is_here() {
-        // This device changed them; the chain's copy was written by a version
-        // that does not know them, or before anyone changed them.
+        // This device changed it; the chain's copy was written by a version
+        // that does not know it, or before anyone changed it.
         let mine = Settings {
             strip_trackers: false,
-            devtools_dock: magnetite_engine::DevToolsDock::Window,
             ..Settings::default()
         };
         let mut b = mine.clone();
         received(&Settings::default()).apply(&mut b);
         assert_eq!(b.strip_trackers, mine.strip_trackers);
-        assert_eq!(b.devtools_dock, mine.devtools_dock);
-        // And they are what this device writes next.
+        // And it is what this device writes next.
         let sent = serde_json::to_string(&super::SyncedSettings::from(&b)).unwrap();
         assert!(sent.contains(r#""strip_trackers":false"#));
     }
 
     #[test]
-    fn a_shorter_history_period_from_another_device_deletes_older_visits_at_once() {
+    fn a_library_view_this_version_does_not_know_leaves_this_devices() {
+        let mut sent =
+            serde_json::to_value(super::SyncedSettings::from(&Settings::default())).unwrap();
+        sent["library_opens"] = "later".into();
+        let theirs: super::SyncedSettings = serde_json::from_value(sent).unwrap();
+        let mut here = Settings {
+            library_opens: crate::state::LibraryView::History,
+            ..Settings::default()
+        };
+        theirs.apply(&mut here);
+        assert_eq!(here.library_opens, crate::state::LibraryView::History);
+    }
+
+    #[test]
+    fn the_history_period_devtools_and_update_check_stay_on_their_device() {
         let mut s = crate::state::testing::state();
         let now = crate::state::now();
         s.history
             .record("https://old.example/", "Old", "", now - 10 * 86_400);
-        s.history
-            .record("https://new.example/", "New", "", now - 86_400);
+        let mine = (
+            s.settings.history_days,
+            s.settings.devtools_dock,
+            s.settings.check_updates,
+        );
         let other = Settings {
             history_days: 3,
+            devtools_dock: magnetite_engine::DevToolsDock::Window,
+            check_updates: !mine.2,
             ..Settings::default()
         };
         s.adopt_pull(None, Some(received(&other)), vec![]);
-        let left: Vec<&str> = s.history.newest("").map(|v| v.url.as_str()).collect();
-        assert_eq!(left, ["https://new.example/"]);
+        let after = (
+            s.settings.history_days,
+            s.settings.devtools_dock,
+            s.settings.check_updates,
+        );
+        assert_eq!(after, mine);
+        assert_eq!(s.history.newest("").count(), 1);
     }
 
     #[test]
@@ -1462,7 +1492,7 @@ mod tests {
         let sent: super::SyncedSettings = serde_json::from_slice(&sent).unwrap();
         assert_eq!(sent.archive_days, Some(usual.archive_days));
         assert_eq!(sent.strip_trackers, Some(usual.strip_trackers));
-        assert_eq!(sent.history_days, None);
+        assert_eq!(sent.chrome_toolbar, None);
         // It has none, or this device's are sent anyway: as built.
         assert_eq!(super::carried_options(&usual, &chain(&usual)), None);
         assert_eq!(super::carried_options(&changed, &chain(&changed)), None);
