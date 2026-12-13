@@ -76,15 +76,23 @@ impl MagnetiteApp {
         let Some(tab) = tab else {
             return;
         };
-        if engine.can_adopt_minis() {
+        let adopt = engine.can_adopt_minis();
+        if adopt {
             engine.mini_to_tab(id);
-        } else if let Some(c) = self.with_state(|s| s.detach_content(&tab)) {
-            engine.close_content(c);
+        } else {
+            // The tab makes its page again (`activate_tab`).
+            self.with_state(|s| s.detach_content(&tab));
         }
         self.activate_tab(engine, &tab);
         engine.activate_frame();
         if let Some(c) = self.with_state(|s| s.runtime.get(&tab).and_then(|r| r.content)) {
             engine.focus_content(c);
+        }
+        // Only now: closed first, the mini window could hand the keyboard
+        // back to another app, and a Wayland compositor may then refuse to
+        // bring the main window to the front.
+        if !adopt {
+            engine.close_content(id);
         }
     }
 
