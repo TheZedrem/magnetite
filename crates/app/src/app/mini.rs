@@ -58,9 +58,17 @@ impl MagnetiteApp {
     }
 
     /// "Open in": mini window `id`'s page becomes a Today tab of `space`
-    /// (the active space when `None`), reusing its window, and the main
-    /// window comes to the front with it.
+    /// (the active space when `None`), reusing its window where the engine
+    /// can (`can_adopt_minis`; elsewhere the window closes and the tab loads
+    /// its page again), and the main window comes to the front with it.
+    /// A `blob:` page, which may not load again, then stays where it is.
     pub(super) fn mini_to_tab(&self, engine: &Engine, id: ContentId, space: Option<&str>) {
+        let reload_fails = self.with_state(|s| {
+            (s.minis.iter()).any(|m| m.content == id && m.url.starts_with("blob:"))
+        });
+        if reload_fails && !engine.can_adopt_minis() {
+            return;
+        }
         let tab = self.with_state(|s| {
             let space = space.map_or_else(|| s.active_space.clone(), str::to_owned);
             s.keep_mini(id, &space)
@@ -68,10 +76,24 @@ impl MagnetiteApp {
         let Some(tab) = tab else {
             return;
         };
-        engine.mini_to_tab(id);
+        let adopt = engine.can_adopt_minis();
+        if adopt {
+            engine.mini_to_tab(id);
+        } else {
+            // The tab makes its page again (`activate_tab`).
+            self.with_state(|s| s.detach_content(&tab));
+        }
         self.activate_tab(engine, &tab);
         engine.activate_frame();
-        engine.focus_content(id);
+        if let Some(c) = self.with_state(|s| s.runtime.get(&tab).and_then(|r| r.content)) {
+            engine.focus_content(c);
+        }
+        // Only now: closed first, the mini window could hand the keyboard
+        // back to another app, and a Wayland compositor may then refuse to
+        // bring the main window to the front.
+        if !adopt {
+            engine.close_content(id);
+        }
     }
 
     /// Enter in mini window `id`'s address field: its page goes to `input`,
