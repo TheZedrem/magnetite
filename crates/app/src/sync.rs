@@ -200,29 +200,15 @@ struct SyncedSettings {
     panel_autoclose: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     load_pinned_at_start: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "known_or_none"
-    )]
-    library_opens: Option<crate::state::LibraryView>,
+    /// As sent, so a view a later version adds is read as none (`apply`)
+    /// and stays on the chain as it is (`carried_options`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    library_opens: Option<serde_json::Value>,
 }
 
 /// `value` unless it is `default`: what `SyncedSettings` sends of an option.
 fn unless_default<T: PartialEq>(value: T, default: &T) -> Option<T> {
     (value != *default).then_some(value)
-}
-
-/// An option as `SyncedSettings` reads it, `None` for a value this version
-/// does not know (a later version's choice): this device's then stays,
-/// instead of the whole collection failing to read.
-fn known_or_none<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: serde::de::DeserializeOwned,
-{
-    let value = Option::<serde_json::Value>::deserialize(d)?;
-    Ok(value.and_then(|v| serde_json::from_value(v).ok()))
 }
 
 impl SyncedSettings {
@@ -241,7 +227,8 @@ impl SyncedSettings {
             strip_trackers: unless_default(s.strip_trackers, &d.strip_trackers),
             panel_autoclose: unless_default(s.panel_autoclose, &d.panel_autoclose),
             load_pinned_at_start: unless_default(s.load_pinned_at_start, &d.load_pinned_at_start),
-            library_opens: unless_default(s.library_opens, &d.library_opens),
+            library_opens: unless_default(s.library_opens, &d.library_opens)
+                .and_then(|v| serde_json::to_value(v).ok()),
         }
     }
     fn apply(self, s: &mut Settings) {
@@ -263,7 +250,10 @@ impl SyncedSettings {
         take(self.strip_trackers, &mut s.strip_trackers);
         take(self.panel_autoclose, &mut s.panel_autoclose);
         take(self.load_pinned_at_start, &mut s.load_pinned_at_start);
-        take(self.library_opens, &mut s.library_opens);
+        let library = self
+            .library_opens
+            .and_then(|v| serde_json::from_value(v).ok());
+        take(library, &mut s.library_opens);
     }
 }
 
@@ -1257,6 +1247,13 @@ fn carried_options(settings: &Settings, chain: &[u8]) -> Option<Vec<u8>> {
     let c: SyncedSettings = serde_json::from_slice(chain).ok()?;
     let s = settings;
     let mut sent = SyncedSettings::from(s);
+    // A view this version does not know goes back as the chain has it.
+    let library = match &c.library_opens {
+        Some(v) if serde_json::from_value::<crate::state::LibraryView>(v.clone()).is_err() => {
+            v.clone()
+        }
+        _ => serde_json::to_value(s.library_opens).ok()?,
+    };
     let carried = [
         carry(
             &mut sent.archive_days,
@@ -1284,11 +1281,7 @@ fn carried_options(settings: &Settings, chain: &[u8]) -> Option<Vec<u8>> {
             c.load_pinned_at_start.is_some(),
             s.load_pinned_at_start,
         ),
-        carry(
-            &mut sent.library_opens,
-            c.library_opens.is_some(),
-            s.library_opens,
-        ),
+        carry(&mut sent.library_opens, c.library_opens.is_some(), library),
     ];
     if !carried.contains(&true) {
         return None;
@@ -1397,6 +1390,30 @@ mod tests {
         };
         theirs.apply(&mut here);
         assert_eq!(here.library_opens, crate::state::LibraryView::History);
+    }
+
+    #[test]
+    fn a_library_view_this_version_does_not_know_stays_on_the_chain() {
+        let mut later =
+            serde_json::to_value(super::SyncedSettings::from(&Settings::default())).unwrap();
+        later["library_opens"] = "later".into();
+        let later: super::SyncedSettings = serde_json::from_value(later).unwrap();
+        let chain = serde_json::to_vec(&later).unwrap();
+        // On the default here: what this device sends is what the chain has.
+        let sent = super::carried_options(&Settings::default(), &chain);
+        assert_eq!(sent.as_deref(), Some(chain.as_slice()));
+        // A view chosen here replaces it.
+        let mine = Settings {
+            library_opens: crate::state::LibraryView::Downloads,
+            ..Settings::default()
+        };
+        let sent = super::carried_options(&mine, &chain)
+            .unwrap_or_else(|| serde_json::to_vec(&super::SyncedSettings::from(&mine)).unwrap());
+        assert!(
+            String::from_utf8(sent)
+                .unwrap()
+                .contains(r#""library_opens":"downloads""#)
+        );
     }
 
     #[test]

@@ -17,8 +17,21 @@ const START_LOADS_AT_ONCE: usize = 3;
 /// The tabs loading at start: those still waiting, and the pages loading now.
 #[derive(Default)]
 pub(super) struct StartLoads {
+    /// This start loads them (`load_pinned_at_start` as saved when the app
+    /// started): a sync that arrives before the sidebar is ready does not
+    /// load pages nobody asked for this time.
+    on: bool,
     waiting: std::collections::VecDeque<String>,
     loading: Vec<ContentId>,
+}
+
+impl StartLoads {
+    pub(super) fn new(on: bool) -> Self {
+        Self {
+            on,
+            ..Self::default()
+        }
+    }
 }
 
 /// The list of the tabs `Ctrl+Tab` goes through (`Switcher.tsx`).
@@ -1239,6 +1252,9 @@ impl MagnetiteApp {
     /// when Settings asks for it (`tabs_to_load_at_start`), up to
     /// `START_LOADS_AT_ONCE` at a time.
     pub(super) fn load_pinned(&self, engine: &Engine) {
+        if !lock(&self.start_loads).on {
+            return;
+        }
         let ids = self.with_state(|s| s.tabs_to_load_at_start());
         lock(&self.start_loads).waiting = ids.into();
         self.load_next_pinned(engine);

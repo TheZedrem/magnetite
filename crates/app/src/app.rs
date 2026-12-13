@@ -294,6 +294,7 @@ impl MagnetiteApp {
             &state.settings.adblock,
             state.first_start,
         );
+        let start_loads = tabs::StartLoads::new(state.settings.load_pinned_at_start);
         Self {
             state: Mutex::new(state),
             data_dir,
@@ -318,7 +319,7 @@ impl MagnetiteApp {
                 known: false,
                 ..Default::default()
             }),
-            start_loads: Mutex::default(),
+            start_loads: Mutex::new(start_loads),
             selected_tabs: Mutex::default(),
             media_devices: Mutex::default(),
             menu_window: Mutex::default(),
