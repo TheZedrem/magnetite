@@ -335,8 +335,30 @@ impl Engine {
 
         let bounds = mini.then(|| self.mini_rect());
         let mut wd = ContentWindowDelegate::new(id, PageView::Chromium(view), None, bounds, serial);
-        window_create_top_level(Some(&mut wd));
+        if mini {
+            window_create_top_level(Some(&mut wd));
+        } else {
+            self.create_page_window(&mut wd);
+        }
         crate::trace(&format!("create_content #{id} window created"));
+    }
+
+    /// Make a tab's page window. One made while the keyboard is in the
+    /// web panel (a link in it opened the tab) leaves it there: on Windows
+    /// a new window takes it while it is made, and an auto-closing panel
+    /// would close (`panel_keeps_keyboard`).
+    pub(crate) fn create_page_window(&self, delegate: &mut WindowDelegate) {
+        without_keyboard(self.panel_keeps_keyboard(), || {
+            window_create_top_level(Some(delegate));
+        });
+    }
+
+    /// Whether pages made or shown now leave the keyboard in the web
+    /// panel: on Windows while the panel has it (a link in it opened a
+    /// tab, a key typed there chose one). Their windows are kept from
+    /// taking it (`win::keep_keyboard`) and the pages are not focused.
+    fn panel_keeps_keyboard(&self) -> bool {
+        cfg!(target_os = "windows") && self.web_panel_focused()
     }
 
     /// CEF asks whether the tab an extension opens for `url`, from the page
@@ -480,7 +502,7 @@ impl Engine {
         );
         let mut wd =
             ContentWindowDelegate::new(id, PageView::Chromium(view.clone()), None, None, serial);
-        window_create_top_level(Some(&mut wd));
+        self.create_page_window(&mut wd);
         self.emit(EngineEvent::ExtensionTabOpened {
             id,
             url: tab.url,
@@ -617,12 +639,15 @@ impl Engine {
         };
         self.place(id, &rect);
         let reshown = window.is_visible() == 0;
-        window.show();
-        self.keep_attached(id, &window);
-        window.bring_to_top();
-        self.show_docked(id, true);
-        self.update_grab_strip();
-        self.place_floats();
+        let quiet = self.panel_keeps_keyboard();
+        without_keyboard(quiet, || {
+            window.show();
+            self.keep_attached(id, &window);
+            window.bring_to_top();
+            self.show_docked(id, true);
+            self.update_grab_strip();
+            self.place_floats();
+        });
         #[cfg(target_os = "macos")]
         crate::mac::hide_status_pill();
         // On Linux before the keyboard goes to the page: under Wayland the
@@ -632,9 +657,11 @@ impl Engine {
             self.raise_web_panel(reshown);
             self.raise_hidden_sidebar(reshown);
         }
-        view.request_focus();
+        if !quiet {
+            view.request_focus();
+        }
         #[cfg(not(target_os = "linux"))]
-        self.raise_web_panel(reshown);
+        without_keyboard(quiet, || self.raise_web_panel(reshown));
         self.raise_peek(reshown);
     }
 
@@ -655,19 +682,23 @@ impl Engine {
             }
         }
         self.layout_split(tree);
-        let mut reshown = false;
-        for id in tree.ids() {
-            if let Some((window, _)) = self.content_handles(id) {
-                reshown |= window.is_visible() == 0;
-                window.show();
-                self.keep_attached(id, &window);
-                window.bring_to_top();
-                self.show_docked(id, true);
+        let quiet = self.panel_keeps_keyboard();
+        let reshown = without_keyboard(quiet, || {
+            let mut reshown = false;
+            for id in tree.ids() {
+                if let Some((window, _)) = self.content_handles(id) {
+                    reshown |= window.is_visible() == 0;
+                    window.show();
+                    self.keep_attached(id, &window);
+                    window.bring_to_top();
+                    self.show_docked(id, true);
+                }
             }
-        }
-        self.update_dividers(Some(tree));
-        self.update_grab_strip();
-        self.place_floats();
+            self.update_dividers(Some(tree));
+            self.update_grab_strip();
+            self.place_floats();
+            reshown
+        });
         self.update_focus_ring(focus);
         #[cfg(target_os = "macos")]
         crate::mac::hide_status_pill();
@@ -676,11 +707,13 @@ impl Engine {
             self.raise_web_panel(reshown);
             self.raise_hidden_sidebar(reshown);
         }
-        if let Some((_, view)) = focus.and_then(|f| self.content_handles(f)) {
+        if let Some((_, view)) = focus.and_then(|f| self.content_handles(f))
+            && !quiet
+        {
             view.request_focus();
         }
         #[cfg(not(target_os = "linux"))]
-        self.raise_web_panel(reshown);
+        without_keyboard(quiet, || self.raise_web_panel(reshown));
         self.raise_peek(reshown);
     }
 
@@ -2021,6 +2054,19 @@ pub(crate) fn web_panel_window_rect(panel: &Rect, side: SidebarSide) -> Rect {
         width: panel.width + strip,
         ..panel.clone()
     }
+}
+
+/// Run `f`, which makes or shows a page's window and what goes with it
+/// (docked `DevTools`, the find bar). With `quiet` (`panel_keeps_keyboard`)
+/// none of them takes the keyboard, as on Windows a window does when it is
+/// made and when Views shows it.
+fn without_keyboard<R>(quiet: bool, f: impl FnOnce() -> R) -> R {
+    #[cfg(target_os = "windows")]
+    if quiet {
+        return crate::win::keep_keyboard(f);
+    }
+    let _ = quiet;
+    f()
 }
 
 /// 86% of the content area, centred.
