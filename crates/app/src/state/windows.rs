@@ -172,6 +172,33 @@ impl AppState {
         self.reopen = reopen;
     }
 
+    /// The current window is about to put `tab` in front. If another window
+    /// shows `tab` alone, in the space the current window shows one tab
+    /// alone in, the two swap: that window gets the current window's tab.
+    /// Returns that window. Call before the change.
+    ///
+    /// Only a tab with its page open here is handed over: a pinned tab closed
+    /// from another window's sidebar is still in front of this one, unloaded,
+    /// and must not load again over there.
+    pub fn swap_front(&mut self, tab: &str) -> Option<WindowId> {
+        let [front] = self.visible_panes().try_into().ok()?;
+        let open = |id: &str| self.runtime.get(id).is_some_and(|r| r.content.is_some());
+        if front == tab || !open(&front) {
+            return None;
+        }
+        let (space, here) = (self.active_space.clone(), self.window);
+        let other = (self.windows().into_iter())
+            .filter(|win| *win != here)
+            .find(|win| {
+                self.enter(*win) && self.active_space == space && self.visible_panes() == [tab]
+            });
+        if other.is_some() {
+            self.active_tab.insert(space, front);
+        }
+        self.enter(here);
+        other
+    }
+
     /// The tabs the current window shows leave the other windows: one that
     /// showed any of them (alone or in a split) has no tab in front of its
     /// space any more. Returns those windows.
@@ -229,6 +256,76 @@ mod tests {
         assert_eq!(s.visible_panes(), vec![tab]);
         s.enter(1);
         assert_eq!(s.visible_panes(), Vec::<String>::new());
+    }
+
+    /// `tab` has its page open.
+    fn loaded(s: &mut AppState, tab: &str) {
+        let page = crate::state::TabRuntime {
+            content: Some(1),
+            ..Default::default()
+        };
+        s.runtime.insert(tab.to_string(), page);
+    }
+
+    #[test]
+    fn choosing_a_tab_another_window_shows_swaps_the_two() {
+        let mut s = state();
+        let mine = s.active_tab_id().expect("a tab in front").to_string();
+        loaded(&mut s, &mine);
+        s.open_window(2);
+        let space = s.active_space.clone();
+        s.active_tab.insert(space.clone(), "a".into());
+        s.enter(1);
+        assert_eq!(s.swap_front("a"), Some(2));
+        assert_eq!(s.window, 1);
+        s.active_tab.insert(space, "a".into());
+        assert_eq!(s.claim_panes(), Vec::<u32>::new());
+        s.enter(2);
+        assert_eq!(s.visible_panes(), vec![mine]);
+    }
+
+    #[test]
+    fn choosing_a_tab_no_window_shows_swaps_nothing() {
+        let mut s = state();
+        s.open_window(2);
+        let space = s.active_space.clone();
+        s.active_tab.insert(space, "a".into());
+        s.enter(1);
+        assert_eq!(s.swap_front("c"), None);
+        s.enter(2);
+        assert_eq!(s.visible_panes(), vec!["a"]);
+    }
+
+    #[test]
+    fn a_closed_tab_in_front_is_not_handed_to_the_other_window() {
+        // Its page was closed from the other window's sidebar.
+        let mut s = state();
+        s.open_window(2);
+        let space = s.active_space.clone();
+        s.active_tab.insert(space, "a".into());
+        s.enter(1);
+        assert_eq!(s.swap_front("a"), None);
+    }
+
+    #[test]
+    fn windows_in_different_spaces_or_with_a_split_swap_nothing() {
+        let mut s = state();
+        let mine = s.active_tab_id().expect("a tab in front").to_string();
+        loaded(&mut s, &mine);
+        with_second_space(&mut s);
+        s.open_window(2);
+        let space = s.active_space.clone();
+        s.active_space = "two".into();
+        s.active_tab.insert("two".into(), "t".into());
+        s.enter(1);
+        assert_eq!(s.swap_front("t"), None);
+        // The same space, but this window shows a split.
+        s.enter(2);
+        s.active_space.clone_from(&space);
+        s.active_tab.insert(space, "a".into());
+        s.enter(1);
+        assert!(s.split_insert(None, "c", Side::Right));
+        assert_eq!(s.swap_front("a"), None);
     }
 
     #[test]

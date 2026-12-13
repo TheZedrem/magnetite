@@ -1564,7 +1564,7 @@ impl MagnetiteApp {
                     });
                 }
             }
-            UiCommand::ActivateTab { id } => self.activate_tab(engine, &id),
+            UiCommand::ActivateTab { id } => self.choose_tab(engine, &id),
             UiCommand::CloseTab { id } => self.close_tab(engine, &id),
             UiCommand::CloseTabs { ids } => self.close_tabs(engine, &ids),
             UiCommand::SelectTabs { ids } => *lock(&self.selected_tabs) = ids,

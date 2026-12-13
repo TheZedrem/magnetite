@@ -329,7 +329,7 @@ impl MagnetiteApp {
                     s.visible_tab_ids().get(at).cloned()
                 });
                 if let Some(t) = target {
-                    self.activate_tab(engine, &t);
+                    self.choose_tab(engine, &t);
                 }
             }
             Shortcut::SelectSpace(n) => {

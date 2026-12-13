@@ -3,7 +3,7 @@
 
 use magnetite_core::sidebar::Section;
 use magnetite_core::{Id, SidebarNode};
-use magnetite_engine::{ContentId, Engine, MemoryPressure, OpenedBy, Side, host_of};
+use magnetite_engine::{ContentId, Engine, MemoryPressure, OpenedBy, Side, WindowId, host_of};
 
 use crate::state::{AppState, NewTabLinks, ShowIn, TabOrder, folder_in_tree_mut, now};
 use crate::{lock, trace, url_policy};
@@ -419,6 +419,18 @@ impl MagnetiteApp {
     /// Make `tab_id` the active tab of its space (switching spaces if needed),
     /// creating its content window on first use.
     pub(super) fn activate_tab(&self, engine: &Engine, tab_id: &str) {
+        self.activate_tab_with(engine, tab_id, false);
+    }
+
+    /// The user chose `tab_id` (its row, `Cmd+1`…, `Ctrl+Tab`): as
+    /// `activate_tab`, and if another window shows that tab alone, it gets
+    /// this window's tab in exchange (`AppState::swap_front`). Tabs shown
+    /// for other reasons (a close, a space switch, an extension) only move.
+    pub(super) fn choose_tab(&self, engine: &Engine, tab_id: &str) {
+        self.activate_tab_with(engine, tab_id, true);
+    }
+
+    fn activate_tab_with(&self, engine: &Engine, tab_id: &str, swap: bool) {
         // A favorite that opens as a web panel never takes the page area.
         if self.with_state(|s| s.is_web_panel(tab_id)) {
             self.open_web_panel(engine, tab_id);
@@ -434,6 +446,11 @@ impl MagnetiteApp {
         };
         self.go_to_window_for(engine, &space_id);
         let left = self.with_state(|s| s.take_private_space(&space_id));
+        // Only where a page can move as it is: elsewhere the swapped page
+        // would load again and lose what it had.
+        let swapped = (swap && engine.can_move_pages())
+            .then(|| self.with_state(|s| s.swap_front(tab_id)))
+            .flatten();
 
         let switching = self.with_state(|s| {
             // A tab of the hidden private space is gone to only by the
@@ -457,7 +474,7 @@ impl MagnetiteApp {
         }
         // `present` passes the new state on.
         self.tab_chosen(engine);
-        self.present(engine);
+        self.present_with(engine, swapped);
         self.show_space_again(engine, left);
     }
 
@@ -498,7 +515,7 @@ impl MagnetiteApp {
     pub(super) fn cycle_tab(&self, engine: &Engine, forward: bool) {
         if self.with_state(|s| s.settings.tab_order) == TabOrder::Sidebar {
             if let Some(t) = self.with_state(|s| s.cycle_tab(forward)) {
-                self.activate_tab(engine, &t);
+                self.choose_tab(engine, &t);
             }
             return;
         }
@@ -574,7 +591,7 @@ impl MagnetiteApp {
         };
         engine.close_overlay();
         if let Some(tab) = chosen {
-            self.activate_tab(engine, &tab);
+            self.choose_tab(engine, &tab);
         }
     }
 
@@ -583,9 +600,16 @@ impl MagnetiteApp {
     /// now (a tab is on screen in one window at most) shows what it has
     /// left.
     pub(super) fn present(&self, engine: &Engine) {
+        self.present_with(engine, None);
+    }
+
+    /// `present`, with window `swapped` too, which got the current
+    /// window's tab in exchange (`AppState::swap_front`).
+    fn present_with(&self, engine: &Engine, swapped: Option<WindowId>) {
         self.dev_drop_stale_phones(engine);
         let before = self.on_screen();
-        let robbed = self.with_state(AppState::claim_panes);
+        let mut robbed = self.with_state(AppState::claim_panes);
+        robbed.extend(swapped);
         // The current window first: a page that moves leaves the other
         // window by being shown here.
         self.present_window(engine);
