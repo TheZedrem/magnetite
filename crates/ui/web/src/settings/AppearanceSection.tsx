@@ -8,6 +8,7 @@ import { DEFAULT_ACCENT, LAYOUTS, accentCss, dockedSide, keyLabel, layoutOf, loo
 import { t } from "../i18n";
 import { Field, Group, Slider, Toggle } from "./fields";
 import type { Info, SettingsPatch } from "./types";
+import { PickList } from "./PickList";
 
 const toColor = (r: number, g: number, b: number): Color => ({ red: r / 255, green: g / 255, blue: b / 255 });
 /** Red, green and blue of `c`, 0 to 255. */
@@ -158,10 +159,13 @@ export function SpaceLookFields({ info, space, update, reload }: { info: Info; s
       </Field>
       <Field label={t("settings.appearance.space.background.label")} hint={t("settings.appearance.space.background.hint")}>
         <div className="flex flex-wrap items-center gap-3">
-          <select className="field" style={{ width: 200 }} value={look.sidebar_effect} aria-label={t("settings.appearance.space.background.label")} onChange={(e) => setLook({ sidebar_effect: e.target.value as SpaceLook["sidebar_effect"] }, true)}>
-            {EFFECTS.map(([label, effect]) => <option key={effect} value={effect}>{label}</option>)}
-            {stored.sidebar_image != null && <option value="image">{t("settings.appearance.space.background.yours")}</option>}
-          </select>
+          <PickList<SpaceLook["sidebar_effect"]>
+            options={[...EFFECTS.map(([label, effect]) => ({ value: effect, label })), ...(stored.sidebar_image != null ? [{ value: "image" as const, label: t("settings.appearance.space.background.yours") }] : [])]}
+            chosen={[look.sidebar_effect]}
+            label={t("settings.appearance.space.background.label")}
+            width={200}
+            onChoose={([to]) => to && setLook({ sidebar_effect: to }, true)}
+          />
           <BackgroundImage slot="sidebar" space={space.id} stamp={stored.sidebar_image} maxSide={1600} reload={reload} />
         </div>
       </Field>
@@ -195,6 +199,10 @@ function TextSample({ from, to }: { from: number; to: number }) {
 
 /** Where the hover distance's slider stands for Auto: the strip beside framed pages, in points (`floatbar.rs`, `EDGE`). */
 const OWN_HOVER_DISTANCE = 8;
+/** Where the top bar's hover distance's slider stands for Auto: the strip above framed pages, in points (`floattop.rs`, `EDGE`). */
+const OWN_TOP_HOVER_DISTANCE = 16;
+/** The tallest hover distance of the top bar, in points: the bar's height (`settings.rs`, `MAX_TOP_HOVER_DISTANCE`). */
+const MAX_TOP_HOVER_DISTANCE = 42;
 /** The widest hover distance, in points (`settings.rs`, `MAX_HOVER_DISTANCE`). */
 const MAX_HOVER_DISTANCE = 50;
 
@@ -242,12 +250,17 @@ const SLIM_ICON_SIZES = [
   [t("settings.appearance.slim_icons.very_small"), "very_small"], [t("settings.appearance.slim_icons.small"), "small"], [t("settings.appearance.slim_icons.medium"), "medium"], [t("settings.appearance.slim_icons.large"), "large"],
 ] as const satisfies readonly (readonly [string, Appearance["slim_icons"]])[];
 
+/** The ways the footer can show the spaces. */
+const SPACE_SWITCHERS = [
+  [t("settings.appearance.space_switcher.icons"), "icons"], [t("settings.appearance.space_switcher.dots"), "dots"], [t("settings.appearance.space_switcher.arrows"), "arrows"],
+] as const satisfies readonly (readonly [string, Appearance["space_switcher"]])[];
+
 /** The choices for the height and spacing of the sidebar rows. */
 const DENSITIES = [
   [t("settings.appearance.density.compact"), "compact"], [t("settings.appearance.density.comfortable"), "comfortable"], [t("settings.appearance.density.spacious"), "spacious"],
 ] as const satisfies readonly (readonly [string, Appearance["density"]])[];
 
-/** Color mode, layout, the frame around the page, the notifications' corner, text size, page zoom, density, sidebar width, hover delay and hover distance. */
+/** Color mode, layout, how the footer shows the spaces, the frame around the page, the notifications' corner, text size, page zoom, density, sidebar width, hover delay and hover distance. */
 export function AppearanceSection({ info, update, open }: { info: Info; update: (patch: SettingsPatch) => void; open: (section: string) => void }) {
   const { saved, draft, set, preview } = useAppearance(info, update);
   // The strip this window takes for the hover distance (the app resolves Auto, the frame and the sidebar's width), and whether the docked sidebar is on screen to show it as the slider moves; else a sample here does.
@@ -283,6 +296,14 @@ export function AppearanceSection({ info, update, open }: { info: Info; update: 
         <Toggle label={t("settings.appearance.extension_bar.label")} hint={t("settings.appearance.extension_bar.hint")} checked={draft.extension_bar} onChange={(on) => set({ extension_bar: on }, true)} />
       )}
       {draft.top_bar && (
+        <Toggle label={t("settings.appearance.top_bar_auto_hide.label")} hint={t("settings.appearance.top_bar_auto_hide.hint")} checked={draft.top_bar_auto_hide} onChange={(on) => set({ top_bar_auto_hide: on }, true)} />
+      )}
+      {draft.top_bar && draft.top_bar_auto_hide && (
+        <Field side label={t("settings.appearance.top_bar_hover_distance.label")} hint={t("settings.appearance.top_bar_hover_distance.hint")}>
+          <Slider label={t("settings.appearance.top_bar_hover_distance.label")} value={draft.top_bar_hover_distance} min={1} max={MAX_TOP_HOVER_DISTANCE} step={1} unit=" pt" reset={0} rest={{ at: OWN_TOP_HOVER_DISTANCE, text: t("settings.appearance.hover_distance.automatic") }} onChange={(v, now) => (now ? set({ top_bar_hover_distance: v }, true) : preview({ top_bar_hover_distance: v }))} />
+        </Field>
+      )}
+      {draft.top_bar && (
         <Toggle label={t("settings.appearance.slim_sidebar.label")} hint={t("settings.appearance.slim_sidebar.hint")} checked={draft.slim_sidebar} onChange={(on) => set({ slim_sidebar: on }, true)} />
       )}
       {draft.top_bar && draft.slim_sidebar && (
@@ -290,6 +311,16 @@ export function AppearanceSection({ info, update, open }: { info: Info; update: 
           <div className="seg">
             {SLIM_ICON_SIZES.map(([label, size]) => (
               <button key={size} data-on={draft.slim_icons === size || undefined} aria-pressed={draft.slim_icons === size} onClick={() => set({ slim_icons: size }, true)}>{label}</button>
+            ))}
+          </div>
+        </Field>
+      )}
+      {/* The slim sidebar shows only the space in front, whatever this says. */}
+      {!(draft.top_bar && draft.slim_sidebar) && (
+        <Field side label={t("settings.appearance.space_switcher.label")} hint={t("settings.appearance.space_switcher.hint")}>
+          <div className="seg">
+            {SPACE_SWITCHERS.map(([label, style]) => (
+              <button key={style} data-on={draft.space_switcher === style || undefined} aria-pressed={draft.space_switcher === style} onClick={() => set({ space_switcher: style }, true)}>{label}</button>
             ))}
           </div>
         </Field>
@@ -313,9 +344,7 @@ export function AppearanceSection({ info, update, open }: { info: Info; update: 
         <TextSample from={info.settings.appearance.text_scale} to={draft.text_scale} />
       </Field>
       <Field side label={t("settings.appearance.page_zoom.label")} hint={t("settings.appearance.page_zoom.hint")}>
-        <select className="field" value={info.settings.page_zoom} aria-label={t("settings.appearance.page_zoom.label")} onChange={(e) => update({ page_zoom: Number(e.target.value) })}>
-          {PAGE_ZOOM.map((pct) => <option key={pct} value={pct}>{pct}%</option>)}
-        </select>
+        <PickList options={PAGE_ZOOM.map((pct) => ({ value: pct, label: `${pct}%` }))} chosen={[info.settings.page_zoom]} label={t("settings.appearance.page_zoom.label")} align="right" onChoose={([to]) => to !== undefined && update({ page_zoom: to })} />
       </Field>
       <Field side label={t("settings.appearance.density.label")} hint={t("settings.appearance.density.hint")}>
         <div className="seg">
@@ -330,6 +359,7 @@ export function AppearanceSection({ info, update, open }: { info: Info; update: 
           <Slider label={t("settings.appearance.sidebar_width.label")} value={draft.sidebar_width} min={220} max={360} step={4} unit=" pt" reset={264} onChange={(v, now) => (now ? set({ sidebar_width: v }, true) : preview({ sidebar_width: v }))} />
         </Field>
       )}
+      <Toggle label={t("settings.appearance.animations.label")} hint={t("settings.appearance.animations.hint")} checked={draft.animations} onChange={(on) => set({ animations: on }, true)} />
       <Field side label={t("settings.appearance.hover_delay.label")} hint={t("settings.appearance.hover_delay.hint")}>
         <Slider label={t("settings.appearance.hover_delay.label")} value={draft.hover_delay} min={0} max={1000} step={50} unit=" ms" reset={0} onChange={(v, now) => (now ? set({ hover_delay: v }, true) : preview({ hover_delay: v }))} />
       </Field>

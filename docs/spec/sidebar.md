@@ -56,8 +56,7 @@ From top to bottom:
    (`extensions.md`, "New tab page").
 8. **Footer**: the button for bookmarks, the history, downloads and the
    archive (`bookmarks.md`, `history.md`, `downloads.md`, `archive.md`; its menu also opens
-   Settings), one icon
-   per space, and
+   Settings), the spaces ("Spaces in the footer" below), and
    "+" (New Space, Private Space, New Folder, New Smart Folder, New Split,
    New Tab). Its menu stays inside the sidebar, however narrow; where a
    larger text size leaves no room, it leaves out the shortcuts, and a
@@ -86,9 +85,9 @@ the row turns the icon into a back arrow that takes the page back.
 - A row shows the icon, the title, a speaker button while the tab plays or
   is muted, a red screen mark while the tab is being shared (below), and a
   button on hover: a × where the row goes away (a Today tab, which is
-  archived), a minus where only the page is unloaded and the row stays (a
-  pinned tab). The speaker, the screen mark and a console error count stay
-  on hover: they move left of the hover buttons. A bold title marks a tab
+  archived), a minus on a pinned tab, which unpins it as "Unpin tab" in
+  its menu does: the tab goes to the top of Today at the page it is on, and
+  a loaded page stays loaded. The speaker, the screen mark and a console error count stay on hover: they move left of the hover buttons. A bold title marks a tab
   that opened in the background and was not viewed yet. An isolated tab's icon
   sits in a dashed frame (`spaces.md`, "Isolated tabs").
 - Unread counts: chat and mail sites put the number of unread messages
@@ -120,8 +119,8 @@ the row turns the icon into a back arrow that takes the page back.
   for the space's empty window (`spaces.md`, "Look").
 - **Favorites and pinned tabs stay loaded** once opened, until they are
   closed, also when the system runs short of memory.
-- **Links opened in a new tab** (Open Link in New Tab, `Cmd`+click,
-  middle click on a page's link) become Today tabs behind the current
+- **Links opened in a new tab** (Open Link in New Tab, Open Image in New
+  Tab, `Cmd`+click, middle click on a page's link) become Today tabs behind the current
   one, without a page until they are opened. Settings → Links → "Links
   opened in a new tab" can instead load them in the background, or switch
   to the new tab. The choice is this device's own, `settings.new_tab_links`
@@ -186,20 +185,20 @@ the row turns the icon into a back arrow that takes the page back.
   until then.
 - A pinned tab without a loaded page, at its pinned page, has nothing to
   unload: on hover its row shows a × in place of the minus, which
-  removes the tab from the space. (Away from its pinned page, the minus
-  takes it back there first.) It goes to the archive at its pinned
-  page, under its own title if its page is loaded there, else that page's
+  removes the tab from the space. (Away from its pinned page, it keeps
+  the minus, and a middle click takes it back there first.) It goes to
+  the archive at its pinned page, under its own title if its page is loaded there, else that page's
   title from its profile's history, never the title of another page it was left on,
   and comes back from there as a Today tab (`archive.md`). One of
   Magnetite's own pages or of a private profile just closes, also from the
-  menu, and is gone for good. A row whose page was just unloaded with its
-  button or a middle click keeps the minus until the pointer leaves.
+  menu, and is gone for good. A row whose page was just unloaded with a
+  middle click keeps the minus until the pointer leaves.
 - After a click that takes a row away, the rows below move up under the
   pointer. The second click of a double click that lands on another
   element than the first does nothing on a pinned tab (minus, ×,
   middle click), on "Clear" and "Hide pinned", on a folder row and its buttons, on a snoozed
   item's "Wake now", on a split row's cell and on a tab of another device.
-  So a double click removes one pinned tab and never unloads the next
+  So a double click removes or unpins one pinned tab and never the next
   one, archives all of Today, opens a folder for renaming, breaks up a
   split or takes over another device's tab. A double click on one element
   works as before, and quick clicks in one place on Today tabs close one
@@ -209,9 +208,10 @@ the row turns the icon into a back arrow that takes the page back.
   row; the same entry lets the tab sleep again. Closing the tab ends it.
 - Double-click renames a tab; "Use page title" in the context menu undoes
   it. A favorite is renamed from its context menu, in a row under the
-  tiles of its list. Middle-click does what the row's close button or
-  minus does; on an item a smart folder got from its source it closes,
-  which does nothing without a loaded page (such an item snoozes instead).
+  tiles of its list. Middle-click closes the row: it archives a Today
+  tab, unloads a pinned tab or favorite, and does what the × does on a
+  pinned tab without a loaded page; on an item a smart folder got from
+  its source it closes, which does nothing without a loaded page (such an item snoozes instead).
   It does nothing on a row while it is being renamed or a snooze time is
   being picked.
 - The context menu has the actions that fit the tab, in the groups and
@@ -541,6 +541,12 @@ press on that edge slides it out at once, and so does a finger, which also
 gives it the keyboard; it then leaves when a page takes the keyboard back: a
 tap on the page, or a tab picked in it. The sidebar is docked at every start.
 
+The sidebar that slides out slides in from its edge, and out again before it
+is gone; the top bar that hides itself does the same from the top ("Hiding
+the top bar"). Settings → Appearance → **Animations** (on by default) turns
+that off, and with it every other movement in Magnetite's own pages, as the
+system's setting for less motion does: both then come and go at once.
+
 The pages cover the window's close, minimize and full screen buttons while
 the sidebar is hidden, so the sidebar that slides out has them, in its title
 band. With the top bar on they stay in the top bar. The gap above the pages
@@ -582,6 +588,75 @@ switches at once, without a restart.
   pages. Turning the bar off ("Toggle top bar") docks the sidebar at the
   left; turning it on again puts it back at the right.
 - Empty space in the bar drags the window; a double-click maximizes it.
+
+### Hiding the top bar
+
+Settings → Appearance → **Hide the top bar** (off by default, offered with
+the top bar) takes the bar's row out of the window: the sidebar and the
+pages reach the window's top. It switches at once.
+
+- Moving the pointer to the window's top edge slides the bar in over the
+  pages, without taking the keyboard from the page and without moving the
+  page. With the frame around the page it keeps the frame's gap to the
+  window's edges, as the sidebar that slides out; without the frame it
+  reaches them.
+- The strip that reacts is 16 points tall, and 10 where a page reaches the
+  window's top (no frame around the page): taller than the sidebar's strip
+  is wide, as the pointer comes to it across the page. Settings →
+  Appearance → **Top bar hover distance**, offered while the bar hides, sets
+  its height instead, 1 to 42 points (the bar's height); "Auto", the default
+  and what Reset goes back to, leaves it at 16 and 10. The hover delay
+  ("Hiding and resizing") counts for it too. On Windows and Linux only
+  the window in use reacts. Under Wayland the strip is a window of its own,
+  as the sidebar's, and a press or a finger on it brings the bar at once.
+- What the bar holds slides in from the top and, when the bar leaves, out
+  again before it is gone, unless Animations are off ("Hiding and
+  resizing"). The bar's background stays in place meanwhile, as its window
+  does.
+- The bar leaves a moment after the pointer left it, or on Esc once a click
+  gave it the keyboard; the keyboard then goes back to the page. It stays
+  while one of its small windows is open (the site controls, the copy
+  menu, an extension's menu, the list of extensions), and slides in for one
+  that a key opens. A bar a finger brought leaves when a page takes the
+  keyboard back.
+- The bar that slid in has everything the docked one has. On macOS it draws
+  the window's close, minimize and full screen buttons itself, at its left
+  end: the window's own are hidden while the bar hides, as they would lie
+  over the sidebar's first rows.
+- Empty space in it drags the window on macOS and Windows, and a
+  double-click maximizes it. On Linux the gap around the pages drags the
+  window.
+- The hidden sidebar's edge and the sidebar that slides out start below the
+  bar's place, so the window's buttons at the bar's ends stay in reach.
+- A page in full screen has neither the strip nor the bar.
+
+## Spaces in the footer
+
+Settings → Appearance → **Spaces in the sidebar** chooses how the footer
+shows the spaces, between the library button and "+":
+
+- **Icons** (the default): one icon per space, the current one in its
+  space colour. A click goes to the space, a right-click opens its menu, a
+  drag reorders (`spaces.md`; the private space's icon does not drag). When
+  they do not all fit, the footer shows as many as fit whole, the current
+  space in their middle (short of the ends of the list), with an arrow on
+  each side to the previous and next space; a space dragged onto an arrow
+  moves one place that way. The icons slide along as the current space
+  changes.
+- **Dots**: one dot per space, the current one in its space colour and
+  in the middle; the others fade toward the ends. A click left of it goes
+  to the previous space, right of it to the next; a hover names that
+  space.
+- **Arrows only**: the arrows to the previous and next space, beside "+".
+
+The arrows go from the last space to the first and back, as
+`Cmd+Option+Right` and `Cmd+Option+Left` do. The row never scrolls: a
+two-finger sideways swipe on it switches spaces as anywhere on the sidebar,
+and the icons or dots follow. A right-click beside the icons, on the dots
+or on the arrows opens the current space's menu. The slim sidebar shows the
+space in front whatever this says, and Settings hides the choice while it
+is on. This device's own, `settings.appearance.space_switcher` (`"icons"`,
+`"dots"`, `"arrows"`); it is not synced.
 
 ## Slim sidebar
 

@@ -13,11 +13,28 @@ points, the page scrolls sideways.
 A setting says in one short line what it does, and what follows from it
 where something does. What is wanted once and not at every visit (how it
 works underneath, the exceptions) is behind "More about this" at the end of
-that line, as is more about a section under its heading: a click shows it in
-a bubble over the page, so nothing below moves, and a click beside it, on
-the link again or Esc closes it. The search finds a setting by that text
-too. A switch with such a link is turned by its name and by itself, not by
-its line.
+that line, or where the line places it, as is more about a section under its
+heading: a click shows it in a bubble over the page, so nothing below moves,
+and a click beside it, on the link again or Esc closes it. The search finds
+a setting by that text too. A switch with such a link is turned by its name
+and by itself, not by its line.
+
+A line may link to another setting by its name ("Follows Tabs and archive"
+on a space's page): a click opens that setting's section, without a search,
+brings the setting into the middle of the page with its control focused,
+and marks its row for a moment. The address names that setting:
+`magnetite://ui/settings#archive_after`; a setting link outside Settings
+opens it in a new tab. A line may also link to a page on the web, such as
+Magnetite's website, which opens in a new tab, and show what is typed as is
+(`%s`, `https://`) in code type.
+
+A choice from a list is a list of Magnetite's own, not the system's: a
+button says what is chosen, and a click opens the list under it, or above
+it where the page has no room below. The page does not move for it. The
+arrow keys open it too, and go through the list; a letter goes to the next
+choice that starts with it, Home and End to the first and the last. Enter
+or a click chooses, and Esc, Tab or a click elsewhere closes it. Unless a setting needs a fixed width, the button
+is as wide as its longest choice.
 
 A right-click shows no page menu (Back, Reload, Inspect and the like), as on
 Magnetite's other pages: only in a text field does it show the text menu
@@ -38,11 +55,23 @@ and has four named groups after them:
 
 A section's name has no "&": "Tabs and archive".
 
-- **General** has what belongs to no feature of its own: windows (several
-  windows, the private space's own window, web panels, playing videos),
+- **General** has what belongs to no feature of its own: windows (single
+  window mode, the private space's own window, web panels, playing videos,
+  and on macOS whether `Cmd+Q` asks for a second press,
+  `closing-and-quitting.md`),
+  what a click on the sidebar's library button opens (`archive.md`),
   where downloads are saved (`downloads.md`), Magnetite's language, spell
-  check and the languages websites are asked for, the quick search from
-  anywhere and the welcome page.
+  check and the languages websites are asked for, and the welcome page.
+  - **Single window mode** is off unless turned on: New Window (`Cmd+N`)
+    opens another window on the same sidebar. Every window shows the same
+    spaces and tabs, a tab is on screen in one window at most (choosing it
+    in another window moves it there), and the windows open again at the
+    next start (`closing-and-quitting.md`). On, everything stays in one
+    window: the keys for New Window open a new tab, and the macOS menu bar
+    has no New Window item. Windows open at that moment stay
+    until they are closed, and only one window opens at the next start.
+    An installation from before the mode keeps one window, unless several
+    windows were turned on there. This device's own, never synced.
 - **Appearance** starts with the **Color mode**: System (the default)
   follows the computer's light or dark setting and its changes; Light and
   Dark keep Magnetite in one of them. It goes for Magnetite's pages and
@@ -61,8 +90,8 @@ A section's name has no "&": "Tabs and archive".
 - **Tabs and archive** has when tabs are archived and suspended, whether
   Clear keeps the tab you are on, how long the archive keeps them, what
   New Tab opens (only while an extension replaces the new tab page,
-  `extensions.md`), which end of Today new tabs go to, the order of
-  Ctrl+Tab and what the archive button opens.
+  `extensions.md`), which end of Today new tabs go to and the order of
+  Ctrl+Tab.
 - **Spaces** lists the spaces and has a page for each space (below).
 - **Profiles**, **Favorites** and **Bookmarks** are below too.
 - **Permissions** has the order of cameras and of microphones, and lists
@@ -74,7 +103,8 @@ A section's name has no "&": "Tabs and archive".
   (`site-controls.md`),
   the import from another browser (`import.md`; a bookmarks file is
   imported and exported in Bookmarks), whether third-party cookies are
-  blocked (`tracking-protection.md`), the servers
+  blocked and whether calls hide the computer's network addresses
+  (`tracking-protection.md`), the servers
   Magnetite talks to, each with what for, what websites are told
   (`global-privacy-control.md`), and where the data lives: the path of
   the data folder, as text to select, with "Copy" beside it and "Open",
@@ -178,7 +208,7 @@ the space's own icon and name, with a line that says the page is about
 this space alone. "All spaces", above the name, and the browser's Back
 lead to the list. The page has all that is the space's own: its name and
 icon (a glyph, or a picture of your own), its look (`spaces.md`), its
-profile, how many bookmarks it has (with a button to Bookmarks, opened
+profile, when its Today tabs are archived (`archive.md`), how many bookmarks it has (with a button to Bookmarks, opened
 at this space), whether it stays on this device (`sync.md`), where its
 keys and its links from other apps are set, and "Delete space…".
 
@@ -234,7 +264,7 @@ without knowing its section.
 - The shortcuts match one by one, by the name of the command; the name of
   a group ("Tabs") matches the whole group.
 - All settings shown work where they are, greyed out or not: a switch can
-  be flipped in the results.
+  be flipped in the results, and a list opened there shows in full.
 - A click on a section's name in the results, or on a section in the list,
   opens that section alone and keeps the search: its settings that match
   look as always, the others are greyed out, and the list on the left
@@ -257,7 +287,7 @@ leaves the page.
 profiles and favorites),
 `crates/ui/web/src/settings/BookmarksSection.tsx` (bookmarks),
 `crates/ui/web/src/settings/sorting.ts` (sorting rows by dragging),
-`crates/ui/web/src/settings/PickList.tsx` (the lists of spaces and profiles).
+`crates/ui/web/src/settings/PickList.tsx` (every list to choose from).
 
 ## Not built yet
 

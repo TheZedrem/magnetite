@@ -14,6 +14,7 @@ by all spaces unless it is for some only (`sidebar.md`). The profile decides whi
 | `accent` | The space colour. It tints the sidebar and outlines the focused page in split view. |
 | `profile_id` | The profile the space's pages run in. |
 | `shortcut` | The keys that go to the space, if it has some of its own (`shortcuts.md`). |
+| `auto_archive_hours` | When its Today tabs are archived, if the space has a time of its own (`archive.md`). |
 | `pinned`, `today` | The pinned tree (tabs and folders) and the Today list (`sidebar.md`). |
 
 ## Create, change, delete
@@ -26,7 +27,8 @@ by all spaces unless it is for some only (`sidebar.md`). The profile decides whi
   the profile chosen beside its name (Main profile, one by its name or a
   new one, as in "Choosing a profile"), and stays in Settings.
 - **Space menu**: right-click the space title, the empty part of the tab
-  list or a space icon in the footer, or use the "…" button on the title.
+  list or a space icon in the footer (beside the icons, on the dots or on
+  the arrows: the current space's), or use the "…" button on the title.
   It has Space settings…, New folder, the profile choice and Delete
   space….
 - **Space settings**: Space settings… in the space menu switches to the
@@ -52,10 +54,12 @@ by all spaces unless it is for some only (`sidebar.md`). The profile decides whi
   delete spaces, and all of one space on its page (`settings.md`), the
   dialog's settings among them. All settings… in the dialog opens that
   page.
-- **Reorder**: drag a space icon in the footer onto another one. A line
+- **Reorder**: drag a space icon in the footer onto another one (with
+  icons in the footer, `sidebar.md`; Settings → Spaces sorts them too). A line
   shows where it goes: before the icon under the pointer on its left half,
-  after it on its right half; where it already is, no line shows. The
-  current space stays the current one. The order is the one
+  after it on its right half; where it already is, no line shows. Dropped on
+  the arrow beside the icons, it moves one place that way. The private
+  space's icon does not drag. The current space stays the current one. The order is the one
   `Cmd+Option+Right`, `Cmd+Option+Left` and the swipe follow, and it syncs
   with the sidebar (`sync.md`).
 - **Delete**: "Delete space…", then click again to confirm. The last space
@@ -97,7 +101,8 @@ its look and its pictures.
 
 ## Switching
 
-- Click a space icon in the footer.
+- Click a space icon in the footer, its arrows, or left or right of the
+  current dot (`sidebar.md`, "Spaces in the footer").
 - `Cmd+Option+Right` and `Cmd+Option+Left` go to the next and previous
   space; after the last comes the first.
 - A two-finger horizontal swipe on the sidebar does the same, one space per
@@ -274,15 +279,16 @@ it is the last of the spaces while it is open.
   space before it takes over.
   Quitting Magnetite closes it too: the next start goes on in the space
   before it.
-- **Several windows** (Settings → General): one window lists the private
-  space, the one it was opened in. The other windows do not show it, its
-  tabs, or its entries in the command bar. Opening it from another window
+- **Several windows** (unless single window mode is on, Settings →
+  General): one window lists the private space, the one it was opened in.
+  The other windows do not show it, its tabs, or its entries in the
+  command bar. Opening it from another window
   moves it into that window's sidebar, and the window it was in goes on in
   the space before it. Closing the window it is in closes it, unless that
   is the last window on macOS, which only goes out of sight. A new window
   opened from it starts in the space before it.
 - **Its own window**: with Settings → General → "Private space in its own
-  window" (shown while several windows are on), opening the private space
+  window" (shown unless single window mode is on), opening the private space
   opens a new window that lists it alone. Opening it again brings that
   window to the front. A space chosen in it (a new space, its keys) shows
   in another window, a new one if there is none, and so does a link from

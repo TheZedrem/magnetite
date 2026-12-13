@@ -1,7 +1,8 @@
 // The browsers on this computer to import from, each at a click (Settings → Data and privacy), and the bookmarks as a file, to import and export (Settings → Bookmarks).
 import { useEffect, useRef, useState } from "react";
 import { type BookmarkFormat, type ImportSource, send } from "../bridge";
-import { rich, t } from "../i18n";
+import { t } from "../i18n";
+import { rich } from "../textMarkup";
 import { WarningIcon } from "../Icons";
 import { Field } from "./fields";
 import { PickList } from "./PickList";
@@ -173,9 +174,7 @@ export function ExportBookmarks({ spaces, profiles }: { spaces: Space[]; profile
         {spaces.length > 1 && (
           <PickList several none={t("import.export.all_spaces")} options={spaceOptions(spaces, profiles)} chosen={from} label={t("import.export.spaces_label")} width={200} onChoose={setChosen} />
         )}
-        <select className="field" style={{ width: 220 }} value={format} aria-label={t("import.export.format")} onChange={(e) => setFormat(e.target.value as BookmarkFormat)}>
-          {FORMATS.map((f) => <option key={f.format} value={f.format}>{f.label}</option>)}
-        </select>
+        <PickList options={FORMATS.map((f) => ({ value: f.format, label: f.label }))} chosen={[format]} label={t("import.export.format")} width={220} onChoose={([to]) => to && setFormat(to)} />
         <button className="btn" onClick={() => void run()}>{t("import.export.button")}</button>
       </div>
       {result && <p className="set-hint" role="status" style={result.failed ? { color: "var(--danger)" } : undefined}>{result.text}</p>}

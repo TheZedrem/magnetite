@@ -23,9 +23,9 @@ name.
   the sidebar into a page that receives the user's tabs.
 - UI pages get no bookkeeping they do not need (`for_ui` in `app.rs`: sync
   versions, Chromium pins seen).
-- The quick search (`Cmd+Option+N`) is the command bar page in a window of
-  its own, with the same rules as every overlay: our UI only, the same
-  commands as the command bar. What it opens goes through `open_mini` as
+- The quick search (its keys, from any app) is the command bar page in a
+  window of its own, with the same rules as every overlay: our UI only,
+  the same commands as the command bar. What it opens goes through `open_mini` as
   typed input (`url_policy::Source::User`), checked like any, and so does
   what is typed into a mini window's address field (`mini_navigate`). The
   field is a native text field of the window, not a page. A mini
@@ -450,7 +450,9 @@ which `scripts/cef.sh` pins.
   build is released, the build workflow starts this repository's Chromium
   workflow (`scripts/cef-pin.sh`), which checks the attestations of its
   archives and opens the pull request that pins it, for a maintainer to
-  merge. The release itself is made by hand.
+  merge. A build that a maintainer starts for a change in magnetite-cef
+  (same Chromium version, a later revision) is pinned the same way. The
+  release itself is made by hand.
 - The aim: a Magnetite release within three days of Chrome's. For a bug
   that Chrome reports as exploited in the wild, within one day: the build
   starts at once, and the release does not wait for other work. A copy
