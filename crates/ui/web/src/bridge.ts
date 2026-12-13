@@ -283,8 +283,8 @@ export interface UiState {
   archive_count: number;
   /** Tabs open on other devices of the sync chain; a click takes one over. */
   device_tabs: DeviceTab[];
-  /** Visits in the history of the current space's profile; the history view asks again when it changes. */
-  history_count: number;
+  /** Visits in the history of each lasting profile, by its id; the history view asks again when the one it shows changes. */
+  history_counts: Record<Id, number>;
   panes: Id[];
   /** The split on screen (two or more pages), if any. */
   split: SplitNode | null;
@@ -661,7 +661,8 @@ export type Command =
   | { cmd: "close_tabs"; ids: Id[] }
   /** The tabs chosen together in this sidebar (`selection.ts`): the key that closes a tab closes them. */
   | { cmd: "select_tabs"; ids: Id[] }
-  | { cmd: "new_tab"; url: string; background?: boolean; split?: boolean; side?: Side }
+  /** `profile`: the tab runs in that profile, not the space's (a visit of a profile chosen in the history view). */
+  | { cmd: "new_tab"; url: string; background?: boolean; split?: boolean; side?: Side; profile?: Id }
   | { cmd: "navigate"; url: string }
   | { cmd: "go_back" }
   | { cmd: "open_extension"; id: string }
@@ -772,15 +773,15 @@ export type Command =
   | { cmd: "remove_archived"; id: Id }
   | { cmd: "archive"; query?: string }
   | { cmd: "search"; query: string }
-  /** The visits of the current space's profile. */
-  | { cmd: "history"; query?: string }
+  /** The visits of `profile`, else of the current space's profile. */
+  | { cmd: "history"; query?: string; profile?: Id }
   | { cmd: "remove_history"; id: Id }
   /** Forget the visits of the profile the history view shows (its id, "": the default profile); `all`: of every profile (Settings). */
   | { cmd: "clear_history"; profile: Id }
   | { cmd: "clear_history"; all: true }
   /** Forget every address Chromium has looked up (Settings → Network). */
   | { cmd: "clear_dns_cache" }
-  | { cmd: "show_history" }
+  | { cmd: "show_history"; profile?: Id }
   /** Typed input or an address, as a peek over the page in front. */
   | { cmd: "open_peek"; url: string }
   /** Typed input or an address, in a new mini window. */
@@ -1160,7 +1161,8 @@ declare global {
       clearSelection: () => void;
       openDownloads: () => void;
       openBookmarks: () => void;
-      openHistory: () => void;
+      /** Show the history view, of `profile` when the app names one (Settings → Profiles), else of the current space's. */
+      openHistory: (o: { profile?: Id | null }) => void;
       downloads: (d: { items: DownloadEntry[] }) => void;
       prompts: (p: { items: PermissionPrompt[] }) => void;
       update: (u: UpdateInfo) => void;
@@ -1374,7 +1376,7 @@ const archiveOpens = signal();
 const selectionClears = signal();
 const downloadsOpens = signal();
 const bookmarksOpens = signal();
-const historyOpens = signal();
+const historyOpens = signal<{ profile?: Id | null }>();
 const downloads = cached(() => send({ cmd: "downloads" }).then((r) => r.items ?? []));
 const prompts = cached(() => send({ cmd: "permission_prompts" }).then((r) => r.items ?? []));
 const updates = cached(() => send({ cmd: "update_status" }).then((u) => (u.status ? u : undefined)));

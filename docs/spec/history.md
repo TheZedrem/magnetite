@@ -2,9 +2,9 @@
 
 Magnetite keeps its own record of the pages visited on this device, to
 find them again in the command bar and the history view. Each profile
-(`spaces.md`, "Profiles") has its own history: the view and the command bar
-show the visits of the profile of the current space, never another
-profile's. The record is small on purpose: address, title, time and
+(`spaces.md`, "Profiles") has its own history: the command bar shows the
+visits of the profile of the current space, never another profile's, and so
+does the view unless another profile is chosen there. The record is small on purpose: address, title, time and
 profile of each visit, kept for a period the user chooses, never synced,
 and nothing from private profiles.
 
@@ -39,20 +39,29 @@ The history view replaces the sidebar, like the archive. It opens from:
 - the footer button: rest on it and choose "History", or make history what
   a click opens (Settings → General → Sidebar);
 - History → Show History in the menu bar, or `Cmd+Y`;
-- the command "Open history".
+- the command "Open history";
+- "Show history" on a profile's page in Settings → Profiles, which shows
+  that profile's history, also one that only favorites use.
 
 It shows the history of the current space's profile: the newest 500
 visits by day, each with its time, and a search field that matches title
 and address. Switching to a space of another profile shows that profile's.
 With more than one lasting profile, the profile's name stands beside the
-title, as beside the space's name in the sidebar. A click opens the page as
-a new Today tab in the current space (`Cmd`+click: in the background). The
+title, as beside the space's name in the sidebar, and is a button: its menu
+lists the lasting profiles, and choosing one shows that profile's history.
+A profile chosen there or in Settings stays until the view closes, whatever
+space comes to the front; one deleted meanwhile gives way to the space's. A click opens the page as
+a new Today tab in the current space (`Cmd`+click: in the background), in
+the profile shown when one was chosen, so a favorite's page keeps its
+logins. The
 × on a row removes that visit. "Clear" at the top asks "Clear for this
 profile?"; a second click removes all visits of the profile shown, and
 leaves the other profiles' alone. Another profile coming in front, by a
 space switch, drops a "Clear" that waits for its second click, and the
 search with it. In a space of a private profile, and in the private space,
-the view is empty and says that such pages leave no history.
+the view is empty and says that such pages leave no history; it names no
+profile there, so it offers none to choose. "Show history" in Settings
+opens a lasting profile's history from there too.
 
 The command bar finds the visits of the current space's profile too, below
 tabs and bookmarks, and completes the start of a visited site's host
@@ -93,9 +102,6 @@ be read is started over. It is never synced and not part of `state.json`.
 
 - Removing all visits of one site.
 - Import of another browser's history.
-- Showing the history of a profile that only favorites use: its visits are
-  kept, counted in Settings and deleted with the profile, but no space
-  shows them.
 
 Code: `crates/app/src/state/history.rs`, `crates/app/src/state/search.rs`,
 `crates/app/src/state/profiles.rs` (`delete_profile`),
