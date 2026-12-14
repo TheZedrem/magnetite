@@ -802,6 +802,11 @@ impl MagnetiteApp {
             // nothing: the active space must always exist.
             s.space(space_id)?;
             let target = s.tab_for_space(space_id);
+            // Nothing to show: a remembered tab that lives elsewhere now
+            // must not show here either.
+            if target.is_none() {
+                s.active_tab.remove(space_id);
+            }
             // Before activating the tab: a favorite belongs to no space and
             // opens in the active one.
             s.active_space = space_id.to_string();
@@ -809,9 +814,10 @@ impl MagnetiteApp {
         });
         match switched {
             Some(Some(tab)) => self.activate_tab(engine, &tab),
-            // A space without tabs: every page leaves the screen, the other
-            // pages of a split and a peek included (it waits with its tab).
-            // A round of `Ctrl+Tab` is over, as when a tab is chosen.
+            // No tab to show (`tab_for_space`): every page leaves the
+            // screen, the other pages of a split and a peek included (it
+            // waits with its tab). A round of `Ctrl+Tab` is over, as when a
+            // tab is chosen.
             Some(None) => {
                 if self.with_state(|s| s.switcher.take().is_some()) {
                     engine.close_overlay();
@@ -1539,7 +1545,7 @@ impl MagnetiteApp {
         lock(&self.start_loads)
             .waiting
             .retain(|id| !closed.contains(id));
-        let (contents, next, was_active, on_screen) = self.with_state(|s| {
+        let (contents, next, was_active, on_screen, round_over) = self.with_state(|s| {
             let kept = kept_split(s);
             let closing = kept.clone().unwrap_or_else(|| vec![tab_id.to_owned()]);
             let was_active = s
@@ -1547,18 +1553,8 @@ impl MagnetiteApp {
                 .is_some_and(|t| closing.iter().any(|c| c == t));
             let panes = s.visible_panes();
             let on_screen = panes.iter().any(|t| t == tab_id);
-            let order = s.visible_tab_ids();
-            let stays = |t: &&String| !closing.contains(t) && !with.contains(t);
-            let next = match order.iter().position(|t| t == tab_id) {
-                Some(p) => {
-                    (order[p..].iter().find(stays)).or_else(|| order[..p].iter().rev().find(stays))
-                }
-                // No row in this space (a favorite, or a page of another
-                // space in the split): another page on screen, else the
-                // space's first tab.
-                None => (panes.iter().find(stays)).or_else(|| order.iter().find(stays)),
-            }
-            .cloned();
+            // Never an unloaded pinned tab: with none to go to, none is in front.
+            let next = s.tab_after_close(tab_id, &closing, with);
             // By where the tab is, not by its home page: a favorite, or
             // anything of a space that is not in Today.
             let is_pinned = s.find_tab(tab_id).is_some_and(|(space, _)| {
@@ -1589,13 +1585,19 @@ impl MagnetiteApp {
                 s.archive_tab(tab_id).into_iter().collect()
             };
             // Nothing to move on to: no tab is in front (an unloaded pinned
-            // tab must not stay "active" and load again by itself).
-            if was_active && next.is_none() {
+            // tab must not stay "active" and load again by itself). A round
+            // of `Ctrl+Tab` is over, as when another tab comes to the front.
+            let none_in_front = was_active && next.is_none();
+            if none_in_front {
                 let space = s.active_space.clone();
                 s.active_tab.remove(&space);
             }
-            (contents, next, was_active, on_screen)
+            let round_over = none_in_front && s.switcher.take().is_some();
+            (contents, next, was_active, on_screen, round_over)
         });
+        if round_over {
+            engine.close_overlay();
+        }
         for c in contents {
             engine.close_content(c);
         }

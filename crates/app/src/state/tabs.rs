@@ -70,7 +70,10 @@ const CLOSED_TOGETHER_KEPT: usize = 20;
 
 impl AppState {
     /// The tab to show on switching to space `id`: the one last used there if
-    /// it is still in that space or a favorite, else the space's first tab.
+    /// it is still in that space or a favorite, else the space's first tab,
+    /// passing over pinned tabs whose page is not loaded (they would load
+    /// only to fill the space) and web panels (they take no page area).
+    /// `None`: the space shows no page.
     pub fn tab_for_space(&self, id: &str) -> Option<Id> {
         let space = self.space(id)?;
         self.active_tab
@@ -82,14 +85,16 @@ impl AppState {
             })
             .cloned()
             .or_else(|| {
-                space
-                    .pinned
-                    .iter()
+                let pinned = (space.pinned.iter())
                     .flat_map(SidebarNode::tabs)
-                    .chain(space.today.iter())
-                    .next()
-                    .map(|t| t.id.clone())
+                    .filter(|t| !t.panel && self.has_page(&t.id));
+                pinned.chain(&space.today).next().map(|t| t.id.clone())
             })
+    }
+
+    /// Whether tab `tab` has its page window (loaded or loading).
+    pub fn has_page(&self, tab: &str) -> bool {
+        (self.runtime.get(tab)).is_some_and(|r| r.content.is_some())
     }
 
     /// Take a tab's content window away (it will be recreated on demand);
@@ -492,6 +497,37 @@ impl AppState {
             .chain(s.today.iter())
             .map(|t| t.id.clone())
             .collect()
+    }
+
+    /// The tab to bring to the front after closing `tab_id`, or `None` to
+    /// leave no tab in front.
+    ///
+    /// `closing` is what closes with `tab_id` (its kept split, else just
+    /// `tab_id`), `with` the other tabs closed at the same time: none of
+    /// them is chosen. Nor is a pinned tab or favorite whose page is not
+    /// loaded: it would load only to fill the space.
+    ///
+    /// From a sidebar row, the nearest row below that can be chosen, else
+    /// the nearest above, else another page on screen. From a tab with no
+    /// row (a favorite, or a page of another space in the split), another
+    /// page on screen, else the first row that can be chosen.
+    pub fn tab_after_close(&self, tab_id: &str, closing: &[Id], with: &[Id]) -> Option<Id> {
+        let space = self.active_space();
+        let stays = |t: &&Id| {
+            !closing.contains(t)
+                && !with.contains(t)
+                && (space.today.iter().any(|x| &x.id == *t) || self.has_page(t))
+        };
+        let order = self.visible_tab_ids();
+        let panes = self.visible_panes();
+        let on_screen = || panes.iter().find(stays);
+        match order.iter().position(|t| t == tab_id) {
+            Some(p) => (order[p..].iter().find(stays))
+                .or_else(|| order[..p].iter().rev().find(stays))
+                .or_else(on_screen),
+            None => on_screen().or_else(|| order.iter().find(stays)),
+        }
+        .cloned()
     }
 
     /// The tab `Ctrl+Tab` (`forward`) or `Ctrl+Shift+Tab` goes to: the next
@@ -1142,7 +1178,125 @@ fn tabs_in_closed_folders<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::testing::{state, tab};
+    use crate::state::testing::{loaded, state, tab};
+
+    #[test]
+    fn closing_the_last_today_tab_does_not_wake_an_unloaded_pinned_tab() {
+        let s = state();
+        let all: Vec<Id> = ["a", "b", "c"].map(String::from).into();
+        assert_eq!(s.tab_after_close("c", &["c".into()], &all), None);
+    }
+
+    #[test]
+    fn closing_the_last_today_tab_passes_an_unloaded_pinned_tab_for_a_loaded_one() {
+        // Rows: pinned p (loaded), q, then Today a, b, c.
+        let mut s = state();
+        s.sidebar.spaces[0].pinned.push(SidebarNode::Tab(tab("q")));
+        loaded(&mut s, "p");
+        let all: Vec<Id> = ["a", "b", "c"].map(String::from).into();
+        assert_eq!(
+            s.tab_after_close("c", &["c".into()], &all).as_deref(),
+            Some("p")
+        );
+    }
+
+    /// Split `first` | `second`.
+    fn pair(first: &str, second: &str) -> SplitNode<Id> {
+        let mut t = SplitNode::pane(first.to_string());
+        let side = magnetite_core::split::Side::Right;
+        t.insert(&first.to_string(), second.to_string(), side);
+        t
+    }
+
+    #[test]
+    fn the_nearest_row_comes_before_a_loaded_pinned_tab() {
+        let mut s = state();
+        loaded(&mut s, "p");
+        let after = |s: &AppState, t: &str| s.tab_after_close(t, &[t.into()], &[]);
+        assert_eq!(after(&s, "c").as_deref(), Some("b"));
+        assert_eq!(after(&s, "a").as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn a_pinned_tab_whose_page_was_closed_is_not_open() {
+        // Unloaded, it keeps its runtime entry, without a page.
+        let mut s = state();
+        s.runtime
+            .insert("p".into(), crate::state::TabRuntime::default());
+        let all: Vec<Id> = ["a", "b", "c"].map(String::from).into();
+        assert_eq!(s.tab_after_close("c", &["c".into()], &all), None);
+    }
+
+    #[test]
+    fn closing_a_pinned_tab_skips_the_unloaded_pinned_tabs_beside_it() {
+        // Rows: pinned p, q, then Today a, b, c.
+        let mut s = state();
+        s.sidebar.spaces[0].pinned.push(SidebarNode::Tab(tab("q")));
+        let today: Vec<Id> = ["a", "b", "c"].map(String::from).into();
+        assert_eq!(
+            s.tab_after_close("p", &["p".into()], &[]).as_deref(),
+            Some("a")
+        );
+        assert_eq!(s.tab_after_close("q", &["q".into()], &today), None);
+        // Loaded, they come forward or back as any row does.
+        loaded(&mut s, "q");
+        assert_eq!(
+            s.tab_after_close("p", &["p".into()], &[]).as_deref(),
+            Some("q")
+        );
+        loaded(&mut s, "p");
+        assert_eq!(
+            s.tab_after_close("q", &["q".into()], &today).as_deref(),
+            Some("p")
+        );
+    }
+
+    #[test]
+    fn closing_the_last_today_tab_of_a_split_shows_its_other_page() {
+        // Split f | c, f a loaded favorite; a and b close with c.
+        let mut s = state();
+        crate::state::testing::favorite(&mut s, tab("f"));
+        loaded(&mut s, "f");
+        s.splits = vec![pair("f", "c")];
+        let space = s.active_space.clone();
+        s.active_tab.insert(space, "c".into());
+        let ab: Vec<Id> = ["a", "b"].map(String::from).into();
+        assert_eq!(
+            s.tab_after_close("c", &["c".into()], &ab).as_deref(),
+            Some("f")
+        );
+    }
+
+    #[test]
+    fn closing_a_kept_split_skips_all_its_pages() {
+        let s = state();
+        let ab: Vec<Id> = ["a", "b"].map(String::from).into();
+        let bc: Vec<Id> = ["b", "c"].map(String::from).into();
+        assert_eq!(s.tab_after_close("a", &ab, &[]).as_deref(), Some("c"));
+        assert_eq!(s.tab_after_close("b", &bc, &[]).as_deref(), Some("a"));
+        assert_eq!(s.tab_after_close("c", &bc, &["a".into()]), None);
+    }
+
+    #[test]
+    fn closing_a_favorite_goes_to_a_page_on_screen_else_the_first_open_row() {
+        let mut s = state();
+        crate::state::testing::favorite(&mut s, tab("f"));
+        let space = s.active_space.clone();
+        s.active_tab.insert(space, "f".into());
+        let f: Vec<Id> = vec!["f".into()];
+        // Alone on screen: the first row that is open, never unloaded p.
+        assert_eq!(s.tab_after_close("f", &f, &[]).as_deref(), Some("a"));
+        loaded(&mut s, "p");
+        assert_eq!(s.tab_after_close("f", &f, &[]).as_deref(), Some("p"));
+        // In a split, the other page on screen, before any row.
+        s.splits = vec![pair("f", "c")];
+        assert_eq!(s.tab_after_close("f", &f, &[]).as_deref(), Some("c"));
+        // That page closing too: back to the rows.
+        assert_eq!(
+            s.tab_after_close("f", &f, &["c".into()]).as_deref(),
+            Some("p")
+        );
+    }
 
     #[test]
     fn favorites_and_pinned_tabs_load_at_start_when_asked_but_not_panels_or_files() {
@@ -1481,6 +1635,30 @@ mod tests {
         assert_eq!(s.tab_for_space("two").as_deref(), Some("t"));
         assert_eq!(s.tab_for_space(&first).as_deref(), Some("b"));
         assert_eq!(s.tab_for_space("gone"), None);
+    }
+
+    #[test]
+    fn switching_to_a_space_without_its_last_tab_wakes_no_unloaded_pinned_tab() {
+        let mut s = state();
+        let panel = TabItem {
+            panel: true,
+            ..tab("w")
+        };
+        s.sidebar.spaces.push(Space {
+            id: "two".into(),
+            pinned: [panel, tab("u"), tab("l")].map(SidebarNode::Tab).into(),
+            today: vec![],
+            ..s.sidebar.spaces[0].clone()
+        });
+        // A web panel takes no page area, loaded or not.
+        loaded(&mut s, "w");
+        assert_eq!(s.tab_for_space("two"), None, "no page");
+        loaded(&mut s, "l");
+        assert_eq!(s.tab_for_space("two").as_deref(), Some("l"));
+        s.sidebar.spaces[1].today = vec![tab("t")];
+        assert_eq!(s.tab_for_space("two").as_deref(), Some("l"), "pinned first");
+        s.runtime.remove("l");
+        assert_eq!(s.tab_for_space("two").as_deref(), Some("t"));
     }
 
     #[test]
