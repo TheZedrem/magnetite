@@ -159,7 +159,8 @@
     "archive": "Archivieren",
     "unload": "Seite entladen: Der Tab bleibt",
     "isolated_forgotten": "Isolierter Tab: eigene Cookies und eigener Speicher, mit keinem anderen Tab geteilt und beim Schließen vergessen",
-    "isolated_kept": "Isolierter Tab: eigene Cookies und eigener Speicher, mit keinem anderen Tab geteilt und aufbewahrt"
+    "isolated_kept": "Isolierter Tab: eigene Cookies und eigener Speicher, mit keinem anderen Tab geteilt und aufbewahrt",
+    "other_profile": "Läuft im Profil {name}, nicht im Profil dieses Space"
   },
   "favorites": {
     "panel": "Panel",
