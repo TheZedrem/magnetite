@@ -66,6 +66,12 @@ If the sidebar's page crashes, Magnetite loads it again and it shows the
 current state; the same holds for the command bar and the notification
 panel. A page that crashes again within ten seconds is left alone.
 
+On macOS the sidebar does not zoom: a trackpad pinch or a two-finger
+double tap over it does nothing, as over the top bar, the command bar and
+the other parts of Magnetite's interface that lie around or over the pages.
+Web pages zoom as before, and so do Settings and the other pages of
+Magnetite that open as a tab.
+
 ## Tab kinds
 
 | Kind | Shown in | Closing it | Auto-archive | Link to another site |
