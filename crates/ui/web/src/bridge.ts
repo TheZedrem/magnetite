@@ -290,8 +290,8 @@ export interface UiState {
   split: SplitNode | null;
   /** Every split, on screen or not; each shows as one sidebar row. */
   splits: SplitNode[];
-  /** The page shown over the tab; `runtime` is what is known about it, as for a tab. */
-  peek: { url: string; title: string; runtime: TabRuntime } | null;
+  /** The page shown over the tab; `runtime` is what is known about it, as for a tab, and `profile_id` the profile it runs in. */
+  peek: { url: string; title: string; runtime: TabRuntime; profile_id: string } | null;
   /** The favorite whose web panel is open. */
   web_panel: Id | null;
   /** While Ctrl+Tab goes through the tabs by last use: the tabs of the round and the place it stands on. */
