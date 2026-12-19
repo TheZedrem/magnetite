@@ -97,6 +97,14 @@ impl Engine {
             #[cfg(target_os = "windows")]
             if media.as_ref().is_some_and(|m| m.pip) {
                 crate::win::brand_video_window();
+            } else if let Some(front) = self.peek_content().or_else(|| self.top_page_id())
+                && let Some(page) = self.page_window(front)
+                && crate::win::video_window_kept_keyboard(page.window_handle())
+            {
+                // Closed with its own button: the page in front (the peek's,
+                // if one is open) gets the keyboard back; not when another
+                // app or another window of ours is in front.
+                self.focus_content(front);
             }
             self.emit(EngineEvent::MediaChanged { id, media });
         }

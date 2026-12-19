@@ -30,7 +30,18 @@ unsafe extern "system" {
     fn SendMessageW(hwnd: Hwnd, message: u32, wparam: usize, lparam: isize) -> isize;
     fn SetTimer(hwnd: Hwnd, id: usize, milliseconds: u32, callback: TimerProc) -> usize;
     fn KillTimer(hwnd: Hwnd, id: usize) -> i32;
+    fn GetForegroundWindow() -> Hwnd;
+    fn GetAncestor(hwnd: Hwnd, flags: u32) -> Hwnd;
+    fn IsIconic(hwnd: Hwnd) -> i32;
 }
+
+#[link(name = "dwmapi")]
+unsafe extern "system" {
+    fn DwmGetWindowAttribute(hwnd: Hwnd, attribute: u32, value: *mut c_void, size: u32) -> i32;
+}
+
+const DWMWA_CLOAKED: u32 = 14;
+const GA_ROOTOWNER: u32 = 3;
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
@@ -164,6 +175,12 @@ fn ours(hwnd: Hwnd) -> bool {
 /// visible, above other programs' windows, nobody's, and not one of ours
 /// (the quick search is above other programs too).
 fn is_video_window(hwnd: Hwnd) -> bool {
+    is_video_window_shown(hwnd, true)
+}
+
+/// Chromium's video window as `is_video_window` finds it, but `shown` or
+/// hidden: Chromium hides it when it closes and keeps it for the next video.
+fn is_video_window_shown(hwnd: Hwnd, shown: bool) -> bool {
     let mut process = 0u32;
     let mut class = [0u16; 32];
     // SAFETY: plain queries on a window that may be gone (then they fail).
@@ -173,11 +190,57 @@ fn is_video_window(hwnd: Hwnd) -> bool {
         let length = usize::try_from(length).unwrap_or(0).min(class.len());
         process == GetCurrentProcessId()
             && String::from_utf16_lossy(&class[..length]) == "Chrome_WidgetWin_1"
-            && IsWindowVisible(hwnd) != 0
+            && (IsWindowVisible(hwnd) != 0) == shown
             && GetWindow(hwnd, GW_OWNER).is_null()
             && GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST != 0
     };
     chromium && !ours(hwnd)
+}
+
+/// Whether the keyboard was left with Chromium's hidden video window while
+/// the window of ours that `page` is in is the one under it: its own close
+/// button makes it the foreground window, and Chromium only hides it, so
+/// keys would go nowhere until a click. With another app's window or
+/// another window of ours under it, things are left as they are.
+pub fn video_window_kept_keyboard(page: cef::sys::cef_window_handle_t) -> bool {
+    // SAFETY: a plain query.
+    let front = unsafe { GetForegroundWindow() };
+    !front.is_null() && is_video_window_shown(front, false) && next_is_with(page.0.cast())
+}
+
+/// Whether the first window on screen below the windows that stay on top
+/// (the taskbar, the video window) belongs to the same window of ours as
+/// `page` (the same root owner: the frame). Minimised and cloaked windows
+/// (other virtual desktops) are not on screen.
+fn next_is_with(page: Hwnd) -> bool {
+    unsafe extern "system" fn collect(hwnd: Hwnd, param: isize) -> i32 {
+        // SAFETY: `param` is the list `next_is_with` passed in, alive for
+        // the whole of `EnumWindows`.
+        unsafe { (*(param as *mut Vec<isize>)).push(hwnd as isize) };
+        1
+    }
+    let mut all: Vec<isize> = Vec::new();
+    // SAFETY: `collect` only pushes onto `all`, which outlives the call.
+    unsafe { EnumWindows(collect, (&raw mut all) as isize) };
+    let on_screen = |hwnd: Hwnd| {
+        let mut cloaked = 0u32;
+        // SAFETY: plain queries on a window that may be gone (then they
+        // fail); `cloaked` has room for the attribute's four bytes.
+        unsafe {
+            IsWindowVisible(hwnd) != 0
+                && IsIconic(hwnd) == 0
+                && GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST == 0
+                && (DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, (&raw mut cloaked).cast(), 4) != 0
+                    || cloaked == 0)
+        }
+    };
+    (all.into_iter().map(|h| h as Hwnd))
+        .find(|h| on_screen(*h))
+        // SAFETY: plain queries; the handles may be gone (then null).
+        .is_some_and(|h| unsafe {
+            let frame = GetAncestor(page, GA_ROOTOWNER);
+            !frame.is_null() && GetAncestor(h, GA_ROOTOWNER) == frame
+        })
 }
 
 /// The video window on screen, if there is one.
