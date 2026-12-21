@@ -6,7 +6,7 @@ import { Glyph, glyphFor } from "./Glyphs";
 import { dragging, dropIndex, dropTab, endDrag, indexAfterTaking, movedIds, overRowMiddle, rowZone, sideOf, splittable, startDrag } from "./dnd";
 import { UnreadCount } from "./UnreadCount";
 import { countLabel } from "./DevBar";
-import { accentCss, findTab, findTabInSpace, hostOf, profileName, send, splitGroup, splitIds, type DeviceTab, type FavoriteList, type Folder, type SidebarNode, type Side, type Snapshot, type Snoozed, type SplitNode, type TabItem, type TabRuntime, type UiState } from "./bridge";
+import { accentCss, findTab, findTabInSpace, hostOf, listOf, profileName, send, splitGroup, splitIds, type DeviceTab, type FavoriteList, type Folder, type SidebarNode, type Side, type Snapshot, type Snoozed, type SplitNode, type TabItem, type TabList, type TabRuntime, type UiState } from "./bridge";
 import { SEPARATOR, type MenuItem } from "./ContextMenu";
 import { closesUnkept, MAX_PANES, menuOf, moveRow, selectionMenu, tabMenu } from "./menus";
 import { chosen, type Selection } from "./selection";
@@ -70,6 +70,61 @@ const middleClick = (act: (e: React.MouseEvent) => void) => ({
   onMouseDown: (e: React.MouseEvent) => e.button === 1 && e.preventDefault(),
   onAuxClick: (e: React.MouseEvent) => e.button === 1 && act(e),
 });
+
+/** What the hover button of a tab's row or split page does (`useRowEnd`). */
+type RowEnd = "unpin" | "unload" | "archive" | "close";
+
+/**
+ * The hover button of tab `tab`'s row or split page, and what it and a
+ * middle click do (`end`), by the list the tab stands in:
+ * - Today: the archive box when it goes to the archive (`archives`), else
+ *   a ×; with `unloadsFirst`, a minus that unloads it while it is loaded.
+ * - Pinned: a minus that unloads it (a kept split as one); without a page,
+ *   the crossed-out pin that unpins it into Today, where its archive box
+ *   archives it. A smart item (`snoozable`) is never unpinned.
+ * - Favorites: a minus while loaded, else nothing (`kind` null).
+ *
+ * A tab unloaded by hand keeps the minus until the pointer leaves (`leave`),
+ * so a double click does not unpin or archive it.
+ */
+function useRowEnd(tab: TabItem, section: Section, loaded: boolean, archives: boolean, unloadsFirst: boolean, snoozable = false) {
+  const [justClosed, setJustClosed] = useState(false);
+  const unloadsToday = archives && unloadsFirst && (loaded || justClosed);
+  const kind: RowEnd | null =
+    section === "today" ? (unloadsToday ? "unload" : archives ? "archive" : "close")
+    : loaded || justClosed || snoozable ? "unload"
+    : section === "pinned" ? "unpin"
+    : null;
+  const end = (e: React.MouseEvent) => {
+    // Only a Today tab goes away when closed, so only there is a quick
+    // second click meant for the next tab.
+    if (!kind || (section !== "today" && movedUnder(e))) return;
+    if (kind === "unpin") return send({ cmd: "unpin", id: tab.id });
+    // A key press (`detail` 0) leaves no pointer on the row to wait for.
+    if (kind === "unload" && e.detail > 0) setJustClosed(true);
+    send({ cmd: unloadsToday ? "unload_tab" : "close_tab", id: tab.id });
+  };
+  return { kind, end, leave: () => setJustClosed(false) };
+}
+
+/**
+ * The button `useRowEnd` gives a row, its icon `size` px. Each kind is an
+ * element of its own: a focused minus must not turn into the unpin button
+ * in place.
+ */
+function EndButton({ kind, onEnd, size }: { kind: RowEnd; onEnd: (e: React.MouseEvent) => void; size: number }) {
+  const { label, Icon } = {
+    unpin: { label: t("sidebar.tab_menu.unpin"), Icon: UnpinIcon },
+    unload: { label: t("sidebar.tab_row.unload"), Icon: Minus },
+    archive: { label: t("sidebar.tab_row.archive"), Icon: Archive },
+    close: { label: t("common.close"), Icon: Close },
+  }[kind];
+  return (
+    <button key={kind} className="close" title={label} aria-label={label} onClick={(e) => { e.stopPropagation(); onEnd(e); }}>
+      <Icon width={size} height={size} />
+    </button>
+  );
+}
 
 /** Is `tab` an item its smart folder `folderId` got from its source (not a tab put there by hand)? */
 function isSmartItem(state: UiState, tab: TabItem, folderId?: string): boolean {
@@ -464,7 +519,7 @@ export function TabRow({ ctx, tab, section, index, folderId, onDropAt }: {
   // A split shows as one row, in place of its first page's row.
   if (ctx.inSplit.has(tab.id)) {
     const split = ctx.splitAt.get(tab.id);
-    return split ? <SplitRow ctx={ctx} split={split} owner={tab.id} index={index} onDropAt={onDropAt} /> : null;
+    return split ? <SplitRow ctx={ctx} split={split} owner={tab.id} index={index} folderId={folderId} onDropAt={onDropAt} /> : null;
   }
   const place = section === "today" ? ctx.trees.get(tab.id) : undefined;
   return (
@@ -567,9 +622,7 @@ const TabRowInner = memo(
     const [over, setOver] = useState<"before" | "after" | Side | null>(null);
     // The user picks a time of their own to snooze until, in the title's place.
     const [pickingTime, setPickingTime] = useState(false);
-    // A tab unloaded with its minus or a middle click keeps the minus until
-    // the pointer has left, so a double click does not unpin or archive it.
-    const [justClosed, setJustClosed] = useState(false);
+    const rowEnd = useRowEnd(tab, section, !!rt?.loaded, archives, unloadsFirst, snoozable);
     const hover = useRef<number | undefined>(undefined);
     // A row that goes away while the pointer rests on its button opens no menu.
     useEffect(() => () => window.clearTimeout(hover.current), []);
@@ -579,27 +632,6 @@ const TabRowInner = memo(
       ctx.openMenu(r.left, r.bottom + 4, snoozeMenu(tab, () => setPickingTime(true)));
     };
     const awayFromHome = section !== "today" && !!tab.home_url && tab.home_url !== tab.url;
-    // A pinned tab without a page has nothing to unload: its button unpins
-    // it into Today, where its archive box archives it (not a smart item,
-    // which only snoozes).
-    const unpinnable = section === "pinned" && !rt?.loaded && !justClosed && !snoozable;
-    // A Today tab that goes to the archive, with "Unload Today tabs before
-    // archiving" on: while its page is loaded, its button unloads it.
-    const unloadsToday = archives && unloadsFirst && (!!rt?.loaded || justClosed);
-    // The row's close (its archive box or minus, a middle click): unloads a
-    // page, archives a Today tab, or unpins a pinned tab without a page.
-    const close = (e: React.MouseEvent) => {
-      // Only a Today row goes away when closed, so only there is a quick
-      // second click meant for the next tab.
-      if (section !== "today" && movedUnder(e)) return;
-      if (unpinnable) {
-        send({ cmd: "unpin", id: tab.id });
-        return;
-      }
-      // A key press (`detail` 0) leaves no pointer on the row to wait for.
-      if ((section === "pinned" || unloadsToday) && e.detail > 0) setJustClosed(true);
-      send({ cmd: unloadsToday ? "unload_tab" : "close_tab", id: tab.id });
-    };
     const icon = <Favicon url={tab.url} src={rt?.favicon} loading={rt?.loading} />;
     // A box of its own around the icon: an isolated tab, in every sidebar width.
     const ownIcon = isolated ? <span className="isolated-frame" title={t(`sidebar.tab_row.isolated_${isolated}`)}>{icon}</span> : icon;
@@ -686,8 +718,8 @@ const TabRowInner = memo(
           if (!(e.target instanceof Element && e.target.closest("button"))) ctx.setRenaming(tab.id);
         }}
         // Not from the rename or time field (a middle click pastes there on Linux).
-        {...(renaming || pickingTime ? {} : middleClick(close))}
-        onMouseLeave={() => setJustClosed(false)}
+        {...(renaming || pickingTime ? {} : middleClick(rowEnd.end))}
+        onMouseLeave={rowEnd.leave}
         onContextMenu={(e) => {
           e.preventDefault();
           // On one of several chosen tabs: the menu of them all. Elsewhere the menu is the row's, and nothing stays chosen.
@@ -804,40 +836,7 @@ const TabRowInner = memo(
                 <SnoozeIcon width={14} height={14} />
               </button>
             )
-          ) : unpinnable ? (
-            // The tab goes to the top of Today, as "Unpin tab" in its menu.
-            // Its own key: a focused minus must not turn into this button in
-            // place.
-            <button
-              key="unpin"
-              className="close"
-              title={t("sidebar.tab_menu.unpin")}
-              aria-label={t("sidebar.tab_menu.unpin")}
-              onClick={(e) => { e.stopPropagation(); close(e); }}
-            >
-              <UnpinIcon width={14} height={14} />
-            </button>
-          ) : section === "pinned" || unloadsToday ? (
-            // A minus: the page is unloaded and the row stays.
-            <button
-              key="unload"
-              className="close"
-              title={t("sidebar.tab_row.unload")}
-              aria-label={t("sidebar.tab_row.unload")}
-              onClick={(e) => { e.stopPropagation(); close(e); }}
-            >
-              <Minus width={14} height={14} />
-            </button>
-          ) : (
-            <button
-              key="close"
-              className="close"
-              onClick={(e) => { e.stopPropagation(); close(e); }}
-              title={archives ? t("sidebar.tab_row.archive") : t("common.close")}
-            >
-              {archives ? <Archive width={14} height={14} /> : <Close width={14} height={14} />}
-            </button>
-          )}
+          ) : rowEnd.kind && <EndButton kind={rowEnd.kind} onEnd={rowEnd.end} size={14} />}
         </>)}
       </div>
     );
@@ -1157,13 +1156,15 @@ export function NodeList({ ctx, nodes, depth, folderId }: { ctx: RowContext; nod
 /**
  * A split as one row: its pages side by side in reading order. While it is on
  * screen the row is lit and so is the page in focus. Drop a tab on a page to
- * add it on the half under the pointer; × or middle-click takes a page out.
+ * add it on the half under the pointer. Each page's hover button and middle
+ * click are those of its own row (`SplitPage`).
  * A page dragged onto another page of its row takes that place in the order;
  * the layout on screen stays.
  * `owner`, `index`, `onDropAt`: the list slot the row stands in, so the row
- * can be dragged and dropped around like a tab.
+ * can be dragged and dropped around like a tab; `folderId`: the pinned
+ * folder it stands in.
  */
-export function SplitRow({ ctx, split, owner, index, onDropAt }: { ctx: RowContext; split: SplitNode; owner?: string; index?: number; onDropAt?: (index: number) => void }) {
+export function SplitRow({ ctx, split, owner, index, folderId, onDropAt }: { ctx: RowContext; split: SplitNode; owner?: string; index?: number; folderId?: string; onDropAt?: (index: number) => void }) {
   const ids = splitIds(split);
   const onScreen = ids.includes(ctx.state.active_tab ?? "") && ctx.state.panes.length > 1;
   const [over, setOver] = useState<"before" | "after" | { cell: string; side: Side } | null>(null);
@@ -1269,14 +1270,18 @@ export function SplitRow({ ctx, split, owner, index, onDropAt }: { ctx: RowConte
     >
       {ids.map((id) => {
         const tab = findTab(ctx.state, id);
+        const list = listOf(ctx.state, id);
         // The carried page shows at its new place only, once there is one.
-        if (!tab || (id === lifted && join)) return null;
+        if (!tab || !list || (id === lifted && join)) return null;
         const cell = (
-          <SplitCell
+          <SplitPage
             key={id}
+            ctx={ctx}
+            split={split}
+            list={list}
+            folderId={folderId}
             lifted={id === lifted}
             tab={tab}
-            rt={ctx.state.runtime[id]}
             active={onScreen && id === ctx.state.active_tab}
             selected={ctx.selection.ids.has(id)}
             selectable={here(id)}
@@ -1287,7 +1292,6 @@ export function SplitRow({ ctx, split, owner, index, onDropAt }: { ctx: RowConte
               else if (ctx.selection.click(e, id)) return;
               send({ cmd: "activate_tab", id });
             }}
-            {...middleClick((e) => !movedUnder(e) && send({ cmd: "remove_split", id }))}
             onContextMenu={(e) => {
               // On one of several chosen rows: the menu of them all.
               if (ctx.selection.ids.has(id) && ctx.selection.ids.size > 1) {
@@ -1297,7 +1301,6 @@ export function SplitRow({ ctx, split, owner, index, onDropAt }: { ctx: RowConte
               ctx.selection.clear();
               menu(e, id);
             }}
-            onRemove={() => send({ cmd: "remove_split", id })}
           />
         );
         return join?.cell === id ? (join.side === "left" ? [ghost, cell] : [cell, ghost]) : cell;
@@ -1306,8 +1309,7 @@ export function SplitRow({ ctx, split, owner, index, onDropAt }: { ctx: RowConte
   );
 }
 
-/** One page of a split row; `ghost`: where a dragged tab would land. */
-function SplitCell({ tab, rt, active, selected, selectable, ghost, lifted, onRemove, ...events }: {
+interface CellProps {
   tab: TabItem;
   rt: TabRuntime | undefined;
   active?: boolean;
@@ -1318,12 +1320,40 @@ function SplitCell({ tab, rt, active, selected, selectable, ghost, lifted, onRem
   ghost?: boolean;
   /** Being dragged: its place stays, empty. */
   lifted?: boolean;
-  onRemove?: () => void;
+  /** The hover button, if any. */
+  children?: React.ReactNode;
   onClick?: (e: React.MouseEvent) => void;
   onMouseDown?: (e: React.MouseEvent) => void;
   onAuxClick?: (e: React.MouseEvent) => void;
+  onMouseLeave?: () => void;
   onContextMenu?: (e: React.MouseEvent) => void;
-}) {
+}
+
+/**
+ * A page of `split`, a tab of `list`: its hover button and a middle click
+ * end it as its own row's would (`useRowEnd`). "Remove from split view" in
+ * its menu takes it out of the split. A pinned page or favorite counts as
+ * loaded while any page of its group is (`splitGroup`): unloading or
+ * unpinning it takes the whole group. An item of smart folder `folderId`
+ * is unloaded, never unpinned; its snooze stays on a row of its own.
+ */
+function SplitPage({ ctx, split, list, folderId, tab, ...cell }: { ctx: RowContext; split: SplitNode; list: TabList; folderId?: string } & Pick<CellProps, "tab" | "active" | "selected" | "selectable" | "lifted" | "onClick" | "onContextMenu">) {
+  const { state } = ctx;
+  const rt = state.runtime[tab.id];
+  const today = list.section === "today";
+  const archives = today && !closesUnkept(state, list.owner, tab);
+  const loaded = today ? !!rt?.loaded : splitGroup(state, split, tab.id).some((id) => state.runtime[id]?.loaded);
+  const snoozable = list.section === "pinned" && isSmartItem(state, tab, folderId);
+  const { kind, end, leave } = useRowEnd(tab, list.section, loaded, archives, state.settings.unload_before_archive, snoozable);
+  return (
+    <SplitCell tab={tab} rt={rt} {...cell} {...middleClick(end)} onMouseLeave={leave}>
+      {kind && <EndButton kind={kind} onEnd={end} size={12} />}
+    </SplitCell>
+  );
+}
+
+/** One page of a split row; `ghost`: where a dragged tab would land. */
+function SplitCell({ tab, rt, active, selected, selectable, ghost, lifted, children, ...events }: CellProps) {
   return (
     <div className="split-cell" data-select={!ghost && selectable ? tab.id : undefined} data-selected={selected || undefined} data-cell={ghost ? undefined : tab.id} data-ghost={ghost || undefined} data-lifted={lifted || undefined} data-active={active || undefined} data-unloaded={!ghost && !rt?.loaded ? true : undefined} title={tab.url} {...events}>
       <Favicon url={tab.url} src={rt?.favicon} loading={rt?.loading} />
@@ -1334,11 +1364,7 @@ function SplitCell({ tab, rt, active, selected, selectable, ghost, lifted, onRem
           <ScreenShareIcon width={13} height={13} />
         </span>
       )}
-      {onRemove && (
-        <button className="close" title={t("sidebar.tab_menu.remove_from_split")} aria-label={t("sidebar.tab_menu.remove_from_split")} onClick={(e) => { e.stopPropagation(); if (!movedUnder(e)) onRemove(); }}>
-          <Close width={12} height={12} />
-        </button>
-      )}
+      {children}
     </div>
   );
 }

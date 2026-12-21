@@ -215,8 +215,8 @@ the row turns the icon into a back arrow that takes the page back.
   of quick clicks on Today tabs (below) stops at a loaded one, which it
   unloads. `Cmd+W` and Archive in its menu still archive at once; a
   private tab, one of Magnetite's own pages or an extension's page keeps
-  its ×, and a split row
-  its own buttons.
+  its ×. A page of a split row has the same button as its own row
+  (`split-view.md`).
 - After a click that takes a row away, the rows below move up under the
   pointer. The second click of a double click that lands on another
   element than the first does nothing on a pinned tab (minus,
@@ -329,7 +329,7 @@ While a page shares a tab's picture (screen sharing in a meeting, "Tab" in
 the share dialog), that tab is marked wherever it shows:
 
 - Its row carries a red screen mark, also on hover; so does its cell in a
-  split row, where the close button takes the mark's place on hover. A
+  split row, where the hover button takes the mark's place on hover. A
   shared favorite has a red dot on its tile.
 - The address row's chip has the red dot while the shared tab is the
   current one; the tooltip says "This tab is being shared".

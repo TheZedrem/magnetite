@@ -1583,13 +1583,19 @@ export function findTab(state: UiState, id: Id | undefined): TabItem | null {
   return null;
 }
 
-/** The list tab `id` stands in: the favorites of a profile, or the pinned or Today tabs of a space. */
-function homeOf(state: UiState, id: Id): string | null {
+/** A list of the sidebar: the favorites of profile `owner`, or the pinned or Today tabs of space `owner`. */
+export interface TabList {
+  section: "favorites" | "pinned" | "today";
+  owner: Id;
+}
+
+/** The list tab `id` stands in. */
+export function listOf(state: UiState, id: Id): TabList | null {
   const list = state.sidebar.favorites.find((f) => f.items.some((t) => t.id === id));
-  if (list) return "favorites:" + list.profile_id;
+  if (list) return { section: "favorites", owner: list.profile_id };
   for (const s of state.sidebar.spaces) {
-    if (s.today.some((t) => t.id === id)) return "today:" + s.id;
-    if (findTabInSpace(s, id)) return "pinned:" + s.id;
+    if (s.today.some((t) => t.id === id)) return { section: "today", owner: s.id };
+    if (findTabInSpace(s, id)) return { section: "pinned", owner: s.id };
   }
   return null;
 }
@@ -1600,8 +1606,12 @@ function homeOf(state: UiState, id: Id): string | null {
  * item (as `split_group` in the app).
  */
 export function splitGroup(state: UiState, split: SplitNode, id: Id): Id[] {
-  const home = homeOf(state, id);
-  return splitIds(split).filter((other) => homeOf(state, other) === home);
+  const home = (tab: Id) => {
+    const list = listOf(state, tab);
+    return list && `${list.section}:${list.owner}`;
+  };
+  const mine = home(id);
+  return splitIds(split).filter((other) => home(other) === mine);
 }
 
 /** The app runs on macOS (Finder, ⌘ shortcuts). */
