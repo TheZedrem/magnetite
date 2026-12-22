@@ -66,10 +66,13 @@ pub(crate) struct WindowState {
     /// The close button of the web panel outside macOS, and the page whose
     /// window it is an overlay of (`panel_close.rs`).
     pub panel_close: Option<(ContentId, OverlayController)>,
-    /// The dim behind the open peek and its buttons on Linux, overlays of
+    /// The dim behind the open peek and its buttons under X11, overlays of
     /// the windows behind it (`peek_backdrop.rs`).
     #[cfg(target_os = "linux")]
     pub peek_backdrop: Option<crate::peek_backdrop::Backdrop>,
+    /// The same as a window of its own over the pages under Wayland.
+    #[cfg(target_os = "linux")]
+    pub peek_window: Option<Window>,
     /// The strip beyond a floating web panel's far edge on Linux, to resize
     /// it, and the panel whose window it is an overlay of, on the side away
     /// from the sidebar's (none while no panel is open): one per window,
@@ -155,6 +158,8 @@ impl WindowState {
             panel_close: None,
             #[cfg(target_os = "linux")]
             peek_backdrop: None,
+            #[cfg(target_os = "linux")]
+            peek_window: None,
             #[cfg(target_os = "linux")]
             panel_strip: None,
             #[cfg(target_os = "linux")]

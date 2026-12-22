@@ -42,7 +42,9 @@ it as a tab, or put it beside the current tab in split view.
 
 - The peek sits centred over the page area at 86 % of its width (less in a
   narrow window, to leave room for the buttons) and 90 % of its height. The
-  pages behind it are dimmed; a click on them closes the peek.
+  pages behind it are dimmed; a click on them closes the peek. Not under
+  Wayland for now: Chromium 160 draws pages over what lies on them, so
+  there is no dim there and a click on a page behind goes to that page.
 - A peek belongs to the tab it was opened over, and each tab has at most
   one: a new one replaces it. Switching to another tab, or opening one in
   front, hides the peek; it is back when its tab is in front again, as it
@@ -76,7 +78,8 @@ it as a tab, or put it beside the current tab in split view.
 | Open in split view | The split button | A Today tab right of the current tab |
 
 - On macOS and Linux the buttons are a column of round buttons right of
-  the peek; on Windows they are in the sidebar only.
+  the peek (under Wayland on a dark strip); on Windows they are in the
+  sidebar only.
   The sidebar shows "Peek ·" and the page title in place of the address
   field, with the same three actions. A peek that runs in another profile
   than the active space's (a link from another app to the site of a
