@@ -16,7 +16,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::state::import::{SpaceChoice, choose_spaces, preview};
-use crate::state::{ArcImport, ChosenProfile, NewTabOpens, SidebarEffect, icon_image_ok, new_id};
+use crate::state::{
+    ArcImport, ChosenProfile, NewTabOpens, SidebarEffect, icon_image_ok, new_id, profile_name,
+};
 use crate::sync::{self, Job};
 use crate::{capture, downloads, lock, url_policy};
 
@@ -263,6 +265,11 @@ pub(super) enum UiCommand {
     CloseTab {
         id: String,
     },
+    /// Unload a tab's page and keep its row, also a Today tab's
+    /// (`App::unload_tab`).
+    UnloadTab {
+        id: String,
+    },
     /// Close several tabs, each as `CloseTab` would (`App::close_tabs`).
     CloseTabs {
         ids: Vec<String>,
@@ -281,6 +288,10 @@ pub(super) enum UiCommand {
         /// …on this side (default right).
         #[serde(default)]
         side: Option<Side>,
+        /// Run in this profile, not the space's: a visit of a profile
+        /// chosen in the history view. An unknown one is ignored.
+        #[serde(default)]
+        profile: Option<String>,
     },
     /// Open `url` (typed input) as a new isolated tab of the space in front.
     NewIsolatedTab {
@@ -619,11 +630,14 @@ pub(super) enum UiCommand {
     Search {
         query: String,
     },
-    /// The history of the profile in front (`shown_history_profile`),
-    /// newest first: the newest 500 visits matching `query`.
+    /// The history of `profile` (its id, `""`: the default profile), or of
+    /// the profile in front (`shown_history_profile`) without one, newest
+    /// first: the newest 500 visits matching `query`.
     History {
         #[serde(default)]
         query: String,
+        #[serde(default)]
+        profile: Option<String>,
     },
     /// Forget visit `id`.
     RemoveHistory {
@@ -641,8 +655,12 @@ pub(super) enum UiCommand {
     },
     /// Forget every address Chromium has looked up (Settings → Network).
     ClearDnsCache,
-    /// "Open history" from the palette: show it in the sidebar.
-    ShowHistory,
+    /// "Open history" from the palette, "Show history" in Settings: show it
+    /// in the sidebar, for `profile` (its id) or else the profile in front.
+    ShowHistory {
+        #[serde(default)]
+        profile: Option<String>,
+    },
     /// Open typed input or an address from Magnetite's UI as a peek over
     /// the page in front.
     OpenPeek {
@@ -828,6 +846,12 @@ pub(super) enum UiCommand {
     /// Keep a space on this device alone (`synced` false: it is no longer
     /// sent, and a sidebar that arrives leaves it alone), or sync it again.
     SetSpaceSynced {
+        id: String,
+        synced: bool,
+    },
+    /// Keep a favorite on this device alone (`synced` false), or sync it
+    /// again; as `SetSpaceSynced` for a space.
+    SetFavoriteSynced {
         id: String,
         synced: bool,
     },
@@ -1570,8 +1594,9 @@ impl MagnetiteApp {
                     });
                 }
             }
-            UiCommand::ActivateTab { id } => self.activate_tab(engine, &id),
+            UiCommand::ActivateTab { id } => self.choose_tab(engine, &id),
             UiCommand::CloseTab { id } => self.close_tab(engine, &id),
+            UiCommand::UnloadTab { id } => self.unload_tab(engine, &id),
             UiCommand::CloseTabs { ids } => self.close_tabs(engine, &ids),
             UiCommand::SelectTabs { ids } => *lock(&self.selected_tabs) = ids,
             UiCommand::NewTab {
@@ -1589,9 +1614,13 @@ impl MagnetiteApp {
                 }
             }
             UiCommand::NewTab {
-                url, background, ..
+                url,
+                background,
+                profile,
+                ..
             } => {
-                self.open_url(engine, &url, background);
+                let user = url_policy::Source::User;
+                self.open_url_from(engine, &url, background, user, profile.as_deref());
             }
             // In the private space, whose tabs are isolated each, and for
             // what is no web page (Magnetite's own run in the default
@@ -2056,10 +2085,13 @@ impl MagnetiteApp {
             UiCommand::Search { query } => {
                 return Ok(json!(self.with_state(|s| s.search(&query))));
             }
-            UiCommand::History { query } => {
+            UiCommand::History { query, profile } => {
                 let q = query.to_lowercase();
-                return Ok(self.with_state(|s| {
-                    let profile = s.shown_history_profile();
+                return self.with_state(|s| {
+                    let profile = match profile {
+                        Some(p) => s.known_history_profile(&p).ok_or("unknown profile")?,
+                        None => s.shown_history_profile(),
+                    };
                     let items: Vec<&crate::state::Visit> = (s.history.newest(&profile))
                         .filter(|v| {
                             q.is_empty()
@@ -2068,8 +2100,8 @@ impl MagnetiteApp {
                         })
                         .take(500)
                         .collect();
-                    json!({ "items": items })
-                }));
+                    Ok(json!({ "items": items }))
+                });
             }
             UiCommand::RemoveHistory { id } => {
                 let removed = self.with_state(|s| {
@@ -2099,14 +2131,16 @@ impl MagnetiteApp {
             UiCommand::ClearDnsCache => {
                 return Ok(json!({ "cleared": magnetite_engine::clear_dns_cache() }));
             }
-            UiCommand::ShowHistory => self.handle_shortcut(engine, Shortcut::History),
+            UiCommand::ShowHistory { profile } => {
+                self.open_library_view(engine, "openHistory", &json!({ "profile": profile }));
+            }
             UiCommand::OpenPeek { url } => {
                 let url = self.normalise_url(&url);
                 self.open_peek(engine, &url, url_policy::Source::User, None);
             }
             UiCommand::OpenMini { url } => {
                 let url = self.normalise_url(&url);
-                self.open_mini(engine, &url, url_policy::Source::User, None);
+                self.open_mini(engine, &url, url_policy::Source::User, None, None);
             }
             UiCommand::MakeDefaultBrowser => {
                 if let Some(ticket) = engine.defer_reply() {
@@ -2283,7 +2317,16 @@ impl MagnetiteApp {
                 if self.with_state(|s| !s.is_private_space(&id) && s.set_space_synced(&id, synced))
                 {
                     self.push_state(engine);
+                    // The space's page and Settings → Sync both show it.
+                    self.tell_settings_pages(engine);
                     // The other devices hear of it now, not at the next round.
+                    self.sync_now();
+                }
+            }
+            UiCommand::SetFavoriteSynced { id, synced } => {
+                if self.with_state(|s| s.set_favorite_synced(&id, synced)) {
+                    self.push_state(engine);
+                    self.tell_settings_pages(engine);
                     self.sync_now();
                 }
             }
@@ -2609,7 +2652,7 @@ impl MagnetiteApp {
                         }).collect::<Vec<_>>(),
                         "spaces": s.sidebar.spaces.iter().filter(|sp| !s.is_private_space(&sp.id)).map(|sp| json!({"id": sp.id, "title": sp.title, "icon": sp.icon, "icon_image": sp.icon_image, "accent": sp.accent, "profile_id": sp.profile_id, "bookmarks": sp.bookmarks.iter().flat_map(SidebarNode::tabs).count(), "bookmark_tree": !sp.bookmarks.is_empty(), "pinned": s.plain_pinned(&sp.id).len(), "synced": !s.unsynced_spaces.contains(&sp.id), "keys": space_keys.iter().find_map(|(own, keys)| (own.id == sp.id).then(|| keys.to_string())), "shortcut": sp.shortcut, "auto_archive_hours": sp.auto_archive_hours})).collect::<Vec<_>>(),
                         "active_space": s.active_space,
-                        "favorites": s.sidebar.favorites_in_order().into_iter().map(|(_, t)| json!({"id": t.id, "title": t.title, "url": t.url, "home": t.home_url, "profile_id": s.profile_for_tab(&t.id), "only_in": t.only_in.iter().filter(|sp| s.space(sp).is_some()).collect::<Vec<_>>()})).collect::<Vec<_>>(),
+                        "favorites": s.sidebar.favorites.iter().map(|f| { let t = &f.tab; json!({"id": t.id, "title": t.title, "url": t.url, "home": t.home_url, "profile_id": s.profile_for_tab(&t.id), "only_in": t.only_in.iter().filter(|sp| s.space(sp).is_some()).collect::<Vec<_>>(), "sync": s.favorite_sync(f)}) }).collect::<Vec<_>>(),
                         "archive_count": s.archive.len(),
                         "history_count": s.history.len(),
                         "default_browser": default_browser,
@@ -2865,6 +2908,17 @@ impl MagnetiteApp {
                 // is where Chromium installs from, and its prompt names
                 // the page it belongs to.
                 if matches!(page, EnginePage::Extensions | EnginePage::WebStore) {
+                    // One tab per profile: asked for again, the one that is
+                    // open comes to the front.
+                    let open = self.with_state(|s| {
+                        (context.as_deref())
+                            .and_then(|p| s.site_tab_in_profile(page.url(), p))
+                            .map(str::to_owned)
+                    });
+                    if let Some(id) = open {
+                        self.activate_tab(engine, &id);
+                        return Ok(json!({"ok": true}));
+                    }
                     let source = url_policy::Source::User;
                     self.open_url_from(engine, page.url(), false, source, context.as_deref());
                     return Ok(json!({"ok": true}));
@@ -3417,12 +3471,7 @@ impl MagnetiteApp {
                     let several =
                         profiles.iter().filter(|p| !p.ephemeral && !p.isolated).count() > 1;
                     let profile_of = |sp: &Space| {
-                        let profile = profiles.iter().find(|p| p.id == sp.profile_id)?;
-                        Some(if profile.is_default {
-                            t!("spaces.profile_name.main").to_string()
-                        } else {
-                            profile.name.clone()
-                        })
+                        profiles.iter().find(|p| p.id == sp.profile_id).map(profile_name)
                     };
                     let named: Vec<export::SpaceBookmarks> = (spaces.iter())
                         .map(|sp| match profile_of(sp).filter(|_| several) {

@@ -10,6 +10,7 @@
     "open_as_tab_tip": "Open as a tab (⌘O)",
     "open_in": "Open in {space}",
     "other_space": "Open in another space",
+    "profile": "Runs in the profile {name}",
     "close": "Close (⌘W)"
   },
   "peek": {
@@ -18,7 +19,8 @@
     "open_as_tab_mac": "Open as tab (⌘O)",
     "split": "Open in split view",
     "open_link": "Open Link in Peek",
-    "open_image": "Open Image in Peek"
+    "open_image": "Open Image in Peek",
+    "search": "Search in Peek"
   },
   "isolated": {
     "open_link": "Open Link in Isolated Tab"

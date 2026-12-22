@@ -1,7 +1,10 @@
 //! Profiles: which one a tab runs in, private profiles, and the favorites,
 //! which are kept as one list per profile.
 
-use magnetite_core::{Id, SidebarNode, TabItem};
+use std::collections::HashMap;
+
+use magnetite_core::{Color, Id, Profile, SidebarNode, TabItem};
+use magnetite_engine::{ContentId, MiniProfile, host_of, registrable_domain};
 
 use super::{AppState, new_id, now};
 
@@ -114,6 +117,30 @@ impl AppState {
             .or_else(|| space.map(|s| s.profile_id.clone()))
             // A favorite runs in the profile it names.
             .or_else(|| self.sidebar.favorite_profile(id).cloned().filter(exists))
+    }
+
+    /// The tab of the space in front (Today first, then pinned) that shows a
+    /// page of the site of `url` in profile `profile`: where "Chrome Web
+    /// Store" and "Manage extensions" go when asked for again (Settings →
+    /// Extensions), so each profile has one such tab.
+    pub fn site_tab_in_profile(&self, url: &str, profile: &str) -> Option<&str> {
+        // What comes before the path: `chrome://extensions`.
+        let site = |u: &str| {
+            let rest = u.find("://")? + 3;
+            let end = u[rest..]
+                .find(['/', '?', '#'])
+                .map_or(u.len(), |i| rest + i);
+            Some(u[..end].to_ascii_lowercase())
+        };
+        let wanted = site(url)?;
+        let space = self.active_space();
+        (space.today.iter())
+            .chain(space.pinned.iter().flat_map(SidebarNode::tabs))
+            .find(|t| {
+                site(&t.url).as_ref() == Some(&wanted)
+                    && self.profile_for_tab(&t.id).as_deref() == Some(profile)
+            })
+            .map(|t| t.id.as_str())
     }
 
     /// Put the favorites' profiles in order. A favorite whose tab still
@@ -230,6 +257,33 @@ impl AppState {
         self.normalise_favorites();
     }
 
+    /// The profile each mini window names before "Open in", by its page:
+    /// the one the page runs in, when that is not the profile of the space
+    /// "Open in" names (the window's own space while `offered` has it, else
+    /// the first offered, as `set_mini_spaces` labels it). As a tab row
+    /// names its profile: only a profile the sidebar lists, never an
+    /// isolated one or one of the private space's.
+    pub fn mini_profiles(&self, offered: &[(Id, String)]) -> HashMap<ContentId, MiniProfile> {
+        let named_profile = |own: Option<&str>| {
+            let own = own.filter(|sp| offered.iter().any(|(id, _)| id == sp));
+            let named = own.or_else(|| offered.first().map(|(id, _)| id.as_str()))?;
+            self.space(named).map(|sp| sp.profile_id.as_str())
+        };
+        (self.minis.iter())
+            .filter(|m| named_profile(m.space.as_deref()) != Some(m.profile.as_str()))
+            .filter_map(|m| {
+                let profile = (self.sidebar.profiles.iter()).find(|p| {
+                    p.id == m.profile && !p.isolated && !self.private_profiles.contains(&p.id)
+                })?;
+                let shown = MiniProfile {
+                    name: profile_name(profile),
+                    color: profile.color.map(Color::packed),
+                };
+                Some((m.content, shown))
+            })
+            .collect()
+    }
+
     /// Id of the default profile.
     pub fn default_profile_id(&self) -> Id {
         let profiles = &self.sidebar.profiles;
@@ -251,7 +305,38 @@ impl AppState {
         (!p.is_default).then(|| magnetite_engine::ContextProfile {
             id: p.id.clone(),
             ephemeral: p.ephemeral,
+            // Where the user asked for more privacy: the private space
+            // and isolated tabs (`tracking-protection.md`).
+            protected: p.ephemeral || p.isolated,
         })
+    }
+
+    /// The profile a link from another app to `url` runs in when no rule
+    /// fits it (Settings → Links): that of the first favorite on its site
+    /// (the registrable domain of the favorite's address, as its lock has
+    /// it) whose profile is its own, a lasting one that no space uses; one
+    /// that shows in the active space first (`favorite_shows`), as the
+    /// sidebar lists them there. A favorite of the main profile or of a
+    /// space's keeps no logins apart.
+    pub fn favorite_profile_for(&self, url: &str) -> Option<&str> {
+        let site = |u: &str| host_of(u).map(|h| registrable_domain(&h));
+        let wanted = site(url)?;
+        let own = |id: &str| {
+            (self.sidebar.profiles.iter())
+                .any(|p| p.id == id && !p.is_default && !p.ephemeral && !p.isolated)
+                && !self.sidebar.spaces.iter().any(|sp| sp.profile_id == id)
+        };
+        let fitting: Vec<&magnetite_core::Favorite> = (self.sidebar.favorites.iter())
+            .filter(|f| own(&f.profile_id))
+            .filter(|f| {
+                site(f.tab.home_url.as_deref().unwrap_or(&f.tab.url)).as_deref()
+                    == Some(wanted.as_str())
+            })
+            .collect();
+        let shown = |f: &&&magnetite_core::Favorite| {
+            self.sidebar.favorite_shows(&f.tab, &self.active_space)
+        };
+        (fitting.iter().find(shown).or_else(|| fitting.first())).map(|f| f.profile_id.as_str())
     }
 
     /// Whether something runs in a profile: a space, a favorite, a tab
@@ -395,6 +480,16 @@ impl AppState {
     }
 }
 
+/// The name profile `profile` goes by wherever it shows: the default
+/// profile's is the same everywhere, in the user's language.
+pub(crate) fn profile_name(profile: &Profile) -> String {
+    if profile.is_default {
+        magnetite_ui::t!("spaces.profile_name.main").to_string()
+    } else {
+        profile.name.clone()
+    }
+}
+
 /// Call `f` with each tab of the pinned tree `nodes`, folders' too.
 fn each_tab_mut(nodes: &mut [SidebarNode], f: &mut dyn FnMut(&mut TabItem)) {
     for node in nodes {
@@ -407,11 +502,47 @@ fn each_tab_mut(nodes: &mut [SidebarNode], f: &mut dyn FnMut(&mut TabItem)) {
 
 #[cfg(test)]
 mod tests {
-    use magnetite_core::{Profile, Space, TabItem};
+    use magnetite_core::{Favorite, Profile, Space, TabItem};
 
     use super::{ChosenProfile, MAX_DELETED_PROFILES};
     use crate::state::TabRuntime;
     use crate::state::testing::{state, tab};
+
+    #[test]
+    fn an_extension_page_has_one_tab_per_profile() {
+        let mut s = state();
+        s.sidebar.profiles.push(Profile {
+            id: "work".into(),
+            name: "Work".into(),
+            is_default: false,
+            ephemeral: false,
+            isolated: false,
+            color: None,
+            other: magnetite_core::Other::new(),
+        });
+        let store = "https://chromewebstore.google.com/category/extensions";
+        let space_profile = s.sidebar.spaces[0].profile_id.clone();
+        assert_eq!(s.site_tab_in_profile(store, &space_profile), None);
+        // Opened for the space's profile, and gone on to an extension's page.
+        let own = s.open_tab_from(None, store, "Store").expect("a tab");
+        s.find_tab_mut(&own).expect("the tab").url =
+            "https://chromewebstore.google.com/detail/abc".into();
+        assert_eq!(
+            s.site_tab_in_profile(store, &space_profile),
+            Some(own.as_str())
+        );
+        // Another profile's store is another tab.
+        assert_eq!(s.site_tab_in_profile(store, "work"), None);
+        let other = s
+            .open_tab_from(Some("work"), store, "Store")
+            .expect("a tab");
+        assert_eq!(s.site_tab_in_profile(store, "work"), Some(other.as_str()));
+        assert_eq!(s.site_tab_in_profile("chrome://extensions", "work"), None);
+        // Pinned, it is still the profile's store.
+        let space = s.active_space().id.clone();
+        assert!(s.space_mut(&space).expect("the space").pin(&other));
+        assert_eq!(s.site_tab_in_profile(store, "work"), Some(other.as_str()));
+    }
 
     #[test]
     fn favorite_profile_overrides_space_and_ignores_deleted_profiles() {
@@ -622,7 +753,8 @@ mod tests {
             s.context(Some("used")),
             Some(magnetite_engine::ContextProfile {
                 id: "used".into(),
-                ephemeral: true
+                ephemeral: true,
+                protected: true
             })
         );
         assert!(
@@ -843,5 +975,152 @@ mod tests {
         // The favorite runs in the default profile, whatever the space uses.
         s.active_tab.insert(space, "fav".into());
         assert_eq!(s.front_context().map(|c| c.id), None);
+    }
+
+    #[test]
+    fn a_link_to_a_favorites_site_runs_in_the_favorites_own_profile() {
+        let mut s = state();
+        let profile = |id: &str, ephemeral: bool| Profile {
+            id: id.into(),
+            name: id.into(),
+            is_default: false,
+            ephemeral,
+            isolated: false,
+            color: None,
+            other: magnetite_core::Other::new(),
+        };
+        s.sidebar.profiles.push(profile("reddit", false));
+        s.sidebar.profiles.push(profile("work", false));
+        s.sidebar.profiles.push(profile("secret", true));
+        s.sidebar.spaces[0].profile_id = "work".into();
+        let main = s
+            .sidebar
+            .profiles
+            .iter()
+            .find(|p| p.is_default)
+            .unwrap()
+            .id
+            .clone();
+        let favorite = |profile: &str, home: &str| Favorite {
+            profile_id: profile.into(),
+            tab: TabItem {
+                home_url: Some(home.into()),
+                ..tab(profile)
+            },
+        };
+        s.sidebar.favorites = vec![
+            favorite(&main, "https://github.com/"),
+            favorite("work", "https://mail.example.com/"),
+            favorite("secret", "https://bank.example/"),
+            favorite("reddit", "https://www.reddit.com/"),
+        ];
+        // Any page of the site, on another subdomain too.
+        assert_eq!(
+            s.favorite_profile_for("https://old.reddit.com/r/rust"),
+            Some("reddit")
+        );
+        assert_eq!(s.favorite_profile_for("https://example.org/"), None);
+        // The main profile, a space's or a private one keeps nothing apart.
+        assert_eq!(s.favorite_profile_for("https://github.com/acme"), None);
+        assert_eq!(s.favorite_profile_for("https://mail.example.com/"), None);
+        assert_eq!(s.favorite_profile_for("https://bank.example/"), None);
+        assert_eq!(s.favorite_profile_for("mailto:someone@reddit.com"), None);
+
+        // Two of one site: the one that shows in the space in front counts.
+        s.sidebar.profiles.push(profile("reddit-work", false));
+        let front = s.active_space.clone();
+        s.sidebar.spaces.push(Space {
+            id: "elsewhere".into(),
+            ..s.sidebar.spaces[0].clone()
+        });
+        s.sidebar.favorites[3].tab.only_in = vec!["elsewhere".into()];
+        let mut work = favorite("reddit-work", "https://www.reddit.com/");
+        work.tab.only_in = vec![front];
+        s.sidebar.favorites.push(work);
+        assert_eq!(
+            s.favorite_profile_for("https://www.reddit.com/"),
+            Some("reddit-work")
+        );
+        // Shown nowhere in front: the first of all still counts.
+        s.sidebar.favorites[4].tab.only_in = vec!["elsewhere".into()];
+        assert_eq!(
+            s.favorite_profile_for("https://www.reddit.com/"),
+            Some("reddit")
+        );
+    }
+
+    #[test]
+    fn a_mini_window_names_its_profile_unless_open_in_names_a_space_of_it() {
+        use magnetite_engine::MiniProfile;
+
+        use crate::state::Peek;
+
+        let mut s = state();
+        let profile = |id: &str, isolated: bool| Profile {
+            id: id.into(),
+            name: id.to_uppercase(),
+            is_default: false,
+            ephemeral: isolated,
+            isolated,
+            color: (!isolated).then(|| magnetite_core::Color::rgb(0x12, 0x34, 0x56)),
+            other: magnetite_core::Other::new(),
+        };
+        s.sidebar
+            .profiles
+            .extend([profile("work", false), profile("iso", true)]);
+        let main = s.active_space.clone();
+        s.sidebar.spaces.push(Space {
+            id: "office".into(),
+            title: "Office".into(),
+            profile_id: "work".into(),
+            ..s.sidebar.spaces[0].clone()
+        });
+        let default = s.default_profile_id();
+        let mini = |content: u64, profile: &str, space: Option<&str>| Peek {
+            content,
+            url: String::new(),
+            title: String::new(),
+            runtime: TabRuntime::default(),
+            profile: profile.into(),
+            space: space.map(str::to_owned),
+        };
+        s.minis = vec![
+            // A favorite's profile, "Open in" the space in front.
+            mini(1, "work", None),
+            // A rule's space, in that space's profile.
+            mini(2, "work", Some("office")),
+            mini(3, &default, None),
+            mini(4, &default, Some("office")),
+            mini(5, "iso", None),
+        ];
+        let offered = |first: &str| {
+            let mut spaces = vec![
+                (main.clone(), "Main".to_string()),
+                ("office".into(), "Office".into()),
+            ];
+            if first == "office" {
+                spaces.reverse();
+            }
+            spaces
+        };
+        let work = MiniProfile {
+            name: "WORK".into(),
+            color: Some(0x12_3456),
+        };
+        let named = s.mini_profiles(&offered(&main));
+        assert_eq!(named.len(), 2, "{named:?}");
+        assert_eq!(named.get(&1), Some(&work));
+        assert_eq!(
+            named.get(&4).map(|p| (p.name.as_str(), p.color)),
+            Some(("Main", None))
+        );
+        // With the other space in front, "Open in" names it for the window
+        // of its profile, and no longer for the one of the default profile.
+        let named = s.mini_profiles(&offered("office"));
+        assert_eq!(named.len(), 2, "{named:?}");
+        assert!(named.contains_key(&3) && named.contains_key(&4));
+        // A window's own space that is no longer offered gives way to the first.
+        s.minis = vec![mini(2, "work", Some("gone"))];
+        assert_eq!(s.mini_profiles(&offered(&main)).get(&2), Some(&work));
     }
 }

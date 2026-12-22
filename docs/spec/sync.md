@@ -127,7 +127,7 @@ has nothing to tell its own changes by and takes the chain's sidebar.
 |---|---|
 | `sidebar` | profiles (name, colour), favorites, spaces (name, glyph or own icon, colour) with their pinned trees (folders, smart folder definitions), Today tabs and bookmarks |
 | `archive` | the newest 2000 archived tabs: each with its address, title, space and the time it was archived (`archive.md`, "On other devices") |
-| `settings` | when Today tabs are archived, how long archived tabs are kept, when inactive tabs are suspended, where links from other apps open (a tab, a peek or a mini window; a version that does not know a choice uses a new tab), the shortcuts with other keys or none (not the quick search's, which stay each device's own), who gets their keys first, and the sites that get them all first (`shortcuts.md`), how long history is kept, Chrome's toolbar row, picture-in-picture when leaving a tab, removing trackers from copied links, web panels closing by themselves, loading favorites and pinned tabs at start, where DevTools open, looking for updates, and what the archive and downloads button opens. How long archived tabs are kept and the options from the history's period on are left out while they are on their default and the collection does not have them, so devices of different versions agree on what it holds; once it has one, it is always sent, so going back to the default reaches the others. A device that finds one missing keeps its own, and sends it if it is not the default |
+| `settings` | when Today tabs are archived, how long archived tabs are kept, when inactive tabs are suspended, where links from other apps open (a tab, a peek or a mini window; a version that does not know a choice uses a new tab), the shortcuts with other keys or none (not the quick search's, which stay each device's own), who gets their keys first, and the sites that get them all first (`shortcuts.md`), Chrome's toolbar row, picture-in-picture when leaving a tab, removing trackers from copied links, web panels closing by themselves, loading favorites and pinned tabs at start, and what the archive and downloads button opens (a version that does not know a choice keeps its own). How long archived tabs are kept and the options from Chrome's toolbar row on are left out while they are on their default and the collection does not have them, so devices of different versions agree on what it holds; once it has one, it is always sent, so going back to the default reaches the others. A device that finds one missing keeps its own, and sends it if it is not the default. How long history is kept, where DevTools open and looking for updates stay each device's own |
 | `devices` | per device: the tabs open on it that it lists for the others (phones do), which tabs of other devices it took over, a phone's changes to the sidebar, and which of those a desktop made |
 
 The server never sees these names, only ids derived from the sync code.
@@ -216,8 +216,8 @@ its entry, and a desktop makes them.
   never added twice.
 - Not made: an address Magnetite does not open from stored data; a
   change to what does not sync (the private space, a space kept on this
-  device alone, what is in them, and favorites of a profile only such
-  spaces use); a change for a space deleted meanwhile; renaming or
+  device alone, what is in them, favorites of a profile only such spaces
+  use, and favorites kept on this device alone); a change for a space deleted meanwhile; renaming or
   removing a Today tab, and removing a folder; and a kind of change this
   version does not know (it stays listed, for a desktop that does, or
   until the phone writes it itself: bringing a tab back from the archive,
@@ -256,6 +256,26 @@ should not reach a private device, turn it on at the work device.
   devices"), also once the space is deleted: the device remembers the
   space as kept here while its archive holds tabs of it.
 
+A favorite can be kept the same way, whatever space or profile it shares:
+Settings → Sync → "Favorites" → "Only on this device", or the favorite's
+own page in Settings → Favorites.
+
+- The device no longer sends the favorite, and a sidebar that arrives
+  leaves it as it is on the device, at its place among the favorites. A
+  copy that arrives is old and is dropped, and this device writes so that
+  the other devices lose it. One that arrives moved elsewhere (into a
+  space) was moved there on another device, and is there.
+- On the other devices the favorite goes with their next sync. One with a
+  profile of its own that only such favorites use stays there: that
+  profile stays on this device too (it is not sent, nor are tabs elsewhere
+  that run in it), and a device keeps the favorites of a profile that a
+  sidebar does not name, until they are removed there.
+- A favorite whose profile stays with a space kept here, and a private
+  favorite, are not synced anyway: the list says so, and their switch
+  stays on.
+- Removed, its page in the archive is not sent either, and the device
+  remembers the favorite as kept here while its archive holds it.
+
 ## Taking another device's data
 
 The sidebar from the server, with this device's own changes merged in
@@ -279,9 +299,9 @@ it:
   deleted it does not take it back from their list. It returns only with a
   sidebar that uses it (a space, a favorite or a tab runs in it), and then
   empty.
-- A space that is only on this device stays untouched, and so do a
-  profile that stays with it and that profile's favorites, whatever the
-  other device says about them. A copy of such a space that arrives is old
+- A space or favorite that is only on this device stays untouched, and so
+  do a profile that stays with it and that profile's favorites, whatever
+  the other device says about them. A copy of such a space that arrives is old
   and is dropped, and this device writes its sidebar so that the other
   devices lose the copy. A tab or folder of such a space that arrives in
   another space was moved there on another device, and is there.

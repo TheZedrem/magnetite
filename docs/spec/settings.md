@@ -90,7 +90,8 @@ A section's name has no "&": "Tabs and archive".
   background, or switch to it) and to the trackers in a link that is
   opened or copied (`tracking-protection.md`).
 - **Tabs and archive** has when tabs are archived and suspended, whether
-  Clear keeps the tab you are on, how long the archive keeps them, what
+  Clear keeps the tab you are on, whether a Today tab's button unloads it
+  before it archives it, how long the archive keeps them, what
   New Tab opens (only while an extension replaces the new tab page,
   `extensions.md`), which end of Today new tabs go to and the order of
   Ctrl+Tab.
@@ -159,11 +160,14 @@ Four sections of the group Organization:
   the profile chosen beside the address (the choices of "Choosing a
   profile" in `spaces.md`; a new profile is named after the site); the
   choice stays for the next favorite.
+  A favorite's own page also says whether it stays on this device
+  (`sync.md`).
   The favorites of all profiles are one list, in the order of the
   sidebar, and a favorite is sorted among them all. With more than one
   profile to tell apart, each row names its profile in a column of its
-  own, as a tag in the profile's colour, and a screen reader hears the
-  profile with each control of the row. The handle of the only favorite is greyed out
+  own, as a tag in the profile's colour (a private one: the private
+  space's mask and "Private"; a long name ends in "…"), and a screen
+  reader hears the profile with each control of the row. The handle of the only favorite is greyed out
   and says why.
   Where a favorite shows is a button with its spaces as tags, each with
   the space's icon in the space's colour: "Every space", or as many tags

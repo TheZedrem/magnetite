@@ -37,7 +37,10 @@ Settings.
   its own data and its own on and off.
 - "Chrome Web Store" and "Manage extensions" there open as a tab that runs
   in the profile chosen, so what is installed, turned off or removed there
-  counts for it. The switches are the pins of the profile chosen. With one profile and several
+  counts for it. The tab is in the space in front, and when the profile
+  chosen is not that space's, its row names the profile (`sidebar.md`,
+  "Tab rows"). Each profile has one such tab there, pinned or not: asked for
+  again, the one that is open comes to the front. The switches are the pins of the profile chosen. With one profile and several
   spaces the page says that all spaces share its extensions.
 - A private profile (a favorite set to "Private", and the tabs of the
   private space, `spaces.md`) has no extensions of its own. Those of the
@@ -90,10 +93,32 @@ Settings.
 ## Opening an extension
 
 - A click runs the extension's action for the page in front: the open peek,
-  else the active tab (in a split, the focused page). Its popup opens at
-  that page's top-left corner, next to the sidebar (with the top bar on, at
-  its top-right corner, below the top bar's buttons), and acts on that page:
-  a password manager fills it, a blocker's switch applies to its site.
+  else the active tab (in a split, the focused page). Its popup opens a
+  little inside that page's upper corner on the sidebar's side, and acts on
+  that page: a password manager fills it, a blocker's switch applies to its
+  site.
+- The popup is a small window of its own. Its title row, a slim strip with
+  the extension's name on one line and a close button, shows above it
+  while the pointer is over it (on Wayland always) and moves it (not on
+  Linux). It stays open while the page, the app or another window is used,
+  and in front of its page's window, also when the page is clicked; other
+  windows and apps can still cover it (with X11 not while its page shows).
+  It keeps its place on screen, also on another display: moving the page's
+  window leaves it where it is (on Wayland it moves with it). Once moved by
+  its title row, the extension's next popup opens at that place, at the
+  same distance from the page's corner, also after a restart and outside
+  the page's window; a move in a private window is not kept. Other
+  extensions' popups stay open too; one that would open where another
+  already is opens a step down and away from the corner instead, and the
+  one used last is in front. Opening the same extension again on that
+  page brings its popup to the front; while a popup opens, its button
+  ignores more clicks, for at most five seconds. While another tab or
+  space is in front the popup is hidden and paused, and it comes back as
+  it was (with X11 in the order the popups opened). It closes on Escape,
+  when the extension closes it, and with its page.
+- With the Chrome toolbar inside pages on, a popup opens under its button
+  there and closes as in Chrome. On Windows, one still open while another
+  tab or space is in front is hidden, and it comes back with its page.
 - On a page the system's engine shows (`protected-video.md`) the popup
   opens the same way on macOS and is told the page's address, but the
   extension does not reach the page: nothing is filled in.
@@ -253,9 +278,8 @@ Tried by hand:
   either file. An extension loaded with `--load-extension` is listed only
   in a run whose command line names its folder: Chromium keeps its entry
   afterwards but does not load it. An extension opens only if it is listed
-  for the profile of the page it acts on: with the official CEF, opening
-  one Chromium has not loaded there ends the whole program; Magnetite's CEF
-  answers an error instead (`extension-trigger-action.patch`). The sidebar gets the list with
+  for the profile of the page it acts on; one Chromium has not loaded
+  there would only get an error back. The sidebar gets the list with
   every state update and checks once a minute; the menu reads it each time
   it opens. Icons are served as `magnetite://ui/ext-icons/<id>`.
 - **Opening:** `Extensions.triggerAction` on the private DevTools pipe
@@ -327,19 +351,20 @@ Tried by hand:
 
 ## Limits
 
-- Popup placement follows Chromium: at a top corner of the page, not
-  under the icon itself.
+- A popup opens at a corner of its page, not next to the extension's icon
+  in the sidebar.
+- Popups as windows of their own were tried with one display only, on
+  macOS, Windows and Linux (X11 with Openbox and KWin, Wayland with sway).
+  On Linux the title row does not move a popup. On Wayland a popup is part
+  of its page's window and moves with it. With X11 popups stay in front of
+  other programs' windows too while their page shows, and come back with
+  their page in the order they opened.
 - An icon's right-click menu is Magnetite's own: the site access submenu
   and the items an extension adds to its icon's menu itself
   (`chrome.contextMenus` for its action) are missing. An extension that adds
   them to a page's menu too, as OneTab does, has them there. The Chrome
   toolbar inside pages ("Show the Chrome toolbar inside pages") has
   Chromium's own menu with all of them.
-- Popups open two seconds or more late: CEF holds each popup's page until a
-  timeout ([CEF #4350](https://github.com/chromiumembedded/cef/issues/4350),
-  see `docs/development/upstream.md`). A second click during the wait would
-  cancel the popup, so a sidebar button ignores clicks until the popup has
-  the keyboard, for at most five seconds.
 - With no page open, `chrome.tabs.create` fails ("No current window") and
   opens nothing.
 - An extension's "all tabs of this window" (OneTab's button) takes the

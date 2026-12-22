@@ -144,7 +144,7 @@ button leaves it, and the page is back in its place in the window.
 Nothing leaves the machine. Title and artist come from the page's own Media
 Session metadata, are cut to 200 characters and live only in memory, like
 the mute state. The pop-out setting is `settings.auto_pip` in
-`<data-dir>/state.json`; it is not synced.
+`<data-dir>/state.json`; it syncs between devices (`sync.md`).
 
 ## Not built yet
 

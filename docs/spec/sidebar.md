@@ -66,6 +66,12 @@ If the sidebar's page crashes, Magnetite loads it again and it shows the
 current state; the same holds for the command bar and the notification
 panel. A page that crashes again within ten seconds is left alone.
 
+On macOS the sidebar does not zoom: a trackpad pinch or a two-finger
+double tap over it does nothing, as over the top bar, the command bar and
+the other parts of Magnetite's interface that lie around or over the pages.
+Web pages zoom as before, and so do Settings and the other pages of
+Magnetite that open as a tab.
+
 ## Tab kinds
 
 | Kind | Shown in | Closing it | Auto-archive | Link to another site |
@@ -84,12 +90,20 @@ the row turns the icon into a back arrow that takes the page back.
 
 - A row shows the icon, the title, a speaker button while the tab plays or
   is muted, a red screen mark while the tab is being shared (below), and a
-  button on hover: a × where the row goes away (a Today tab, which is
-  archived), a minus on a pinned tab, which unpins it as "Unpin tab" in
-  its menu does: the tab goes to the top of Today at the page it is on, and
-  a loaded page stays loaded. The speaker, the screen mark and a console error count stay on hover: they move left of the hover buttons. A bold title marks a tab
+  button on hover: an archive box where the row goes to the archive (a
+  Today tab), a × where it closes without a record (a Today tab of a
+  private profile, one of Magnetite's own pages or an extension's page,
+  `archive.md`), a minus
+  where only the page is unloaded and the row stays (a pinned tab with a
+  loaded page, and with "Unload Today tabs before archiving" on, below, a
+  Today tab with one), a crossed-out pin on a pinned tab
+  without one (below; an item a smart folder got from its source snoozes
+  instead). The speaker, the screen mark and a console error count stay on hover: they move left of the hover buttons. A bold title marks a tab
   that opened in the background and was not viewed yet. An isolated tab's icon
-  sits in a dashed frame (`spaces.md`, "Isolated tabs").
+  sits in a dashed frame (`spaces.md`, "Isolated tabs"). A tab that runs in
+  another profile than its space's, not an isolated one (the Chrome Web
+  Store opened for another profile, a favorite's site opened by a link from
+  another app), names that profile after its title, in the profile's colour.
 - Unread counts: chat and mail sites put the number of unread messages
   into their page title, in parentheses at its start ("(3) WhatsApp") or
   after its first word ("Inbox (12) - Gmail"), followed by a space or the
@@ -114,7 +128,8 @@ the row turns the icon into a back arrow that takes the page back.
   of memory, such pages are unloaded without waiting, also with "never":
   at the system's warning the half that was off screen the longest, at its
   critical level all of them.
-- While no page is on screen (every tab closed, or a new space), the page
+- While no page is on screen (every tab closed, none left but favorites
+  and pinned tabs whose pages are not loaded, or a new space), the page
   area shows the logo and "Press ⌘T to open a tab", or the picture chosen
   for the space's empty window (`spaces.md`, "Look").
 - **Favorites and pinned tabs stay loaded** once opened, until they are
@@ -188,34 +203,44 @@ the row turns the icon into a back arrow that takes the page back.
   the slim sidebar), and "Replace pinned URL with current" takes the page
   it is on. A tab that was at its old pinned page goes to the new one. A
   smart folder's item has its source's page and offers neither.
-- A pinned tab without a loaded page, at its pinned page, has nothing to
-  unload: on hover its row shows a × in place of the minus, which
-  removes the tab from the space. (Away from its pinned page, it keeps
-  the minus, and a middle click takes it back there first.) It goes to
-  the archive at its pinned page, under its own title if its page is loaded there, else that page's
-  title from its profile's history, never the title of another page it was left on,
-  and comes back from there as a Today tab (`archive.md`). One of
-  Magnetite's own pages or of a private profile just closes, also from the
-  menu, and is gone for good. A row whose page was just unloaded with a
-  middle click keeps the minus until the pointer leaves.
+- A pinned tab without a loaded page has nothing to unload: on hover its
+  row shows a crossed-out pin in place of the minus (not an item a smart
+  folder got from its source, which shows its snooze button), which unpins the
+  tab as "Unpin tab" in its menu does. It goes to the top of Today,
+  still without a page, where its archive box archives it. A row whose page was
+  just unloaded with its minus or a middle click keeps the minus until
+  the pointer leaves.
+- **Unload Today tabs before archiving** (Settings → Tabs and archive, off
+  by default; this device's own, `settings.unload_before_archive`): a
+  Today tab with a loaded page shows the minus too, and a middle click
+  unloads it as well. The row stays and keeps the minus until the pointer
+  leaves; after that its archive box archives it. If the tab was in front,
+  the nearest tab whose page is loaded comes to the front, or none:
+  unloading one page loads no other. Unloading ends "Keep active". A run
+  of quick clicks on Today tabs (below) stops at a loaded one, which it
+  unloads. `Cmd+W` and Archive in its menu still archive at once; a
+  private tab, one of Magnetite's own pages or an extension's page keeps
+  its ×. A page of a split row has the same button as its own row
+  (`split-view.md`).
 - After a click that takes a row away, the rows below move up under the
   pointer. The second click of a double click that lands on another
-  element than the first does nothing on a pinned tab (minus, ×,
-  middle click), on "Clear" and "Hide pinned", on a folder row and its buttons, on a snoozed
+  element than the first does nothing on a pinned tab (minus,
+  crossed-out pin, middle click), on "Clear" and "Hide pinned", on a folder row and its buttons, on a snoozed
   item's "Wake now", on a split row's cell and on a tab of another device.
-  So a double click removes or unpins one pinned tab and never the next
+  So a double click unloads or unpins one pinned tab and never the next
   one, archives all of Today, opens a folder for renaming, breaks up a
   split or takes over another device's tab. A double click on one element
   works as before, and quick clicks in one place on Today tabs close one
   tab after another.
 - **Keep active** in the menu of a Today tab spares that tab: its page is
   never unloaded for being off screen, and it is not auto-archived. A check mark shows it in the menu and a small flash on the
-  row; the same entry lets the tab sleep again. Closing the tab ends it.
+  row; the same entry lets the tab sleep again. Closing the tab ends it,
+  and so does unloading it with its minus (above).
 - Double-click renames a tab; "Use page title" in the context menu undoes
   it. A favorite is renamed from its context menu, in a row under the
   tiles of its list. Middle-click closes the row: it archives a Today
-  tab, unloads a pinned tab or favorite, and does what the × does on a
-  pinned tab without a loaded page; on an item a smart folder got from
+  tab (or unloads it first, as above), unloads a pinned tab or favorite, and unpins a pinned tab without
+  a loaded page; on an item a smart folder got from
   its source it closes, which does nothing without a loaded page (such an item snoozes instead).
   It does nothing on a row while it is being renamed or a snooze time is
   being picked.
@@ -228,14 +253,22 @@ the row turns the icon into a back arrow that takes the page back.
   Collapse or Expand branch (Today, "Trees"), Preserve data (an isolated
   tab);
   Rename, Duplicate tab; and
-  Archive (Today) or Close. What has nothing to do right now is greyed out
+  Archive (Today; Close for a tab that closes without a record) or Close.
+  What has nothing to do right now is greyed out
   and says why on hover: Reload, and Close on a favorite or pinned tab,
   without a loaded page (Close stays for a favorite away from its pinned
   page, which it takes back there); Back to pinned page on a pinned tab
   that is there; Open in split view while the split is full; Mobile view
   on a tab that is no panel. A pinned tab also has "Remove from pinned
   tabs", loaded or not, except an item a smart folder got from its
-  source, which the next refresh would bring back. "Duplicate tab" opens the tab's
+  source, which the next refresh would bring back. It takes the tab out
+  of the space: it goes to the archive at its pinned page, under its own
+  title if it was renamed or its page is loaded there, else that page's
+  title from its profile's history, never the title of another page it
+  was left on, and
+  comes back from there as a Today tab (`archive.md`). One of
+  Magnetite's own pages or of a private profile just closes and is gone
+  for good. "Duplicate tab" opens the tab's
   address as a new Today tab; a favorite has "Duplicate favorite" instead.
 - With one other space, the row names it ("Move to Work"). With more,
   "Move to another space" shows them as a list in the menu's place, below a
@@ -266,8 +299,9 @@ the row turns the icon into a back arrow that takes the page back.
   in the groups of a tab's menu, each row with the number of tabs it acts
   on: Reload (the loaded ones), Copy links (one per line); Pin and Unpin,
   Add to favorites, Add to bookmarks, "New folder with N tabs", Move to
-  space; Archive (Close in the private space; pinned tabs are unloaded
-  and stay, as when closed one by one), "Remove N tabs from pinned tabs"
+  space; Archive (Close when none of the chosen Today tabs would go to
+  the archive, as in the private space; pinned tabs are unloaded and
+  stay, as when closed one by one), "Remove N tabs from pinned tabs"
   and, with folders among the chosen, "Delete N folders, keep their
   tabs". Pin and Unpin take the pages of a tab's split that stand with
   it, chosen or not, as they do for one tab, and count them. A row that
@@ -284,8 +318,9 @@ the row turns the icon into a back arrow that takes the page back.
   sidebar: to another place among the pinned tabs or in Today, or into a
   folder. A chosen folder stays where it is, with its tabs. Several tabs
   do not go to the favorites and do not open a split.
-- The menu of one Today tab has "Archive more" ("Close more" in the
-  private space) after Archive: a list with "All other tabs", "Tabs
+- The menu of one Today tab has "Archive more" ("Close more" when none of
+  the other Today tabs would go to the archive, as in the private space)
+  after Archive: a list with "All other tabs", "Tabs
   above" and "Tabs below", the Today tabs of the space by where they
   stand to this one; a row with no such tab is greyed out.
 
@@ -299,7 +334,7 @@ While a page shares a tab's picture (screen sharing in a meeting, "Tab" in
 the share dialog), that tab is marked wherever it shows:
 
 - Its row carries a red screen mark, also on hover; so does its cell in a
-  split row, where the close button takes the mark's place on hover. A
+  split row, where the hover button takes the mark's place on hover. A
   shared favorite has a red dot on its tile.
 - The address row's chip has the red dot while the shared tab is the
   current one; the tooltip says "This tab is being shared".
@@ -370,8 +405,10 @@ Code: `crates/engine/src/tabshare.rs`, `tabshare_hook.js`;
 - A tab that comes to Today from Pinned or the favorites counts as used at
   that moment, so auto-archive does not take it for the time before.
 - Closing the tab in front shows the next one of the space (a favorite:
-  another page on screen, else the space's first tab). With none left, no
-  tab is in front; a closed pinned tab does not load again by itself.
+  another page on screen, else the space's first tab), passing over pinned
+  tabs whose pages are not loaded; after the last row, another page on
+  screen. With none left, no tab is in front; a closed pinned tab does not
+  load again by itself.
 - "Remove from favorites" and "Move to …" put the tab at the top of Today,
   in the current space or the chosen one. A private favorite stays private
   there: a Today tab in its profile, neither saved nor archived. Where the spaces use more than
@@ -388,6 +425,8 @@ Code: `crates/engine/src/tabshare.rs`, `tabshare_hook.js`;
 ## Favorites
 
 - A favorite runs in a profile: its cookies and logins are that profile's.
+  A link from another app to its site runs in that profile too when the
+  profile is the favorite's own (`spaces.md`, "Links from other apps").
   The sidebar shows the favorites of all profiles as one grid in one
   order, which is theirs alone: dragging a tile, or Settings → Favorites,
   sorts a favorite among all of them, and its profile stays. The order of
@@ -541,7 +580,7 @@ over the edge to a window or screen beside this one does not bring the
 sidebar out. Every window has this edge for its own sidebar; on Windows
 and Linux only the window in use reacts, as another Magnetite window may lie
 over that edge. The sidebar that slid out leaves when the pointer does, or on
-Esc; its sidebar button or `Cmd+S` docks it again. On Linux under Wayland a
+Esc, and on Windows when a web panel opens over it; its sidebar button or `Cmd+S` docks it again. On Linux under Wayland a
 press on that edge slides it out at once, and so does a finger, which also
 gives it the keyboard; it then leaves when a page takes the keyboard back: a
 tap on the page, or a tab picked in it. The sidebar is docked at every start.

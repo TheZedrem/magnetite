@@ -58,7 +58,9 @@ A page's popup window (`window.open` with window features) is not routed
 through this policy: Chromium opens it as its own window in the page's
 profile, with the opener connection sign-in flows need, under Chromium's
 own rules for popups (as in Chrome: no top-level `data:`, popups need a
-click). `javascript:` and `data:` never open in a tab. Only typed input is turned into a
+click). The same holds for a page's picture-in-picture window
+(`documentPictureInPicture`), which has no address of its own: its page
+belongs to its opener. `javascript:` and `data:` never open in a tab. Only typed input is turned into a
 search; search and site search addresses are `https://` with `%s` only
 (`Settings::sanitised`). Tabs from sync and the import that fail the policy
 are dropped (`state::drop_unsafe_tabs`).
@@ -159,9 +161,13 @@ from a context Magnetite did not make is not opened.
   a profile with its visits, writes the file at once.
 - `MAGNETITE_LOG` prints command and event names only (`EngineEvent::name`):
   never tokens, sync words, invites, addresses, titles or file names.
-- `MAGNETITE_DEVTOOLS_PORT` works in development builds only. A data folder
-  that ever ran with `--mock-keychain` keeps that mode (Chromium resets its
-  protected settings when the key changes) and Settings says so.
+- `MAGNETITE_DEVTOOLS_PORT` works in development builds only, and release
+  builds drop Chromium's remote debugging switches from their command line
+  (`--remote-debugging-port`, `--remote-debugging-pipe`,
+  `--remote-debugging-io-pipes`; `cef_app.rs`) before adding their own
+  private pipe. A data folder that ever ran with `--mock-keychain` keeps
+  that mode (Chromium resets its protected settings when the key changes)
+  and Settings says so.
 
 ## Developer features
 
@@ -466,8 +472,10 @@ which `scripts/cef.sh` pins.
   exploited in the wild, and the steps still to do, with the command that
   builds the branch's newest tag in magnetite-cef. The tag can be ahead of
   what Chrome serves. The issue also opens when Chrome's Extended Stable
-  channel serves a newer branch, and it closes once a release has caught
-  up.
+  channel serves a newer branch to some of its users (a rollout fraction
+  above 0). Once main pins a newer branch, the steps are for that branch,
+  the one the next release moves to. The issue closes once a release has
+  caught up.
 - If a patch, CEF's or ours, does not apply to the newer Chromium version,
   the build stops: CEF has to follow first, or our patch is made to fit.
 - Moving to the next branch needs CEF's release for it, the bindings for

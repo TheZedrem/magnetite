@@ -9,8 +9,9 @@ use crate::url_policy;
 use super::MagnetiteApp;
 
 impl MagnetiteApp {
-    /// Show `url` (from `source`) as a peek over the page, in the opener's
-    /// `context` when there is one, else the active space's profile. It
+    /// Show `url` (from `source`) as a peek over the page, in `context` when
+    /// there is one (the opener's, or a favorite's own profile for a link
+    /// from another app), else the active space's profile. It
     /// replaces the peek on screen and stays with the tab in front.
     pub(super) fn open_peek(
         &self,
@@ -44,11 +45,27 @@ impl MagnetiteApp {
                     ..TabRuntime::default()
                 },
                 profile,
+                space: None,
             };
             s.peeks.insert(over, peek);
         });
         engine.show_peek(c);
         self.push_state(engine);
+    }
+
+    /// Show `url` (from `source`) as a peek in a new isolated profile of its
+    /// own: a link a rule isolates. The peek on screen goes first, since
+    /// closing it drops the isolated profiles nothing uses yet
+    /// (`push_state`), as the new one would be.
+    pub(super) fn open_isolated_peek(
+        &self,
+        engine: &Engine,
+        url: &str,
+        source: url_policy::Source,
+    ) {
+        self.close_peek(engine);
+        let profile = self.with_state(AppState::new_isolated_profile);
+        self.open_peek(engine, url, source, Some(&profile));
     }
 
     /// Close the peek on screen in the current window.

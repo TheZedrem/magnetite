@@ -13,22 +13,28 @@ it as a tab, or put it beside the current tab in split view.
 | `Shift`+click on a link | Any tab |
 | "Open Link in Peek" in a link's menu | Any tab |
 | "Open Image in Peek" in an image's menu | Any tab |
+| "Search in Peek" in the menu of selected text: the search of the item above it, with the engine of Settings → Search | Any tab |
 | `Shift+Enter` on an address, search, bookmark or visit in the command bar (`command-bar.md`) | Over the page in front |
 | A link from another app | Only if the setting below says so |
 
 - Pinned tabs and favorites are locked to the site of their pinned address
   (the same registrable domain), so the tab itself stays where it is. Only
-  clicks count: redirects, such as a sign-in flow, stay in the tab. The
-  lock follows the pin state within a minute.
+  clicks count: redirects stay in the tab. A sign-in stays in the tab as
+  well: a click to an OAuth or OpenID Connect sign-in (an address with a
+  `client_id` and a `response_type` or a request object), and every click
+  while the tab is away from its site, such as on the sign-in page a
+  redirect took it to. The lock follows the pin state within a minute.
 - Links opened in a new tab (`Cmd`+click, middle click, Open Link in New
   Tab) become Today tabs, never a peek; Settings → Links decides whether
   they wait, load in the background or come to the front (`sidebar.md`,
   "Tab rows").
 - Settings → Links → "Open links from other apps in" offers "a mini
-  window" (the default, `mini-window.md`), "a new tab in the current space"
-  and "a peek window".
-- A rule can send the links to a site to a space of their own: they open
-  as tabs there, never as a peek (`spaces.md`, "Links from other apps").
+  window" (the default, `mini-window.md`), "a new tab" and "a peek window".
+- A rule can send the links to a site to a space of their own: as peeks
+  they open over that space, which comes to the front, in its profile; a
+  rule for "an isolated tab" gives the peek an isolated profile of its own,
+  and a link to the site of a favorite with a profile of its own runs in
+  that profile (`spaces.md`, "Links from other apps").
 - An address Magnetite does not open from that source, such as
   `javascript:` or `data:`, opens nothing.
 
@@ -50,7 +56,8 @@ it as a tab, or put it beside the current tab in split view.
 - A link inside the peek navigates the peek. A link there that asks for a
   new tab or window opens as a Today tab, like one from the tab itself; the
   peek stays with its tab. The menu of a link in the peek or in a web panel
-  has no "Open Link in Peek", that of an image no "Open Image in Peek".
+  has no "Open Link in Peek", that of an image no "Open Image in Peek", that
+  of selected text no "Search in Peek".
 - While a peek is open, reload, back and forward (the sidebar's buttons and
   the menu bar's commands), zoom, Copy Link, the capture tool, developer
   tools and extension popups act on the peeked page. `Cmd+W` closes the
@@ -71,7 +78,12 @@ it as a tab, or put it beside the current tab in split view.
 - On macOS and Linux the buttons are a column of round buttons right of
   the peek; on Windows they are in the sidebar only.
   The sidebar shows "Peek ·" and the page title in place of the address
-  field, with the same three actions.
+  field, with the same three actions. A peek that runs in another profile
+  than the active space's (a link from another app to the site of a
+  favorite with a profile of its own, a link from a tab of another
+  profile) names that profile after its title, in the profile's colour, as
+  a tab's row does (`sidebar.md`, "Tab rows"); an isolated profile is not
+  named. The top bar's peek row does the same.
 - `Esc` and `Cmd+O` count while the keyboard is in the peek.
 - A kept page reuses the peek's window, so it does not reload, and the tab
   knows at once what the page was doing: its history, what it plays, its
@@ -96,10 +108,15 @@ gets no window back. The same goes for a tab opened in the background, and
 for a page of the system's engine. A tab that a page opens in front
 (`window.open`, a link with a target) is the page's own: the page gets its
 window, so a site that goes to the address itself when its window was
-blocked (the ads in Google's results) does not open it twice.
+blocked (the ads in Google's results) does not open it twice. In a pinned
+tab or a favorite such a link is a peek, except for a sign-in (see above):
+that tab is the page's own as well, so the sign-in can report back.
 A page's popup window (`window.open` with window features, such as "Sign
 in with Google") therefore does not become a peek: it opens as a small
 window of its own, as in other browsers, so it can talk back to the page.
+Nor does a page's picture-in-picture window (`documentPictureInPicture`,
+the floating call window of Teams or Meet): it is Chromium's own window
+over all others, which the page fills itself.
 
 Code: `crates/app/src/app/peek.rs` (`open_peek`, `keep_peek`),
 `tabs.rs` (`present_window` shows the peek of the tab in front),

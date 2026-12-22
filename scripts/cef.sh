@@ -4,8 +4,8 @@
 # leave out, and our patches
 # (https://github.com/magnetite-browser/magnetite-cef). There is one for
 # macOS on Apple silicon and on Intel, for Linux on x86_64 and on arm64, and
-# for Windows on x86_64; any other system builds with the official CEF, which
-# the build downloads by itself.
+# for Windows on x86_64 and on arm64; any other system builds with the
+# official CEF, which the build downloads by itself.
 #
 #   scripts/cef.sh DIR
 #
@@ -24,8 +24,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # README, "Checking a release"). THIRD_PARTY_NOTICES.md and
 # docs/legal/license-compatibility.md name what is pinned here (the release,
 # its Chromium version, the CEF commit): change them with it.
-RELEASE=156.0.31-24
-NAME="cef_binary_156.0.31+ge603d97+chromium-156.0.8078.152"
+RELEASE=160.1.0-5
+NAME="cef_binary_160.1.0+g2ac1e63+chromium-160.0.8195.82"
 
 case ${1:-} in
   "" | -h | --help) sed -n '/^set -euo/q; 2,$p' "$0"; exit 0 ;;
@@ -33,28 +33,32 @@ esac
 case "$(host_os)-$(host_arch)" in
   macos-aarch64)
     ARCHIVE="${NAME}_macosarm64_minimal.tar.bz2"
-    SHA256=42605e2a81f0046e081a16bd3924e25a7410d21ba9bb092088c1cd0b2edcece3
+    SHA256=a47ac7b92cdfc27b401fb10c1c097161a1efe7ee75b07ca3a437beebe36a7bd9
     ;;
   macos-x86_64)
     ARCHIVE="${NAME}_macosx64_minimal.tar.bz2"
-    SHA256=0d0223b0b0ab8c4e0078b67c078f467776a658d420066e836a686d198206641d
+    SHA256=84240f04c8c09c8d84877d3244b1b784921904c7dab80184829bb7acdefa8a7d
     ;;
   linux-x86_64)
     ARCHIVE="${NAME}_linux64_minimal.tar.bz2"
-    SHA256=b6aec062271a5542837280fa1d04e5d8dd54d5546734d995def04a128c06d00e
+    SHA256=ec1e82539fb383c1a269eb270328aaea6b9f1ca79b286c0b18b1b553677a7897
     ;;
   linux-aarch64)
     ARCHIVE="${NAME}_linuxarm64_minimal.tar.bz2"
-    SHA256=169085ffaf4e6b2b1e4b3782ceaaec602300d21433cfbe597a975967278e114e
+    SHA256=99218255985e1fdb72981f6eb01a9a3a201ee05b65fba7399dcd1340769a4689
     ;;
   windows-x86_64)
     ARCHIVE="${NAME}_windows64_minimal.tar.bz2"
-    SHA256=d28053fa6fc4937f1919ee6245166385291b24c17f35d57630e8fb48f2eb0289
+    SHA256=54db35b7f2a7e3d4d8b81305586fe2abe86f5200e9e903e8872afe72d2bce222
     ;;
-  *) die "Magnetite's own CEF build is for macOS, Linux on x86_64 and arm64, and Windows on x86_64 only" ;;
+  windows-aarch64)
+    ARCHIVE="${NAME}_windowsarm64_minimal.tar.bz2"
+    SHA256=ef4a597d01f94174d8113d165e8c777e04c8d37e96a9c3d91abdf251722b01d5
+    ;;
+  *) die "Magnetite's own CEF build is for macOS, Linux and Windows on x86_64 and arm64 only" ;;
 esac
 
-# The CEF version the Rust bindings are made for: "156.7.0+156.0.31" -> 156.0.31.
+# The CEF version the Rust bindings are made for: "160.0.0+160.1.0" -> 160.1.0.
 wanted="$(grep -A1 '^name = "cef-dll-sys"$' "$ROOT/Cargo.lock" | sed -n 's/^version = ".*+\(.*\)"$/\1/p')"
 [[ ${ARCHIVE#cef_binary_} == "$wanted+"* ]] ||
   die "Cargo.lock wants CEF $wanted, the pinned build is $RELEASE: build that version in magnetite-cef and pin it in scripts/cef.sh"

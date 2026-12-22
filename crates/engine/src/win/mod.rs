@@ -11,6 +11,7 @@ mod edge;
 mod hotkey;
 mod icon_fetch;
 mod layers;
+mod owned;
 mod running;
 mod share;
 mod video;
@@ -21,9 +22,10 @@ pub use dividers::{DividerKey, put_panel_grip_below, set_dividers};
 pub(crate) use edge::{pointer_in_edge_zone, set_edge_zone};
 pub use hotkey::set_quick_search_hotkey;
 pub use layers::{hide_peek_backdrop, set_focus_ring, show_peek_backdrop};
+pub use owned::{hide_owned, show_owned};
 pub use running::{installer_ready, mark_running};
 pub use share::{copy_png, copy_text, mouse_point, save_png, trash};
-pub use video::brand_video_window;
+pub use video::{brand_video_window, video_window_kept_keyboard};
 
 #[link(name = "dwmapi")]
 unsafe extern "system" {
@@ -51,6 +53,7 @@ unsafe extern "system" {
     ) -> *mut c_void;
     fn GetActiveWindow() -> *mut c_void;
     fn CallNextHookEx(hook: *mut c_void, code: i32, wparam: usize, lparam: isize) -> isize;
+    fn GetAsyncKeyState(key: i32) -> i16;
 }
 
 #[link(name = "kernel32")]
@@ -82,11 +85,14 @@ thread_local! {
     /// Whether windows made now are kept inactive from the start
     /// (`create_inactive`).
     static CREATING: Cell<bool> = const { Cell::new(false) };
+    /// Whether the keyboard stays in the window that has it now
+    /// (`keep_keyboard`).
+    static HOLDING: Cell<bool> = const { Cell::new(false) };
 }
 
 unsafe extern "system" fn refuse_activation(code: i32, wparam: usize, lparam: isize) -> isize {
     match code {
-        HCBT_ACTIVATE if QUIET.with_borrow(|q| q.contains(&wparam)) => {
+        HCBT_ACTIVATE if HOLDING.get() || QUIET.with_borrow(|q| q.contains(&wparam)) => {
             // SAFETY: with HCBT_ACTIVATE, `lparam` points to a CBTACTIVATESTRUCT.
             let info = unsafe { &*(lparam as *const CbtActivate) };
             if info.mouse == 0 {
@@ -157,6 +163,18 @@ pub fn create_inactive(create: impl FnOnce()) {
     CREATING.set(true);
     create();
     CREATING.set(false);
+}
+
+/// Run `f`, keeping the keyboard in the window that has it: no other
+/// window of this thread becomes the active one meanwhile, as one that is
+/// made or shown would (`keep_inactive`). Unlike `keep_inactive` nothing
+/// stays refused after `f`: the windows can be activated on purpose later.
+pub fn keep_keyboard<R>(f: impl FnOnce() -> R) -> R {
+    hook_this_thread();
+    let before = HOLDING.replace(true);
+    let result = f();
+    HOLDING.set(before);
+    result
 }
 
 /// Let the window `handle` become the active one again (`keep_inactive`):
@@ -314,6 +332,18 @@ pub fn round_window_corners(handle: cef::sys::cef_window_handle_t, shadow: bool)
         set(handle, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE);
         clip_page(handle, PAGE_RADIUS);
     }
+}
+
+/// Whether Ctrl (`primary` or `ctrl`) and Alt, as asked, are held right
+/// now. Windows is asked: a key-up can go where no Chromium browser of ours
+/// sees it (a WebView2 page, another app), so the last key event we saw may
+/// still say "held".
+pub fn modifiers_held(primary: bool, ctrl: bool, alt: bool) -> bool {
+    const VK_CONTROL: i32 = 0x11;
+    const VK_MENU: i32 = 0x12;
+    // SAFETY: a plain query; the high bit says the key is down.
+    let down = |key| unsafe { GetAsyncKeyState(key) } < 0;
+    (!(primary || ctrl) || down(VK_CONTROL)) && (!alt || down(VK_MENU))
 }
 
 /// The index of a window's owner for `SetWindowLongPtrW`.

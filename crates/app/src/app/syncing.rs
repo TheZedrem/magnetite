@@ -154,6 +154,7 @@ impl MagnetiteApp {
                 versions,
                 agreed,
             } => {
+                let settled = settings.is_some();
                 let (contents, write) = self.with_state(|s| {
                     // Before `sidebar_to_write`: a sidebar written while the
                     // settings arrived is what the chain holds now.
@@ -167,12 +168,13 @@ impl MagnetiteApp {
                     engine.close_content(c);
                 }
                 // Another device may have changed a shortcut's keys, or
-                // settings the engine holds a copy of.
+                // settings the engine or an open Settings page shows.
                 self.apply_shortcut_keys(engine);
-                let (toolbar, dock) =
-                    self.with_state(|s| (s.settings.chrome_toolbar, s.settings.devtools_dock));
-                engine.set_chrome_toolbar(toolbar || engine.config().chrome_toolbar);
-                Self::apply_devtools_dock(engine, dock);
+                if settled {
+                    let toolbar = self.with_state(|s| s.settings.chrome_toolbar);
+                    engine.set_chrome_toolbar(toolbar || engine.config().chrome_toolbar);
+                    self.tell_settings_pages(engine);
+                }
                 // Shows what is open already; nothing new loads (`adopt_pull`).
                 self.present(engine);
                 self.push_state(engine);

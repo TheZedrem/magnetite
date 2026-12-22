@@ -1,0 +1,121 @@
+{
+  "space": {
+    "title": "スペースの設定",
+    "intro": "変更はすぐに反映されます。",
+    "name": "名前",
+    "icon": {
+      "label": "アイコン",
+      "hint": "PNGやSVGなどの画像も使用できます。スペースと一緒に同期するため、小さいサイズで保存します。"
+    },
+    "colour": "色",
+    "strength": {
+      "label": "色の濃さ",
+      "hint": "ウィンドウに適用する色の濃さを調整します。"
+    },
+    "background": {
+      "label": "背景",
+      "hint": "スペースの色を使った効果をウィンドウ全体に適用するか、サイドバーの背景に好きな画像を表示します。",
+      "picture": "画像"
+    },
+    "empty_window": {
+      "label": "空のウィンドウ",
+      "hint": "このスペースにタブがないときにウィンドウの背景に表示する画像です。"
+    },
+    "all_settings": "すべての設定…"
+  },
+  "smart_folder": {
+    "title": {
+      "smart": "スマートフォルダー",
+      "turn_into": "スマートフォルダーに変換",
+      "new": "新しいスマートフォルダー"
+    },
+    "updated": "更新：{when}",
+    "intro": "{service} から項目を取得し、自動で最新の状態に保ちます。",
+    "default_name": {
+      "github": "プルリクエスト",
+      "gitlab": "マージリクエスト",
+      "jira": "課題",
+      "youtrack": "課題"
+    },
+    "name": "名前",
+    "source": "取得元",
+    "server": {
+      "label": "サーバー",
+      "github_hint": "github.com またはお使いのGitHub Enterpriseのアドレス。",
+      "gitlab_hint": "gitlab.com またはお使いのGitLabのアドレス。"
+    },
+    "only": {
+      "label": "絞り込み",
+      "hint": "GitHubの検索条件を指定できます（任意）。例：org:acme、-label:wip"
+    },
+    "group": {
+      "label": "グループ",
+      "hint": "指定したグループとそのサブグループだけを対象にします（任意）。例：acme/platform"
+    },
+    "address": {
+      "label": "アドレス",
+      "jira_hint": "Jira Cloud（….atlassian.net）またはお使いのJira Data Center。"
+    },
+    "query": {
+      "label": "検索条件",
+      "jira_hint": "JQLを指定すると、検索結果がフォルダーに表示されます。",
+      "youtrack_hint": "YouTrackの検索条件を指定すると、検索結果がフォルダーに表示されます。",
+      "assigned_to_me": "自分が担当",
+      "reported_by_me": "自分が報告",
+      "watching": "ウォッチ中",
+      "starred": "スター付き"
+    },
+    "show": {
+      "label": "表示する項目",
+      "github": {
+        "pull_requests": "自分のPRとレビュー依頼",
+        "review_requests": "レビュー依頼",
+        "my_pull_requests": "自分のプルリクエスト",
+        "assigned_issues": "自分が担当する課題"
+      },
+      "gitlab": {
+        "pull_requests": "自分のMRとレビュー依頼",
+        "review_requests": "レビュー依頼",
+        "my_pull_requests": "自分のマージリクエスト",
+        "assigned_issues": "自分が担当する課題"
+      }
+    },
+    "account": {
+      "label": "アカウント",
+      "add_another": "別のアカウントを追加"
+    },
+    "preview": {
+      "label": "プレビュー",
+      "no_account": "アカウントを接続すると、このフォルダーに表示される内容を確認できます。",
+      "empty": "今は一致する項目がありません。該当する項目が見つかると表示されます。"
+    },
+    "refresh": {
+      "label": "更新間隔",
+      "minutes": "{minutes}分",
+      "hour": "1時間",
+      "up_to": "上限",
+      "items_other": "{count}件"
+    },
+    "token_note": "Magnetiteはこのコンピューターから {service} に直接問い合わせます。トークンはこのデバイスにのみ保存され、同期されません。",
+    "stop": {
+      "label": "更新を停止",
+      "title": "フォルダーと中のタブはそのまま残ります"
+    },
+    "create": "作成",
+    "token": {
+      "email": "Atlassianアカウントのメールアドレス",
+      "api_token": "APIトークン",
+      "paste": "{service} のアクセストークンを貼り付け",
+      "checking": "確認中…",
+      "connect": "接続",
+      "cloud_hint": "AtlassianのメールアドレスとAPIトークンを入力してください。",
+      "create": "トークンを作成",
+      "hint": {
+        "github": "プルリクエストと課題の読み取り権限だけで使用できます。",
+        "gitlab": "read_api スコープを持つパーソナルアクセストークンを使用してください。",
+        "jira": "パーソナルアクセストークンを使用してください（Profile → Personal access tokens）。",
+        "youtrack": "Profile → Account security → New token で、スコープに YouTrack を選んでください。"
+      }
+    }
+  }
+}

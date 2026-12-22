@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useState, useRef } from "react";
 import { Favicon } from "../Favicon";
 import { iconUrl, storeIcon } from "../backgrounds";
 import { Glyph, GLYPH_NAMES, glyphFor, SpaceIcon } from "../Glyphs";
-import { Forward, Trash } from "../Icons";
+import { Forward, MaskIcon, Trash } from "../Icons";
 import { accentCss, hostOf, profileName, send } from "../bridge";
 import { useArmed } from "../dismiss";
 import { t } from "../i18n";
@@ -479,6 +479,11 @@ function ProfilePage({ info, profile: p, reload, open }: { info: Info; profile: 
           )}
         </Field>
       </Group>
+      <Group>
+        <Field side label={t("spaces.profiles.page.history")} hint={t("spaces.profiles.page.history_hint")}>
+          <button className="btn" onClick={() => void send({ cmd: "show_history", profile: p.id })}>{t("spaces.profiles.page.show_history")}</button>
+        </Field>
+      </Group>
       {!p.is_default && (
         <Group>
           <Field side label={t("spaces.profiles.page.delete")} hint={used ? t("spaces.profiles.page.delete_used") : t("spaces.profiles.delete_title")} help={t("spaces.profiles.page.delete_help")}>
@@ -754,6 +759,20 @@ function FavoritePage({ info, favorite: f, reload, open }: { info: Info; favorit
           <ProfileChoice info={info} item="favorite" current={f.profile_id ?? main} name={name} label={t("spaces.profile_of", { name })} width={220} assign={(to) => send({ cmd: "set_tab_profile", id: f.id, profile: to === main ? null : to }).then(reload)} />
         </Field>
       </Group>
+      <Group title={t("spaces.page.device.title")}>
+        <label className="set-row flex cursor-default items-start gap-4" data-search-row>
+          <span className="min-w-0 flex-1" data-search-name>
+            <span className="set-label block">{t("spaces.page.device.only")}</span>
+            <span className="set-hint block">{f.sync === "profile" ? t("spaces.favorites.page.only_hint_profile") : f.sync === "private" ? t("spaces.favorites.page.only_hint_private") : t("spaces.favorites.page.only_hint")}</span>
+          </span>
+          <Switch
+            label={t("spaces.page.device.only_switch", { name })}
+            checked={f.sync !== "on"}
+            disabled={f.sync === "profile" || f.sync === "private"}
+            onChange={(only) => void send({ cmd: "set_favorite_synced", id: f.id, synced: !only }).then(reload)}
+          />
+        </label>
+      </Group>
       <Group>
         <Field side label={t("spaces.favorites.page.remove")} hint={removeTitle(info, f)}>
           <button
@@ -857,6 +876,8 @@ function FavoriteList({ info, reload, open }: { info: Info; reload: () => Promis
         const address = addressOf(f);
         const only = f.only_in.map((id) => info.spaces.find((sp) => sp.id === id)?.title).filter(Boolean);
         const profile = info.profiles.find((p) => p.id === profileOf(f));
+        // A private profile is named after its favorite, which the row shows already: it says "Private", as its choice does.
+        const profileLabel = profile?.ephemeral ? t("spaces.profile_choice.private") : profileName(profile) ?? t("spaces.profile_name.gone");
         // What each control of the row is described by: two favorites of one name and address differ in their profile alone.
         const inProfile = named ? `favorite-profile-${f.id}` : undefined;
         return (
@@ -888,7 +909,7 @@ function FavoriteList({ info, reload, open }: { info: Info; reload: () => Promis
             </span>
             <span className="set-space-icon"><Favicon url={f.url} /></span>
             {/* With its profile: the tag that shows it is in the part of the row a screen reader skips. */}
-            <span className="sr-only" data-search-name>{name} {hostOf(address)}{named && <> <span id={inProfile}>{profileName(profile) ?? t("spaces.profile_name.gone")}</span></>}</span>
+            <span className="sr-only" data-search-name>{name} {hostOf(address)}{named && <> <span id={inProfile}>{profileLabel}</span></>}</span>
             <input
               key={f.title}
               className="field set-space-name"
@@ -908,8 +929,16 @@ function FavoriteList({ info, reload, open }: { info: Info; reload: () => Promis
                 {shortAddress(address)}
                 {only.length > 0 && ` · ${t("spaces.favorites.only_in", { spaces: only.join(", ") })}`}
               </span>
-              {/* The profile it runs in, in the profile's colour: there are no lists per profile to say it. */}
-              {named && <span className="set-fav-profile"><span className="set-tag" style={profile?.color ? { ["--tag" as string]: accentCss(profile.color) } : undefined}><span>{profileName(profile) ?? t("spaces.profile_name.gone")}</span></span></span>}
+              {/* The profile it runs in, in the profile's colour: there are no lists per profile to say it. A long name ends in "…" and shows whole on hover; a private one has the private space's mask. */}
+              {named && (
+                <span className="set-fav-profile">
+                  {profile?.ephemeral ? (
+                    <span className="set-tag" title={t("spaces.profile_choice.private_hint")}><MaskIcon width={13} height={13} /><span>{profileLabel}</span></span>
+                  ) : (
+                    <span className="set-tag" title={profileLabel} style={profile?.color ? { ["--tag" as string]: accentCss(profile.color) } : undefined}><span>{profileLabel}</span></span>
+                  )}
+                </span>
+              )}
             </button>
             {/* Removing is common enough to need no page: a first click arms it, as everywhere. */}
             <RowDelete name={name} about={removeTitle(info, f)} confirm={t("spaces.favorites.remove_confirm")} armed={armed === f.id} describedBy={inProfile} onClick={() => arm(f.id, () => void removeFavorite(f.id).then(reload))} onDisarm={disarm} />

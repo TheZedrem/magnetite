@@ -283,15 +283,15 @@ export interface UiState {
   archive_count: number;
   /** Tabs open on other devices of the sync chain; a click takes one over. */
   device_tabs: DeviceTab[];
-  /** Visits in the history of the current space's profile; the history view asks again when it changes. */
-  history_count: number;
+  /** Visits in the history of each lasting profile, by its id; the history view asks again when the one it shows changes. */
+  history_counts: Record<Id, number>;
   panes: Id[];
   /** The split on screen (two or more pages), if any. */
   split: SplitNode | null;
   /** Every split, on screen or not; each shows as one sidebar row. */
   splits: SplitNode[];
-  /** The page shown over the tab; `runtime` is what is known about it, as for a tab. */
-  peek: { url: string; title: string; runtime: TabRuntime } | null;
+  /** The page shown over the tab; `runtime` is what is known about it, as for a tab, and `profile_id` the profile it runs in. */
+  peek: { url: string; title: string; runtime: TabRuntime; profile_id: string } | null;
   /** The favorite whose web panel is open. */
   web_panel: Id | null;
   /** While Ctrl+Tab goes through the tabs by last use: the tabs of the round and the place it stands on. */
@@ -414,6 +414,8 @@ export interface Settings {
   new_tabs_at: "top" | "bottom";
   /** Clear, above Today, leaves the tab in front and the other pages of its split. */
   clear_keeps_current: boolean;
+  /** A loaded Today tab's hover button unloads its page first, as a pinned tab's minus; this device's own choice. */
+  unload_before_archive: boolean;
   /** The order Ctrl+Tab goes through the tabs in: by last use, or as the sidebar lists them. */
   tab_order: "recent" | "sidebar";
   /** Chromium's password manager and autofill: which parts are on (Settings → Passwords and autofill). */
@@ -657,11 +659,14 @@ export type Command =
   | { cmd: "ready" }
   | { cmd: "activate_tab"; id: Id }
   | { cmd: "close_tab"; id: Id }
+  /** Unload the tab's page, also a Today tab's: the row stays. */
+  | { cmd: "unload_tab"; id: Id }
   /** Close several tabs as `close_tab` closes one; the one in front last, so that a tab that stays follows it. */
   | { cmd: "close_tabs"; ids: Id[] }
   /** The tabs chosen together in this sidebar (`selection.ts`): the key that closes a tab closes them. */
   | { cmd: "select_tabs"; ids: Id[] }
-  | { cmd: "new_tab"; url: string; background?: boolean; split?: boolean; side?: Side }
+  /** `profile`: the tab runs in that profile, not the space's (a visit of a profile chosen in the history view). */
+  | { cmd: "new_tab"; url: string; background?: boolean; split?: boolean; side?: Side; profile?: Id }
   | { cmd: "navigate"; url: string }
   | { cmd: "go_back" }
   | { cmd: "open_extension"; id: string }
@@ -773,15 +778,15 @@ export type Command =
   | { cmd: "remove_archived"; id: Id }
   | { cmd: "archive"; query?: string }
   | { cmd: "search"; query: string }
-  /** The visits of the current space's profile. */
-  | { cmd: "history"; query?: string }
+  /** The visits of `profile`, else of the current space's profile. */
+  | { cmd: "history"; query?: string; profile?: Id }
   | { cmd: "remove_history"; id: Id }
   /** Forget the visits of the profile the history view shows (its id, "": the default profile); `all`: of every profile (Settings). */
   | { cmd: "clear_history"; profile: Id }
   | { cmd: "clear_history"; all: true }
   /** Forget every address Chromium has looked up (Settings → Network). */
   | { cmd: "clear_dns_cache" }
-  | { cmd: "show_history" }
+  | { cmd: "show_history"; profile?: Id }
   /** Typed input or an address, as a peek over the page in front. */
   | { cmd: "open_peek"; url: string }
   /** Typed input or an address, in a new mini window. */
@@ -815,6 +820,8 @@ export type Command =
   | { cmd: "delete_profile"; id: Id }
   /** `synced` false keeps the space on this device alone. */
   | { cmd: "set_space_synced"; id: Id; synced: boolean }
+  /** `synced` false keeps the favorite on this device alone. */
+  | { cmd: "set_favorite_synced"; id: Id; synced: boolean }
   | { cmd: "set_space_profile"; id: Id; profile: Id }
   | { cmd: "close_peek" }
   | { cmd: "peek_to_tab" }
@@ -1161,7 +1168,8 @@ declare global {
       clearSelection: () => void;
       openDownloads: () => void;
       openBookmarks: () => void;
-      openHistory: () => void;
+      /** Show the history view, of `profile` when the app names one (Settings → Profiles), else of the current space's. */
+      openHistory: (o: { profile?: Id | null }) => void;
       downloads: (d: { items: DownloadEntry[] }) => void;
       prompts: (p: { items: PermissionPrompt[] }) => void;
       update: (u: UpdateInfo) => void;
@@ -1375,7 +1383,7 @@ const archiveOpens = signal();
 const selectionClears = signal();
 const downloadsOpens = signal();
 const bookmarksOpens = signal();
-const historyOpens = signal();
+const historyOpens = signal<{ profile?: Id | null }>();
 const downloads = cached(() => send({ cmd: "downloads" }).then((r) => r.items ?? []));
 const prompts = cached(() => send({ cmd: "permission_prompts" }).then((r) => r.items ?? []));
 const updates = cached(() => send({ cmd: "update_status" }).then((u) => (u.status ? u : undefined)));
@@ -1576,13 +1584,19 @@ export function findTab(state: UiState, id: Id | undefined): TabItem | null {
   return null;
 }
 
-/** The list tab `id` stands in: the favorites of a profile, or the pinned or Today tabs of a space. */
-function homeOf(state: UiState, id: Id): string | null {
+/** A list of the sidebar: the favorites of profile `owner`, or the pinned or Today tabs of space `owner`. */
+export interface TabList {
+  section: "favorites" | "pinned" | "today";
+  owner: Id;
+}
+
+/** The list tab `id` stands in. */
+export function listOf(state: UiState, id: Id): TabList | null {
   const list = state.sidebar.favorites.find((f) => f.items.some((t) => t.id === id));
-  if (list) return "favorites:" + list.profile_id;
+  if (list) return { section: "favorites", owner: list.profile_id };
   for (const s of state.sidebar.spaces) {
-    if (s.today.some((t) => t.id === id)) return "today:" + s.id;
-    if (findTabInSpace(s, id)) return "pinned:" + s.id;
+    if (s.today.some((t) => t.id === id)) return { section: "today", owner: s.id };
+    if (findTabInSpace(s, id)) return { section: "pinned", owner: s.id };
   }
   return null;
 }
@@ -1593,8 +1607,12 @@ function homeOf(state: UiState, id: Id): string | null {
  * item (as `split_group` in the app).
  */
 export function splitGroup(state: UiState, split: SplitNode, id: Id): Id[] {
-  const home = homeOf(state, id);
-  return splitIds(split).filter((other) => homeOf(state, other) === home);
+  const home = (tab: Id) => {
+    const list = listOf(state, tab);
+    return list && `${list.section}:${list.owner}`;
+  };
+  const mine = home(id);
+  return splitIds(split).filter((other) => home(other) === mine);
 }
 
 /** The app runs on macOS (Finder, ⌘ shortcuts). */

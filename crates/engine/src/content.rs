@@ -28,6 +28,8 @@ pub(crate) struct ContentState {
     /// The context lives in memory only (a private profile): nothing about
     /// the page may reach the disk.
     pub ephemeral: bool,
+    /// Websites in the context get protection against fingerprinting.
+    pub protected: bool,
     /// Keeps the `DevTools` observer of this page alive (see `devtools.rs`).
     pub devtools: Option<Registration>,
     /// The area the page fills when alone; docked DevTools take part of it.
@@ -143,21 +145,25 @@ impl Engine {
     /// first page of a profile each run), the id has no window yet: it gets
     /// one as soon as the context is ready (`context_ready`).
     pub fn create_content(&self, url: &str, profile: Option<&crate::ContextProfile>) -> ContentId {
-        self.create_page(url, profile, false)
+        self.create_page(url, profile, false, None)
     }
 
     /// `create_content`, or a mini window (`mini`) that shows itself once
-    /// it exists.
+    /// it exists, its "Open in" naming space `home` (`create_mini`).
     pub(crate) fn create_page(
         &self,
         url: &str,
         profile: Option<&crate::ContextProfile>,
         mini: bool,
+        home: Option<&str>,
     ) -> ContentId {
         let id = {
             let mut inner = self.lock();
             let id = inner.next_id;
             inner.next_id += 1;
+            if let Some(home) = home.filter(|_| mini) {
+                inner.mini_homes.insert(id, home.to_string());
+            }
             id
         };
         crate::trace(&format!("create_content #{id}"));
@@ -321,6 +327,7 @@ impl Engine {
                 shadow: None,
                 profile: profile.map(|p| p.id.clone()).unwrap_or_default(),
                 ephemeral: profile.is_some_and(|p| p.ephemeral),
+                protected: profile.is_some_and(|p| p.protected),
                 devtools: None,
                 slot: None,
                 tab_target: None,
@@ -332,8 +339,30 @@ impl Engine {
 
         let bounds = mini.then(|| self.mini_rect());
         let mut wd = ContentWindowDelegate::new(id, PageView::Chromium(view), None, bounds, serial);
-        window_create_top_level(Some(&mut wd));
+        if mini {
+            window_create_top_level(Some(&mut wd));
+        } else {
+            self.create_page_window(&mut wd);
+        }
         crate::trace(&format!("create_content #{id} window created"));
+    }
+
+    /// Make a tab's page window. One made while the keyboard is in the
+    /// web panel (a link in it opened the tab) leaves it there: on Windows
+    /// a new window takes it while it is made, and an auto-closing panel
+    /// would close (`panel_keeps_keyboard`).
+    pub(crate) fn create_page_window(&self, delegate: &mut WindowDelegate) {
+        without_keyboard(self.panel_keeps_keyboard(), || {
+            window_create_top_level(Some(delegate));
+        });
+    }
+
+    /// Whether pages made or shown now leave the keyboard in the web
+    /// panel: on Windows while the panel has it (a link in it opened a
+    /// tab, a key typed there chose one). Their windows are kept from
+    /// taking it (`win::keep_keyboard`) and the pages are not focused.
+    fn panel_keeps_keyboard(&self) -> bool {
+        cfg!(target_os = "windows") && self.web_panel_focused()
     }
 
     /// CEF asks whether the tab an extension opens for `url`, from the page
@@ -386,6 +415,7 @@ impl Engine {
             crate::ContextProfile {
                 id: page.profile.clone(),
                 ephemeral: page.ephemeral,
+                protected: page.protected,
             }
         };
         self.new_tab_page(Some(&profile))
@@ -397,16 +427,21 @@ impl Engine {
     /// window back, as in other browsers: one that gets none takes its
     /// popup for blocked, and some then go to the address themselves, so it
     /// opened twice (the ads in Google's results). Not for a page locked to
-    /// its site, whose links open as a peek, for a mini window, whose tabs
-    /// open in the main window, or for a window without an address.
+    /// its site, whose links open as a peek, unless it is a sign-in
+    /// (`site_lock::is_authorization_request`) that has to report back to
+    /// the page and no rule opens as an isolated tab (the app's route does
+    /// that). Nor for a mini window, whose tabs open in the main window, or
+    /// for a window without an address.
     pub(crate) fn expect_page_tab(&self, opener: Option<&Browser>, url: &str) -> bool {
         let Some(id) = self.content_id_for(opener) else {
             return false;
         };
-        if crate::stray::opens_nothing(opener, url)
-            || self.content_lock(id).is_some()
-            || self.is_mini(id)
-        {
+        let sign_in = || {
+            crate::site_lock::is_authorization_request(url)
+                && !self.delegate.link_opens_isolated(self, id, url)
+        };
+        let locked = self.content_lock(id).is_some() && !sign_in();
+        if crate::stray::opens_nothing(opener, url) || locked || self.is_mini(id) {
             return false;
         }
         self.lock().pending_tab = Some(PendingTab {
@@ -441,12 +476,12 @@ impl Engine {
                 .find(|c| {
                     c.view.is(&mut target) || c.shadow.as_ref().is_some_and(|s| s.is(&mut target))
                 })
-                .map(|c| (c.profile.clone(), c.ephemeral));
+                .map(|c| (c.profile.clone(), c.ephemeral, c.protected));
             let id = inner.next_id;
             inner.next_id += 1;
             (tab, opener, id)
         };
-        let Some((profile, ephemeral)) = opener else {
+        let Some((profile, ephemeral, protected)) = opener else {
             return false;
         };
         crate::trace(&format!("adopted tab: content #{id}"));
@@ -465,6 +500,7 @@ impl Engine {
                 shadow: None,
                 profile: profile.clone(),
                 ephemeral,
+                protected,
                 devtools: None,
                 slot: None,
                 tab_target: None,
@@ -475,7 +511,7 @@ impl Engine {
         );
         let mut wd =
             ContentWindowDelegate::new(id, PageView::Chromium(view.clone()), None, None, serial);
-        window_create_top_level(Some(&mut wd));
+        self.create_page_window(&mut wd);
         self.emit(EngineEvent::ExtensionTabOpened {
             id,
             url: tab.url,
@@ -612,12 +648,15 @@ impl Engine {
         };
         self.place(id, &rect);
         let reshown = window.is_visible() == 0;
-        window.show();
-        self.keep_attached(id, &window);
-        window.bring_to_top();
-        self.show_docked(id, true);
-        self.update_grab_strip();
-        self.place_floats();
+        let quiet = self.panel_keeps_keyboard();
+        without_keyboard(quiet, || {
+            window.show();
+            self.keep_attached(id, &window);
+            window.bring_to_top();
+            self.show_docked(id, true);
+            self.update_grab_strip();
+            self.place_floats();
+        });
         #[cfg(target_os = "macos")]
         crate::mac::hide_status_pill();
         // On Linux before the keyboard goes to the page: under Wayland the
@@ -627,9 +666,11 @@ impl Engine {
             self.raise_web_panel(reshown);
             self.raise_hidden_sidebar(reshown);
         }
-        view.request_focus();
+        if !quiet {
+            view.request_focus();
+        }
         #[cfg(not(target_os = "linux"))]
-        self.raise_web_panel(reshown);
+        without_keyboard(quiet, || self.raise_web_panel(reshown));
         self.raise_peek(reshown);
     }
 
@@ -650,19 +691,23 @@ impl Engine {
             }
         }
         self.layout_split(tree);
-        let mut reshown = false;
-        for id in tree.ids() {
-            if let Some((window, _)) = self.content_handles(id) {
-                reshown |= window.is_visible() == 0;
-                window.show();
-                self.keep_attached(id, &window);
-                window.bring_to_top();
-                self.show_docked(id, true);
+        let quiet = self.panel_keeps_keyboard();
+        let reshown = without_keyboard(quiet, || {
+            let mut reshown = false;
+            for id in tree.ids() {
+                if let Some((window, _)) = self.content_handles(id) {
+                    reshown |= window.is_visible() == 0;
+                    window.show();
+                    self.keep_attached(id, &window);
+                    window.bring_to_top();
+                    self.show_docked(id, true);
+                }
             }
-        }
-        self.update_dividers(Some(tree));
-        self.update_grab_strip();
-        self.place_floats();
+            self.update_dividers(Some(tree));
+            self.update_grab_strip();
+            self.place_floats();
+            reshown
+        });
         self.update_focus_ring(focus);
         #[cfg(target_os = "macos")]
         crate::mac::hide_status_pill();
@@ -671,11 +716,13 @@ impl Engine {
             self.raise_web_panel(reshown);
             self.raise_hidden_sidebar(reshown);
         }
-        if let Some((_, view)) = focus.and_then(|f| self.content_handles(f)) {
+        if let Some((_, view)) = focus.and_then(|f| self.content_handles(f))
+            && !quiet
+        {
             view.request_focus();
         }
         #[cfg(not(target_os = "linux"))]
-        self.raise_web_panel(reshown);
+        without_keyboard(quiet, || self.raise_web_panel(reshown));
         self.raise_peek(reshown);
     }
 
@@ -928,6 +975,16 @@ impl Engine {
         hide_before();
         // Raised over by the panel: the find bar and the notifications.
         self.place_floats();
+        // A floating sidebar that is out lies under the panel now, and its
+        // page does not see the pointer leave when a click in it chose the
+        // panel. It goes, or it would still count as out and come back over
+        // the panel with the window's next move or resize
+        // (`show_float_sidebar` follows the window). Linux keeps it above
+        // the panel instead (`raise_hidden_sidebar`).
+        #[cfg(target_os = "windows")]
+        if self.float_sidebar_shown() {
+            self.show_float_sidebar(false);
+        }
         view.request_focus();
         self.raise_peek(true);
     }
@@ -1267,6 +1324,9 @@ impl Engine {
         }
         if let Some((window, _)) = self.content_handles(id) {
             window.hide();
+            // Its popups and bubbles would stay on screen (`win::hide_owned`).
+            #[cfg(target_os = "windows")]
+            crate::win::hide_owned(window.window_handle());
         }
         self.show_docked(id, false);
     }
@@ -1312,6 +1372,8 @@ impl Engine {
             let shares = inner.shares.forget(id);
             inner.permission_requests.remove(&id);
             inner.locks.remove(&id);
+            inner.mini_homes.remove(&id);
+            inner.mini_profiles.remove(&id);
             inner.muted.remove(&id);
             inner.pinned.remove(&id);
             inner.mobile.remove(&id);
@@ -2006,6 +2068,19 @@ pub(crate) fn web_panel_window_rect(panel: &Rect, side: SidebarSide) -> Rect {
         width: panel.width + strip,
         ..panel.clone()
     }
+}
+
+/// Run `f`, which makes or shows a page's window and what goes with it
+/// (docked `DevTools`, the find bar). With `quiet` (`panel_keeps_keyboard`)
+/// none of them takes the keyboard, as on Windows a window does when it is
+/// made and when Views shows it.
+fn without_keyboard<R>(quiet: bool, f: impl FnOnce() -> R) -> R {
+    #[cfg(target_os = "windows")]
+    if quiet {
+        return crate::win::keep_keyboard(f);
+    }
+    let _ = quiet;
+    f()
 }
 
 /// 86% of the content area, centred.

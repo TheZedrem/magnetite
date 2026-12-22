@@ -36,6 +36,9 @@ pub struct ContextProfile {
     pub id: String,
     /// In memory only: logins and storage are gone when Magnetite quits.
     pub ephemeral: bool,
+    /// Websites in it get protection against fingerprinting
+    /// (`fingerprint.rs`).
+    pub protected: bool,
 }
 
 /// Identifies one of Magnetite's main windows (a frame with its sidebar
@@ -297,6 +300,12 @@ pub(crate) struct Inner {
     /// Spaces a mini window offers to open its page in, `(id, title)`
     /// (`set_mini_spaces`).
     pub mini_spaces: Vec<(String, String)>,
+    /// The space a mini window being made names in "Open in" instead of
+    /// the first of `mini_spaces` (`create_mini`), until its row takes it.
+    pub mini_homes: HashMap<crate::ContentId, String>,
+    /// The profile each mini window names before "Open in"
+    /// (`set_mini_profiles`).
+    pub mini_profiles: HashMap<crate::ContentId, crate::MiniProfile>,
     /// The notification panel (`notifications.rs`), once made.
     pub notifications: Option<Window>,
     /// Its height as its page asked.
@@ -452,6 +461,8 @@ impl Engine {
                 overlay_detached: false,
                 quick_from_outside: false,
                 mini_spaces: Vec::new(),
+                mini_homes: HashMap::new(),
+                mini_profiles: HashMap::new(),
                 notifications: None,
                 notifications_height: 0,
                 notifications_win: 1,
@@ -793,6 +804,7 @@ impl Engine {
             if let Err(e) = std::fs::create_dir_all(&dir) {
                 crate::trace(&format!("cannot create {}: {e}", dir.display()));
             }
+            forget_chromium_session(&dir);
             RequestContextSettings {
                 cache_path: CefString::from(dir.to_string_lossy().as_ref()),
                 persist_session_cookies: 1,
@@ -800,7 +812,7 @@ impl Engine {
                 ..Default::default()
             }
         };
-        let mut handler = ContextSetup::new(profile.id.clone());
+        let mut handler = ContextSetup::new(profile.id.clone(), profile.protected);
         let ctx = request_context_create_context(Some(&settings), Some(&mut handler))?;
         self.lock().contexts.insert(profile.id.clone(), ctx.clone());
         Some(ctx)
@@ -931,6 +943,31 @@ fn remove_profile_dir(path: &std::path::Path) {
     ));
     if let Err(e) = std::fs::remove_dir_all(path) {
         crate::trace(&format!("cannot remove {}: {e}", path.display()));
+    }
+}
+
+/// Forget Chromium's own record of the windows of the profile in `dir`
+/// (`Session_*` in `Sessions` and, since Chromium 160, `Sessions_Encrypted`)
+/// before its context opens. CEF sets a context that keeps session cookies
+/// (`persist_session_cookies`) to "continue where you left off", so after
+/// Magnetite ended without quitting (a crash, the system ending it),
+/// Chromium restores that profile's last window with its first page, and it
+/// comes in as a stray window (`stray.rs`): a second copy of a tab Magnetite
+/// restores itself. Magnetite keeps its tabs itself; `Tabs_*` (closed tabs)
+/// stays. The default profile keeps no session cookies, so it needs none of
+/// this; if it ever does, its files have to go before `initialize`.
+fn forget_chromium_session(dir: &std::path::Path) {
+    for sessions in ["Sessions", "Sessions_Encrypted"] {
+        let Ok(entries) = std::fs::read_dir(dir.join(sessions)) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with("Session_")
+                && let Err(e) = std::fs::remove_file(entry.path())
+            {
+                crate::trace(&format!("cannot remove a Chromium session file: {e}"));
+            }
+        }
     }
 }
 
@@ -1070,6 +1107,8 @@ pub(crate) fn prepare_context(ctx: &RequestContext) -> bool {
     // Light or dark as the user's settings have it. Also the system's: a
     // profile may still hold an earlier choice.
     crate::color_mode::apply(ctx, Engine::global().lock().color_mode);
+    // Extensions' popups at the page's corner on the sidebar's side.
+    crate::frame::apply_popup_side(ctx, Engine::global().lock().sidebar_side);
     set
 }
 
@@ -1078,11 +1117,15 @@ pub(crate) fn prepare_context(ctx: &RequestContext) -> bool {
 wrap_request_context_handler! {
     struct ContextSetup {
         profile: String,
+        protected: bool,
     }
     impl RequestContextHandler {
         fn on_request_context_initialized(&self, request_context: Option<&mut RequestContext>) {
             if let Some(ctx) = request_context {
                 prepare_context(ctx);
+                // Before the context's first page: Chromium reads it when
+                // it starts a process for one.
+                crate::fingerprint::apply(ctx, self.protected);
             }
             Engine::global().context_ready(&self.profile);
         }
@@ -1100,5 +1143,27 @@ wrap_request_context_handler! {
         ) -> Option<ResourceRequestHandler> {
             crate::blocker::resource_request_handler(browser.as_deref(), request.as_deref(), request_initiator)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::forget_chromium_session;
+
+    #[test]
+    fn chromium_session_files_go_closed_tabs_stay() {
+        let dir = std::env::temp_dir().join(format!("magnetite-sessions-{}", std::process::id()));
+        for sessions in ["Sessions", "Sessions_Encrypted"] {
+            std::fs::create_dir_all(dir.join(sessions)).unwrap();
+            for file in ["Session_1", "Tabs_1"] {
+                std::fs::write(dir.join(sessions).join(file), "").unwrap();
+            }
+        }
+        forget_chromium_session(&dir);
+        for sessions in ["Sessions", "Sessions_Encrypted"] {
+            assert!(!dir.join(sessions).join("Session_1").exists());
+            assert!(dir.join(sessions).join("Tabs_1").exists());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

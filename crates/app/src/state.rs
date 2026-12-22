@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use magnetite_core::split::SplitNode;
-use magnetite_core::{Id, SidebarSnapshot, Space, UnixSeconds};
+use magnetite_core::{Color, Id, SidebarSnapshot, Space, UnixSeconds};
 use magnetite_engine::{ColorMode, ContentId, WindowId, WindowPlacement};
 use serde::{Deserialize, Serialize};
 
@@ -37,6 +37,7 @@ pub(crate) use folders::folder_in_tree_mut;
 pub use history::{History, Visit};
 pub use private::ShowIn;
 pub use profiles::ChosenProfile;
+pub(crate) use profiles::profile_name;
 pub use settings::{
     AdblockSettings, Appearance, LibraryView, NewTabLinks, NewTabOpens, NewTabPlace,
     PROTECTED_VIDEO_SITES, Settings, SidebarEffect, SiteSearch, SyncSettings, SystemEngine,
@@ -59,9 +60,10 @@ pub struct UiState<'a> {
     pub archive_count: usize,
     /// Tabs open on other devices of the sync chain; a click takes one over.
     pub device_tabs: &'a [crate::devices::RemoteTab],
-    /// Visits in the history of the profile in front: the history view
-    /// asks again when it changes.
-    pub history_count: usize,
+    /// Visits in the history of each lasting profile, by its id: the
+    /// history view asks again when the count of the profile it shows
+    /// changes.
+    pub history_counts: std::collections::BTreeMap<&'a str, usize>,
     /// Tabs currently on screen in the active space (one, or a split's pages).
     pub panes: Vec<Id>,
     /// The split on screen (two or more pages), if any.
@@ -124,9 +126,15 @@ pub struct Peek {
     /// What is known about the page, as for a tab's (history, what it
     /// plays, its connection). A peek kept as a tab starts with it.
     pub runtime: TabRuntime,
-    /// Profile id the page runs in.
-    #[serde(skip)]
+    /// Profile id the page runs in: the sidebar names it beside a peek
+    /// that runs in another than the active space's.
+    #[serde(rename = "profile_id")]
     pub profile: String,
+    /// The space a mini window's page goes to when kept without a space
+    /// chosen ("Open in"): the one a rule names for the site of a link from
+    /// another app. None: the active space then.
+    #[serde(skip)]
+    pub space: Option<Id>,
 }
 
 /// What a peek lies over (`peek.md`): the tab in front when it opened,
@@ -332,6 +340,14 @@ pub struct AppState {
     /// archive holds tabs of it, so they do not sync either
     /// (`delete_space`).
     pub unsynced_spaces: BTreeSet<Id>,
+    /// Favorites kept on this device alone, by their tab's id: the
+    /// device's own choice, never synced, like `unsynced_spaces`. Such a
+    /// favorite is not sent (`sidebar_for_sync`), a sidebar that arrives
+    /// leaves it as it is (`adopt_sidebar`), and a profile only such
+    /// favorites run in stays with them (`unsynced_profiles`). One removed
+    /// stays listed while the archive holds it, so its record does not
+    /// sync either (`archived_here_only`).
+    pub unsynced_favorites: BTreeSet<Id>,
     /// Profiles deleted on this device, oldest first. The device's own
     /// memory, never synced: a deleted profile is not taken back from
     /// another device's list (`adopt_sidebar`), and its data folder goes at
@@ -398,7 +414,7 @@ impl AppState {
             sidebar_visible: self.sidebar_visible,
             archive_count: self.archive.len(),
             device_tabs: &self.device_tabs,
-            history_count: self.history.count(&self.shown_history_profile()),
+            history_counts: self.history_counts(),
             panes: self.visible_panes(),
             split: self.visible_split(),
             splits: self.live_splits().collect(),
@@ -506,13 +522,7 @@ impl AppState {
     /// The active space's colour as `0xRRGGBB` (the sidebar's default blue
     /// when the space has none): outlines the focused page of a split.
     pub fn accent_rgb(&self) -> u32 {
-        let Some(c) = self.space(&self.active_space).and_then(|s| s.accent) else {
-            return 0x78_82FF;
-        };
-        // Clamped to 0..=255 first, so the cast is exact.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
-        (byte(c.red) << 16) | (byte(c.green) << 8) | byte(c.blue)
+        (self.space(&self.active_space).and_then(|s| s.accent)).map_or(0x78_82FF, Color::packed)
     }
 
     /// Whether the window is dark: as chosen in Settings → Appearance, or

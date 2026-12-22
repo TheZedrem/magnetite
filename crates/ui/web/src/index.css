@@ -434,7 +434,15 @@ button.panel-row:disabled { opacity: 0.45; }
 
 /* The profile the space runs in, in a box after its name. */
 .space-profile[data-profile] { background: color-mix(in srgb, var(--profile) 20%, transparent); color: var(--fg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--profile) 28%, transparent); }
+/* The history view's profile badge, when it picks another profile. */
+.history-profile { display: inline-flex; min-width: 0; align-items: center; gap: 2px; padding: 0 2px 0 0; border: 0; border-radius: 5px; background: none; color: var(--muted); cursor: default; }
+.history-profile:hover { background: rgb(var(--ink) / 0.06); }
 .space-profile { flex: 0 1 auto; min-width: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 5px; border-radius: 4px; background: rgb(var(--ink) / 0.1); color: var(--secondary); font-size: 12px; line-height: 18px; font-weight: 500; }
+/* On a tab's row: the profile the tab runs in, when it is not its space's. Smaller than beside a space's name, and the
+   title keeps most of the row. */
+.row > .space-profile { flex: 0 1 auto; max-width: 40%; font-size: 11px; line-height: 16px; }
+/* In the peek's row: the profile the peek runs in, when it is not the active space's. As small as on a tab's row. */
+.urlbar > .space-profile { max-width: 40%; font-size: 11px; line-height: 16px; }
 .space-title > .truncate:has(+ .space-profile) { flex-shrink: 0; max-width: calc(100% - 96px); }
 
 /* the one divider between pinned and Today; "Hide pinned" and "Clear" show on hover */
@@ -1160,7 +1168,7 @@ html[data-sorting], html[data-sorting] * { cursor: grabbing !important; user-sel
 .set-pick-size { visibility: hidden; white-space: nowrap; }
 .set-side .set-pick[data-fit] { min-width: 190px; }
 /* A space on the button: its icon and name in its colour. */
-.set-tag { display: inline-flex; align-items: center; gap: 4px; min-width: 0; height: 22px; padding: 0 7px 0 6px; border-radius: 6px; font-size: 12.5px; color: var(--tag, var(--fg)); background: color-mix(in srgb, var(--tag, var(--fg)) 16%, transparent); }
+.set-tag { display: inline-flex; align-items: center; gap: 4px; min-width: 0; height: 22px; white-space: nowrap; padding: 0 7px 0 6px; border-radius: 6px; font-size: 12.5px; color: var(--tag, var(--fg)); background: color-mix(in srgb, var(--tag, var(--fg)) 16%, transparent); }
 .set-tag > :first-child:not(:last-child) { flex: none; }
 .set-tag > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A long name ends in "…", also with the profile after it. */

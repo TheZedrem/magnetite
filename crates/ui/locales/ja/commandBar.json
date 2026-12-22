@@ -1,0 +1,326 @@
+{
+  "window_title": "コマンド",
+  "input": {
+    "label": "コマンドバー",
+    "default": "検索語句またはURLを入力",
+    "quick": "ミニウィンドウで開く検索語句またはURLを入力",
+    "isolated": "分離タブで開く検索語句またはURLを入力",
+    "name_space": "新しいスペースの名前を入力",
+    "name_profile": "新しいプロフィールの名前を入力",
+    "split_left": "このタブの左に開く…",
+    "split_top": "このタブの上に開く…",
+    "split_bottom": "このタブの下に開く…",
+    "split_beside": "このタブの横に開く…"
+  },
+  "site_search": {
+    "search": "{site}で検索",
+    "chip_title": "{site}で検索します（Backspaceで戻る）",
+    "result": "{site}で「{query}」を検索",
+    "idle": "{site}で検索する語句を入力",
+    "example": "{keyword}に続けて半角スペースを入力すると{site}で検索できます"
+  },
+  "results": {
+    "open_address": "{address}を開く",
+    "search_for": "「{query}」を検索",
+    "create_space": "スペース「{name}」を作成",
+    "create_space_unnamed": "スペースを作成",
+    "create_profile_favorite": "プロフィール「{name}」を作成し、このお気に入りに使う",
+    "create_profile_space": "プロフィール「{name}」を作成し、このスペースに使う",
+    "name_profile": "プロフィールの名前を入力",
+    "archived": "アーカイブ済み · {address}"
+  },
+  "groups": {
+    "tabs": "タブ",
+    "commands": "コマンド",
+    "bookmarks": "ブックマーク",
+    "history": "履歴",
+    "archive": "アーカイブ",
+    "local_servers": "ローカルサーバー"
+  },
+  "local_servers_keywords": "localhost, servers, ports, ローカルサーバー, サーバー, ポート",
+  "hints": {
+    "idle": "タブ、ブックマーク、履歴、コマンドを検索",
+    "idle_quick": "ブックマークと履歴を検索",
+    "open_mini": "ミニウィンドウで開く",
+    "open_isolated": "分離タブで開く",
+    "open_here": "このタブで開く",
+    "open_split": "分割表示で開く",
+    "open_new_tab": "新しいタブで開く",
+    "create": "作成",
+    "run": "実行",
+    "add_to_split": "分割表示に追加",
+    "go_to_tab": "タブに切り替え",
+    "peek": "プレビュー",
+    "new_tab": "新しいタブ",
+    "all_results": "すべての結果"
+  },
+  "commands": {
+    "new_space": {
+      "title": "新しいスペース",
+      "keywords": "space, スペース, 作成, 新規"
+    },
+    "spaces": {
+      "title": "すべてのスペースを表示…",
+      "keywords": "space, switch, go, list, スペース, 切り替え, 一覧"
+    },
+    "private_space": {
+      "title": "プライベートスペースを開く",
+      "keywords": "private, incognito, anonymous, space, プライベート, シークレット, 匿名, スペース"
+    },
+    "isolated_tab": {
+      "title": "新しい分離タブ",
+      "keywords": "isolated, isolation, container, separate, cookies, account, tab, 分離, コンテナー, クッキー, アカウント, タブ"
+    },
+    "new_folder": {
+      "title": "新しいフォルダー",
+      "keywords": "folder, フォルダー, 作成, 新規"
+    },
+    "archive_today": {
+      "title": "今日のタブをすべてアーカイブ",
+      "keywords": "clear, archive, 消去, アーカイブ"
+    },
+    "reopen": {
+      "title": "最後にアーカイブしたタブを開き直す",
+      "keywords": "restore, closed, 復元, 閉じたタブ"
+    },
+    "downloads": {
+      "title": "ダウンロードを開く",
+      "keywords": "downloads, files, ダウンロード, ファイル"
+    },
+    "bookmarks": {
+      "title": "ブックマークを開く",
+      "keywords": "bookmarks, saved, ブックマーク, 保存"
+    },
+    "bookmark_page": {
+      "title": "このページをブックマーク",
+      "keywords": "bookmark, save, keep, ブックマーク, 保存"
+    },
+    "toggle_sidebar": {
+      "title": "サイドバーの表示を切り替える",
+      "keywords": "hide, show, サイドバー, 隠す, 表示"
+    },
+    "web_panel": {
+      "title": "ウェブパネルを開く／閉じる",
+      "keywords": "panel, side, web, パネル, サイド, ウェブ"
+    },
+    "toggle_top_bar": {
+      "title": "上部バーの表示を切り替える",
+      "keywords": "top, bar, address, layout, toolbar, 上部バー, アドレス, レイアウト, ツールバー"
+    },
+    "import": {
+      "title": "別のブラウザーからインポート…",
+      "keywords": "import, chrome, firefox, zen, arc, brave, edge, インポート, 取り込み"
+    },
+    "welcome": {
+      "title": "ウェルカムページをもう一度表示",
+      "keywords": "welcome, setup, wizard, first, start, onboarding, ようこそ, セットアップ, 初期設定, ウィザード"
+    },
+    "copy_link": {
+      "title": "追跡パラメーターを除いたリンクをコピー",
+      "keywords": "copy, link, url, clean, コピー, リンク, トラッカー"
+    },
+    "copy_original": {
+      "title": "元のリンクをコピー",
+      "keywords": "copy, link, url, raw, コピー, リンク, 元のURL"
+    },
+    "copy_markdown": {
+      "title": "Markdown形式でリンクをコピー",
+      "keywords": "copy, markdown, md, コピー, リンク, マークダウン"
+    },
+    "zoom_reset": {
+      "title": "ズームをリセット",
+      "keywords": "zoom, 100, ズーム, 拡大, 縮小"
+    },
+    "split_right": {
+      "title": "右に分割表示を追加…",
+      "keywords": "split, right, side, 分割, 右, 横"
+    },
+    "split_left": {
+      "title": "左に分割表示を追加…",
+      "keywords": "split, left, side, 分割, 左, 横"
+    },
+    "split_top": {
+      "title": "上に分割表示を追加…",
+      "keywords": "split, top, above, 分割, 上, 縦"
+    },
+    "split_bottom": {
+      "title": "下に分割表示を追加…",
+      "keywords": "split, bottom, below, 分割, 下, 縦"
+    },
+    "split_even": {
+      "title": "分割表示のサイズを均等にする",
+      "keywords": "split, equal, even, reset, 分割, 均等, リセット"
+    },
+    "split_grid": {
+      "title": "分割表示をグリッド状に並べる",
+      "keywords": "split, grid, tile, 2x2, quarters, 分割, グリッド, タイル"
+    },
+    "separate": {
+      "title": "分割表示のタブを分離",
+      "keywords": "split, separate, unsplit, 分割, 分離, 解除"
+    },
+    "devtools": {
+      "title": "開発者ツールの表示を切り替える",
+      "keywords": "devtools, developer, console, inspect, f12, 開発者ツール, コンソール, 検証"
+    },
+    "dev_console": {
+      "title": "コンソールを開く",
+      "keywords": "console, devtools, developer, errors, log, コンソール, 開発者ツール, エラー, ログ"
+    },
+    "dev_picker": {
+      "title": "要素を選択",
+      "keywords": "inspect, element, picker, devtools, select, 検証, 要素, 選択, 開発者ツール"
+    },
+    "dev_network": {
+      "title": "ネットワークパネルを開く",
+      "keywords": "network, requests, devtools, xhr, fetch, ネットワーク, リクエスト, 開発者ツール"
+    },
+    "dev_application": {
+      "title": "ストレージとサービスワーカーを表示",
+      "keywords": "application, storage, cookies, service, worker, devtools, アプリケーション, ストレージ, クッキー, サービスワーカー"
+    },
+    "dev_reset": {
+      "title": "ページをリセット（キャッシュを使わず再読み込み）",
+      "keywords": "reset, hard, reload, cache, clear, storage, リセット, キャッシュ, 再読み込み, 消去, ストレージ"
+    },
+    "emu_dark": {
+      "title": "ページをダークモードで表示",
+      "keywords": "dark, emulate, color, scheme, theme, ダーク, エミュレート, 配色, テーマ"
+    },
+    "emu_light": {
+      "title": "ページをライトモードで表示",
+      "keywords": "light, emulate, color, scheme, theme, ライト, エミュレート, 配色, テーマ"
+    },
+    "emu_motion": {
+      "title": "動きを抑えてページを表示",
+      "keywords": "reduced, motion, animation, emulate, 動き, アニメーション, エミュレート"
+    },
+    "emu_print": {
+      "title": "ページを印刷時のレイアウトで表示",
+      "keywords": "print, media, emulate, styles, 印刷, メディア, エミュレート, スタイル"
+    },
+    "emu_offline": {
+      "title": "ページをオフラインにする",
+      "keywords": "offline, network, emulate, オフライン, ネットワーク, エミュレート"
+    },
+    "emu_slow": {
+      "title": "ページの通信速度を落とす",
+      "keywords": "slow, network, throttle, 3g, 4g, emulate, 低速, ネットワーク, 制限, エミュレート"
+    },
+    "emu_cpu": {
+      "title": "ページのCPU処理を遅くする",
+      "keywords": "cpu, slow, throttle, processor, emulate, 低速, CPU制限, プロセッサー"
+    },
+    "emu_cache": {
+      "title": "ページのキャッシュを無効にする",
+      "keywords": "cache, disable, emulate, キャッシュ, 無効, エミュレート"
+    },
+    "dev_responsive": {
+      "title": "モバイル表示を横に並べる",
+      "keywords": "responsive, phone, mobile, split, beside, viewport, breakpoint, レスポンシブ, スマホ, モバイル, 分割, ビューポート"
+    },
+    "dev_capture_set": {
+      "title": "スクリーンショットをまとめて撮る（ライト・ダークそれぞれ3サイズ）",
+      "keywords": "capture, screenshot, set, light, dark, sizes, widths, responsive, キャプチャ, スクリーンショット, ライト, ダーク, サイズ"
+    },
+    "dev_record": {
+      "title": "ページを録画する／録画を終了する",
+      "keywords": "record, recording, video, screencast, gif, stop, 録画, 動画, 画面収録, 停止"
+    },
+    "emu_zone_off": {
+      "title": "このPCのタイムゾーンでページを表示",
+      "keywords": "time, zone, timezone, emulate, system, local, 時刻, タイムゾーン, エミュレート, システム"
+    },
+    "emu_off": {
+      "title": "ページを通常どおり表示",
+      "keywords": "emulate, reset, online, system, normal, エミュレート, リセット, オンライン, 通常"
+    },
+    "capture": {
+      "title": "ページをキャプチャ…",
+      "keywords": "capture, screenshot, snap, キャプチャ, スクリーンショット"
+    },
+    "capture_copy": {
+      "title": "最後のキャプチャをコピー",
+      "keywords": "capture, screenshot, copy, キャプチャ, スクリーンショット, コピー"
+    },
+    "find": {
+      "title": "ページ内を検索…",
+      "keywords": "find, search, text, 検索, テキスト, ページ内"
+    },
+    "print": {
+      "title": "ページを印刷",
+      "keywords": "print, pdf, 印刷, プリント"
+    },
+    "history": {
+      "title": "履歴を開く",
+      "keywords": "history, visited, 履歴, 閲覧履歴"
+    },
+    "open_archive": {
+      "title": "アーカイブを開く",
+      "keywords": "archive, アーカイブ"
+    },
+    "open_settings": {
+      "title": "設定を開く",
+      "keywords": "settings, preferences, 設定, 環境設定"
+    }
+  },
+  "time_zone": {
+    "title": "{place}の時刻でページを表示",
+    "keywords": "time, zone, timezone, emulate, 時刻, タイムゾーン, エミュレート"
+  },
+  "tab_commands": {
+    "switch_space": {
+      "title": "{space}に切り替え",
+      "keywords": "space, switch, go, スペース, 切り替え, 移動"
+    },
+    "close_private_space": {
+      "title": "プライベートスペースを閉じる",
+      "keywords": "private, incognito, close, space, プライベート, シークレット, 閉じる, スペース"
+    },
+    "hide_private_space": {
+      "title": "プライベートスペースを隠す",
+      "keywords": "private, incognito, hide, space, プライベート, シークレット, 隠す, スペース"
+    },
+    "split_as": {
+      "title": "プロフィール「{profile}」で横に開く",
+      "keywords": "split, beside, user, profile, second, login, account, 分割, 横, ユーザー, プロフィール, ログイン, アカウント"
+    },
+    "duplicate": {
+      "title": "タブを複製",
+      "keywords": "duplicate, copy, clone, 複製, コピー"
+    },
+    "pin": {
+      "title": "タブを固定",
+      "keywords": "pin, 固定, ピン留め"
+    },
+    "unpin": {
+      "title": "タブの固定を解除",
+      "keywords": "unpin, pin, 解除, 固定, ピン留め"
+    },
+    "reset": {
+      "title": "固定したページ（{host}）に戻る",
+      "keywords": "reset, home, pinned, リセット, ホーム, 固定"
+    },
+    "favorite": {
+      "title": "タブをお気に入りに追加",
+      "keywords": "favorite, お気に入り, 追加"
+    },
+    "unfavorite": {
+      "title": "タブをお気に入りから削除",
+      "keywords": "favorite, unfavorite, お気に入り, 削除"
+    },
+    "keep_active": {
+      "title": "タブを常に読み込んでおく",
+      "stop": "常に読み込む設定を解除",
+      "keywords": "keep, active, awake, 保持, 読み込み, アクティブ"
+    },
+    "move": {
+      "title": "タブを{space}に移動",
+      "keywords": "move, space, 移動, スペース"
+    },
+    "close_others": {
+      "title": "ほかの今日のタブを閉じる",
+      "keywords": "close, others, archive, 閉じる, ほか, アーカイブ"
+    }
+  }
+}

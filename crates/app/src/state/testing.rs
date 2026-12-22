@@ -55,6 +55,7 @@ pub(crate) fn state() -> AppState {
         fresh_private: std::collections::BTreeSet::new(),
         sidebar_write_due: false,
         unsynced_spaces: std::collections::BTreeSet::new(),
+        unsynced_favorites: std::collections::BTreeSet::new(),
         first_start: false,
         pages_dark: true,
         recent_tabs: Vec::new(),
@@ -75,6 +76,15 @@ pub(crate) fn state() -> AppState {
         saver: super::persist::Saver::new(dir.join("state.json")),
         path: dir.join("state.json"),
     }
+}
+
+/// `tab` has its page open.
+pub(crate) fn loaded(s: &mut AppState, tab: &str) {
+    let page = super::TabRuntime {
+        content: Some(1),
+        ..Default::default()
+    };
+    s.runtime.insert(tab.to_string(), page);
 }
 
 /// `tab` as one more favorite of the default profile, last of all.

@@ -176,9 +176,14 @@ impl AppState {
     /// shows `tab` alone, in the space the current window shows one tab
     /// alone in, the two swap: that window gets the current window's tab.
     /// Returns that window. Call before the change.
+    ///
+    /// Only a tab with its page open here is handed over: a pinned tab closed
+    /// from another window's sidebar is still in front of this one, unloaded,
+    /// and must not load again over there.
     pub fn swap_front(&mut self, tab: &str) -> Option<WindowId> {
         let [front] = self.visible_panes().try_into().ok()?;
-        if front == tab {
+        let open = |id: &str| self.runtime.get(id).is_some_and(|r| r.content.is_some());
+        if front == tab || !open(&front) {
             return None;
         }
         let (space, here) = (self.active_space.clone(), self.window);
@@ -222,7 +227,7 @@ mod tests {
     use magnetite_core::split::Side;
 
     use super::super::AppState;
-    use super::super::testing::{state, tab};
+    use super::super::testing::{loaded, state, tab};
 
     #[test]
     fn a_new_window_starts_in_the_same_space_without_a_tab() {
@@ -257,6 +262,7 @@ mod tests {
     fn choosing_a_tab_another_window_shows_swaps_the_two() {
         let mut s = state();
         let mine = s.active_tab_id().expect("a tab in front").to_string();
+        loaded(&mut s, &mine);
         s.open_window(2);
         let space = s.active_space.clone();
         s.active_tab.insert(space.clone(), "a".into());
@@ -279,6 +285,38 @@ mod tests {
         assert_eq!(s.swap_front("c"), None);
         s.enter(2);
         assert_eq!(s.visible_panes(), vec!["a"]);
+    }
+
+    #[test]
+    fn a_closed_tab_in_front_is_not_handed_to_the_other_window() {
+        // Its page was closed from the other window's sidebar.
+        let mut s = state();
+        s.open_window(2);
+        let space = s.active_space.clone();
+        s.active_tab.insert(space, "a".into());
+        s.enter(1);
+        assert_eq!(s.swap_front("a"), None);
+    }
+
+    #[test]
+    fn windows_in_different_spaces_or_with_a_split_swap_nothing() {
+        let mut s = state();
+        let mine = s.active_tab_id().expect("a tab in front").to_string();
+        loaded(&mut s, &mine);
+        with_second_space(&mut s);
+        s.open_window(2);
+        let space = s.active_space.clone();
+        s.active_space = "two".into();
+        s.active_tab.insert("two".into(), "t".into());
+        s.enter(1);
+        assert_eq!(s.swap_front("t"), None);
+        // The same space, but this window shows a split.
+        s.enter(2);
+        s.active_space.clone_from(&space);
+        s.active_tab.insert(space, "a".into());
+        s.enter(1);
+        assert!(s.split_insert(None, "c", Side::Right));
+        assert_eq!(s.swap_front("a"), None);
     }
 
     #[test]

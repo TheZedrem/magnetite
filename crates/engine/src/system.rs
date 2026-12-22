@@ -160,6 +160,7 @@ impl Engine {
     ) {
         let profile_id = profile.map(|p| p.id.clone()).unwrap_or_default();
         let ephemeral = profile.is_some_and(|p| p.ephemeral);
+        let protected = profile.is_some_and(|p| p.protected);
         if !backend::create(id, url, &self.config().data_dir, &profile_id, ephemeral) {
             crate::trace(&format!("create_content #{id}: no system page"));
             self.emit(EngineEvent::ContentClosed { id });
@@ -183,6 +184,7 @@ impl Engine {
                 }),
                 profile: profile_id,
                 ephemeral,
+                protected,
                 devtools: None,
                 slot: None,
                 tab_target: None,
@@ -193,7 +195,7 @@ impl Engine {
         );
         let mut delegate =
             ContentWindowDelegate::new(id, PageView::System(id), shadow, None, serial);
-        cef::window_create_top_level(Some(&mut delegate));
+        self.create_page_window(&mut delegate);
         self.emit(EngineEvent::ContentCreated { id });
     }
 
@@ -231,6 +233,7 @@ impl Engine {
         let profile = (!old.profile.is_empty() || old.ephemeral).then(|| ContextProfile {
             id: old.profile.clone(),
             ephemeral: old.ephemeral,
+            protected: old.protected,
         });
         // Not before the old page is out of the table: the new one takes
         // its place there.
@@ -257,6 +260,7 @@ impl Engine {
         (!c.profile.is_empty() || c.ephemeral).then(|| ContextProfile {
             id: c.profile.clone(),
             ephemeral: c.ephemeral,
+            protected: c.protected,
         })
     }
 
@@ -393,9 +397,9 @@ impl Engine {
     }
 
     /// A click in page `id` leads to `url`. True if the page is locked to
-    /// its site (a pinned tab, a favorite) and `url` is another one, or a
-    /// rule opens `url` as an isolated tab: the app opens it elsewhere and
-    /// the page stays.
+    /// its site (a pinned tab, a favorite) and the click leaves it
+    /// (`site_lock::leaves`), or a rule opens `url` as an isolated tab: the
+    /// app opens it elsewhere and the page stays.
     pub(crate) fn system_leaves_lock(&self, id: ContentId, url: &str) -> bool {
         if self.delegate.link_opens_isolated(self, id, url) {
             self.emit(EngineEvent::OpenIsolatedRequested {
@@ -405,9 +409,10 @@ impl Engine {
             });
             return true;
         }
-        let leaves = (self.content_lock(id))
-            .zip(crate::client::host_of(url))
-            .is_some_and(|(lock, host)| !crate::client::same_site(&host, &lock));
+        let leaves = self.content_lock(id).is_some_and(|lock| {
+            let page = self.page_url(id).unwrap_or_default();
+            crate::site_lock::leaves(&lock, &page, url)
+        });
         if leaves {
             self.emit(EngineEvent::OpenUrlRequested {
                 from: Some(id),

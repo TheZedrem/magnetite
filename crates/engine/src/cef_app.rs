@@ -29,6 +29,16 @@ fn enable_feature(cmd: &mut CommandLine, feature: &str) {
     add_to_list(cmd, "enable-features", feature);
 }
 
+/// Chromium's switches that open the browser to another program: a
+/// DevTools port on localhost, or a DevTools pipe on handles the starting
+/// program passed down. A program that starts Magnetite with one could read
+/// every page and its cookies.
+const REMOTE_DEBUGGING: [&str; 3] = [
+    "remote-debugging-port",
+    "remote-debugging-pipe",
+    "remote-debugging-io-pipes",
+];
+
 /// Chromium features that contact Google by themselves and that Magnetite
 /// has no use for, switched off. Seen in the engine's network log of a
 /// fresh start and one sign-in; what the engine still contacts is listed in
@@ -188,6 +198,19 @@ pub(crate) fn can_clear_host_caches() -> bool {
     })
 }
 
+/// The patch to CEF that changes what websites of a profile read back from
+/// a canvas, from audio and about the computer (Magnetite's CEF).
+const FINGERPRINT_PATCH: &str = "fingerprint-protection.patch";
+
+/// Whether the CEF in use can protect a profile against fingerprinting
+/// (`FINGERPRINT_PATCH`, `fingerprint.rs`).
+pub(crate) fn can_protect_fingerprints() -> bool {
+    static PATCHED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PATCHED.get_or_init(|| {
+        cef_patches().is_some_and(|patches| lists_patch(&patches, FINGERPRINT_PATCH))
+    })
+}
+
 /// The patch to CEF that lets the client pin or unpin a page's tab in
 /// Chromium (Magnetite's CEF).
 const PINNED_PATCH: &str = "tab-strip-pinned.patch";
@@ -327,6 +350,14 @@ wrap_app! {
             enable_feature(cmd, PIP_WITHOUT_ADDRESS);
             #[cfg(target_os = "linux")]
             choose_platform(cmd);
+            // Release builds take no remote debugging from the command
+            // line (development builds get their port from
+            // `MAGNETITE_DEVTOOLS_PORT`, `bootstrap.rs`, as this switch).
+            if !cfg!(debug_assertions) {
+                for switch in REMOTE_DEBUGGING {
+                    cmd.remove_switch(Some(&CefString::from(switch)));
+                }
+            }
             // Our private DevTools session (`devpipe.rs`): fds 3 and 4, on
             // Windows the two handles named here.
             if crate::devpipe::is_open() {
@@ -383,6 +414,8 @@ wrap_browser_process_handler! {
             engine.start_tick();
             #[cfg(target_os = "macos")]
             crate::mac::install_swipe_monitor();
+            #[cfg(target_os = "macos")]
+            crate::mac::ignore_pinch_on_own_ui();
             #[cfg(target_os = "macos")]
             crate::mac::clear_tooltips_without_keyboard();
             #[cfg(target_os = "macos")]

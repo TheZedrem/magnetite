@@ -102,6 +102,8 @@ mod tests {
     #[test]
     fn a_chosen_language_counts_when_there_is_one() {
         assert_eq!(resolve(Some("de"), ["en-US"]), "de");
+        assert_eq!(resolve(Some("ja"), ["en-US"]), "ja");
+        assert_eq!(resolve(Some("en"), ["ja-JP"]), "en");
         assert_eq!(resolve(Some("xx"), ["de-DE"]), "de");
         assert_eq!(resolve(None, ["en-DE", "de-DE"]), "en");
     }
@@ -111,7 +113,9 @@ mod tests {
         assert_eq!(resolve(None, ["fr-FR", "de-AT"]), "de");
         assert_eq!(resolve(None, ["de_CH.UTF-8"]), "de");
         assert_eq!(resolve(None, ["DE"]), "de");
-        assert_eq!(resolve(None, ["fr", "ja-JP"]), "en");
+        assert_eq!(resolve(None, ["fr", "ja-JP"]), "ja");
+        assert_eq!(resolve(None, ["ja_JP.UTF-8"]), "ja");
+        assert_eq!(resolve(None, ["zz-ZZ"]), "en");
         assert_eq!(resolve::<&str>(None, []), "en");
     }
 
@@ -122,6 +126,7 @@ mod tests {
         }
         assert!(languages().any(|l| l == "en"));
         assert!(languages().any(|l| l == "de"));
+        assert!(languages().any(|l| l == "ja"));
     }
 
     #[test]

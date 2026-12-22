@@ -1,0 +1,61 @@
+{
+  "archive": {
+    "title": "アーカイブ",
+    "search": "アーカイブ済みタブを検索",
+    "remove": "アーカイブから削除",
+    "no_match": "一致するタブがありません。",
+    "empty": "アーカイブはまだ空です。"
+  },
+  "history": {
+    "title": "履歴",
+    "clear": "消去",
+    "clear_confirm": "このプロフィールの履歴を消去しますか？",
+    "search": "履歴を検索",
+    "remove": "履歴から削除",
+    "no_match": "一致するページがありません。",
+    "empty": "履歴はまだありません。",
+    "private": "プライベートプロフィールで開いたページは履歴に残りません。",
+    "pick_profile": "別のプロフィールの履歴を表示",
+    "profile_tip": "{name}の履歴"
+  },
+  "bookmarks": {
+    "title": "ブックマーク",
+    "add": "表示中のページをブックマーク",
+    "search": "ブックマークを検索",
+    "empty": "ブックマークはまだありません。タブを右クリックして「{item}」を選ぶか、設定から別のブラウザーのブックマークをインポートできます。",
+    "no_match": "一致するブックマークがありません。",
+    "new_folder": "新しいフォルダー",
+    "open_in": "{space}で開く",
+    "open_in_background": "バックグラウンドで開く",
+    "remove": "ブックマークを削除",
+    "new_folder_inside": "この中にフォルダーを作成",
+    "rename_folder": "フォルダー名を変更",
+    "remove_folder": "フォルダーを削除",
+    "remove_folder_with_other": "フォルダーと中のブックマーク{count}件を削除",
+    "remove_folder_confirm": "もう一度クリックして削除"
+  },
+  "downloads": {
+    "title": "ダウンロード",
+    "clear_title": "完了・失敗したダウンロードを一覧から消去します（ファイルは残ります）",
+    "all": "すべてのダウンロード…",
+    "all_title": "一覧を検索できるページで開く",
+    "search": "ダウンロードを検索",
+    "empty": "ダウンロードはまだありません。",
+    "no_match": "その名前のダウンロードはありません。",
+    "open_file": "{name}を開く",
+    "canceled": "キャンセル済み",
+    "failed": "失敗",
+    "paused": "一時停止中 · {progress}",
+    "deleted": "削除済み",
+    "reveal_finder": "Finderで表示",
+    "reveal_folder": "フォルダーで表示",
+    "trash": "ゴミ箱に入れる",
+    "recycle_bin": "ごみ箱に移動",
+    "copy_link": "ダウンロードリンクをコピー",
+    "copy_file": "ファイルをコピー",
+    "copy_path": "ファイルパスをコピー",
+    "remove": "一覧から削除",
+    "pause": "一時停止",
+    "resume": "再開"
+  }
+}

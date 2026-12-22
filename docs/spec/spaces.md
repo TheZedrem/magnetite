@@ -140,8 +140,9 @@ the digit keys of its place).
 
 Switching changes the sidebar lists, the colour and the page on screen. The
 space shows the tab that was last active in it, if that tab is still in the
-space or is a favorite; otherwise its first tab, pinned before Today. An
-empty space shows no page. Pages of other spaces stay loaded in the
+space or is a favorite; otherwise its first tab, pinned before Today,
+passing over web panels and pinned tabs whose pages are not loaded. A space
+with no such tab shows no page. Pages of other spaces stay loaded in the
 background.
 
 ## Profiles
@@ -210,7 +211,9 @@ icons are not cached or saved, only shown while its pages are open
 (`docs/design/security.md`).
 
 Each profile has its own history (`history.md`): the history view and the
-command bar show the visits of the current space's profile.
+command bar show the visits of the current space's profile. A profile's
+page in Settings → Profiles has "Show history", and the history view can
+switch to any lasting profile.
 
 Persistent profiles can be renamed in Settings → Profiles, and deleted there
 once nothing uses them: no space, no favorite, no mini window, and no tab
@@ -357,8 +360,10 @@ apart without a space or a profile for it.
 ## Links from other apps
 
 A link from another app opens in the space in front, unless a rule names
-another space for its site. It never opens in the private space: with that
-in front, the space beside it comes to the front for the link.
+another space for its site. Settings → Links → "Open links from other apps
+in" says how it opens, with a rule or without (`peek.md`,
+`mini-window.md`). It never opens in the private space: with that in front,
+the space beside it comes to the front for the link.
 
 | Setting | Values |
 |---|---|
@@ -371,20 +376,30 @@ in front, the space beside it comes to the front for the link.
   `github.com/acme` fits `github.com/acme/app`, not `github.com/acmecorp`.
   Of several rules that fit, the one with the longest host counts, then
   the longest path.
-- A link with a rule opens as a new tab in the rule's space, which comes
-  to the front, whatever Settings → Links → "Open links from other apps
-  in" says (`peek.md`, `mini-window.md`): that setting is for links
-  without a rule. Of several links handed over at once as peeks, only the
-  last is one; the others become background tabs, each in the space its
-  rule names. Links without a rule open in the space that was in front
-  when they arrived, also after one with a rule brought its space forward.
+- A link with a rule runs in the rule's space's profile. As a new tab or a
+  peek it opens in that space, which comes to the front; as a mini window
+  it leaves the main window as it is, and its "Open in" names the rule's
+  space. Of several links handed over at once as peeks, only the last is
+  one; the others become background tabs, each in the space its rule
+  names. Links without a rule open in the space that was in front when
+  they arrived, also after one with a rule brought its space forward.
+- A link without a rule to the site of a favorite whose profile is its
+  own, a lasting one that no space uses (such as one made for the
+  favorite), runs in that profile, so the favorite's logins count. It
+  opens as the setting says: as a new tab in the space in front, a peek
+  over it, or a mini window. The site is the registrable domain of the
+  favorite's address, as its lock has it; of several such favorites the
+  first that shows in the space in front counts, else the first of all. A favorite of the main profile, of a
+  space's profile or of a private one changes nothing.
 - A rule whose space is gone does nothing, and a less exact rule that fits
   counts in its place; Settings marks it until another space is chosen or
   the rule removed.
-- A rule for "an isolated tab" opens a link to its site as a new isolated
-  tab ("Isolated tabs"): one from another app in the space in front, which
-  comes to the front, and also one the user clicks in a page, in the page
-  itself or in a new tab, while the page stays; one opened in the
+- A rule for "an isolated tab" opens a link to its site in an isolated
+  profile of its own ("Isolated tabs"). One from another app opens as the
+  setting says: as a new isolated tab in the space in front, which comes
+  to the front, or as a mini window or peek with that profile. One the
+  user clicks in a page, to open in the page itself or in a new tab,
+  becomes a new isolated tab while the page stays; one opened in the
   background follows Settings → Links as any link opened in a new tab
   does. A peek asked for (Shift+click, "Open Link in Peek") stays a peek,
   in an isolated profile of its own. It counts in pages shown in the

@@ -1,6 +1,8 @@
 //! Mini windows: one page in a small window of its own, outside the frame,
 //! with a slim row above it: back, forward, reload, the address with copy
-//! link over its right end, a gap the window is dragged by, "Open in <space>", a menu of all spaces, and close.
+//! link over its right end, a gap the window is dragged by, the profile the
+//! page runs in when it is not that of the space "Open in" names,
+//! "Open in <space>", a menu of all spaces, and close.
 //!
 //! A mini window is a content window (`content.rs`) that starts top-level
 //! instead of as a child of the frame, with the row as Views widgets above
@@ -9,6 +11,8 @@
 //! reload. CEF never learns of that parent, so the window is attached again
 //! whenever it is shown (`keep_attached`). Linux cannot do this
 //! (`can_adopt_minis`): there the page is made again in a tab's window.
+
+use std::collections::HashMap;
 
 use cef::*;
 
@@ -24,7 +28,13 @@ pub(crate) struct MiniChrome {
     forward: LabelButton,
     address: Textfield,
     copy: LabelButton,
+    /// The profile the page runs in, before "Open in": hidden unless the
+    /// app names one (`set_mini_profiles`).
+    profile: LabelButton,
     open: LabelButton,
+    /// The space "Open in" names when it is one of the spaces offered: the
+    /// one a rule names for the page's site (`create_mini`).
+    home: Option<String>,
     /// Every button of the row with the icon it shows (none: text), for
     /// painting them again in another mode (`paint_mini_row`).
     buttons: Vec<(LabelButton, Option<Glyph>)>,
@@ -41,6 +51,25 @@ const ROW_HEIGHT: i32 = 42;
 const GRIP_WIDTH: i32 = 28;
 /// Width of the copy button, which lies over the field's right end (DIP).
 const COPY_WIDTH: i32 = 30;
+/// Width of the dot in the profile's colour before its name (DIP).
+const DOT: u16 = 8;
+/// Widest the profile's name gets, dot included: a longer one is cut off,
+/// so the address field and the buttons keep their room (DIP).
+const PROFILE_MAX_WIDTH: i32 = 160;
+/// The dot of a profile without a colour (the default profile until it is
+/// given one): grey that shows on the dark and the light row.
+const PLAIN_DOT: u32 = 0xFF8E_8E93;
+
+/// The profile a mini window's row names before "Open in"
+/// (`Engine::set_mini_profiles`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MiniProfile {
+    /// Its name, as the sidebar shows it.
+    pub name: String,
+    /// Its colour, `0xRRGGBB`; none for a profile without one.
+    pub color: Option<u32>,
+}
+
 /// Text on the row, and text of a button that cannot be used (ARGB).
 #[derive(Debug, Clone, Copy)]
 struct Ink {
@@ -143,9 +172,30 @@ fn show_address(field: &Textfield, url: &str) {
     field.select_range(Some(&Range { from: 0, to: 0 }));
 }
 
-/// "Open in <space>" for the space shown first.
-fn open_label(spaces: &[(String, String)]) -> String {
-    spaces.first().map_or_else(
+/// Show `profile` on `badge`, a dot in its colour and its name, or hide
+/// the badge for none.
+fn show_profile(badge: &LabelButton, profile: Option<&MiniProfile>) {
+    let view = View::from(badge);
+    let Some(profile) = profile else {
+        view.set_visible(0);
+        return;
+    };
+    let dot = profile.color.map_or(PLAIN_DOT, |rgb| 0xFF00_0000 | rgb);
+    badge.set_image(
+        ButtonState::NORMAL,
+        Glyph::Dot.image_on_disc(DOT, 0, dot).as_mut(),
+    );
+    badge.set_text(Some(&CefString::from(profile.name.as_str())));
+    let tip = t!("app.mini.profile", name = profile.name.as_str());
+    badge.set_tooltip_text(Some(&CefString::from(tip.as_str())));
+    view.set_visible(1);
+}
+
+/// "Open in <space>" for `home` when it is one of `spaces`, else for the
+/// space shown first.
+fn open_label(spaces: &[(String, String)], home: Option<&str>) -> String {
+    let named = home.and_then(|home| spaces.iter().find(|(id, _)| id == home));
+    named.or(spaces.first()).map_or_else(
         || t!("app.mini.open_as_tab").to_string(),
         |(_, title)| t!("app.mini.open_in", space = title),
     )
@@ -153,8 +203,15 @@ fn open_label(spaces: &[(String, String)]) -> String {
 
 impl MiniChrome {
     /// The row for mini window `id` on `background` (ARGB), its open button
-    /// naming the first of `spaces` (`(id, title)`).
-    fn new(id: ContentId, background: u32, spaces: &[(String, String)]) -> Option<Self> {
+    /// naming `home` or the first of `spaces` (`(id, title)`), after
+    /// `profile` when there is one.
+    fn new(
+        id: ContentId,
+        background: u32,
+        spaces: &[(String, String)],
+        home: Option<String>,
+        profile: Option<&MiniProfile>,
+    ) -> Option<Self> {
         let row = panel_create(Some(&mut RowDelegate::new(id)))?;
         row.set_background_color(background);
         let ink = ink(background);
@@ -223,10 +280,21 @@ impl MiniChrome {
         // The gap after the bar: the window is dragged by it.
         let grip = panel_create(Some(&mut Grip::new()))?;
         row.add_child_view(Some(&mut View::from(&grip)));
+        // Text with a dot, not something to press.
+        let badge =
+            label_button_create(Some(&mut ProfileBadge::new()), Some(&CefString::from("")))?;
+        badge.set_enabled_text_colors(ink.text);
+        badge.set_maximum_size(Some(&Size {
+            width: PROFILE_MAX_WIDTH,
+            height: 0,
+        }));
+        View::from(&badge).set_focusable(0);
+        show_profile(&badge, profile);
+        row.add_child_view(Some(&mut View::from(&badge)));
         let open = add(
             &row,
             Action::Open,
-            &open_label(spaces),
+            &open_label(spaces, home.as_deref()),
             t!("app.mini.open_as_tab_tip"),
         )?;
         let menu = menu_button_create(
@@ -244,6 +312,7 @@ impl MiniChrome {
             (forward.clone(), Some(Glyph::Forward)),
             (reload, Some(Glyph::Reload)),
             (copy.clone(), Some(Glyph::Link)),
+            (badge.clone(), None),
             (open.clone(), None),
             (LabelButton::from(&menu), Some(Glyph::Down)),
             (close, Some(Glyph::Close)),
@@ -254,7 +323,9 @@ impl MiniChrome {
             forward,
             address,
             copy,
+            profile: badge,
             open,
+            home,
             buttons,
             url: String::new(),
             edited: false,
@@ -284,21 +355,35 @@ pub(crate) fn pointer_screen_area() -> Rect {
 }
 
 impl Engine {
-    /// Open `url` in a new mini window in `profile`'s context. The window
-    /// comes to the front with the keyboard in the page. Returns the page's id.
-    pub fn create_mini(&self, url: &str, profile: Option<&crate::ContextProfile>) -> ContentId {
+    /// Open `url` in a new mini window in `profile`'s context, its "Open in"
+    /// naming space `home` rather than the first one offered
+    /// (`set_mini_spaces`). The window comes to the front with the keyboard
+    /// in the page. Returns the page's id.
+    pub fn create_mini(
+        &self,
+        url: &str,
+        profile: Option<&crate::ContextProfile>,
+        home: Option<&str>,
+    ) -> ContentId {
         // A pick from the quick search: the app stays in front.
         self.lock().quick_from_outside = false;
-        self.create_page(url, profile, true)
+        self.create_page(url, profile, true, home)
     }
 
     /// The row for new mini window `id`, in the current chrome colour.
     pub(crate) fn mini_chrome(&self, id: ContentId) -> Option<MiniChrome> {
-        let (background, spaces) = {
-            let inner = self.lock();
-            (inner.win.chrome_color, inner.mini_spaces.clone())
+        let (background, spaces, home, profile) = {
+            let mut inner = self.lock();
+            let home = inner.mini_homes.remove(&id);
+            let profile = inner.mini_profiles.get(&id).cloned();
+            (
+                inner.win.chrome_color,
+                inner.mini_spaces.clone(),
+                home,
+                profile,
+            )
         };
-        MiniChrome::new(id, background, &spaces)
+        MiniChrome::new(id, background, &spaces, home, profile.as_ref())
     }
 
     /// Where a new mini window goes: centred on the screen with the
@@ -348,23 +433,54 @@ impl Engine {
     }
 
     /// The spaces "Open in" offers, `(id, title)`, the one its button names
-    /// first. Open mini windows follow.
+    /// first, unless the window names its own (`create_mini`). Open mini
+    /// windows follow.
     pub fn set_mini_spaces(&self, spaces: Vec<(String, String)>) {
-        let (rows, label) = {
+        let rows = {
             let mut inner = self.lock();
             if inner.mini_spaces == spaces {
                 return;
             }
-            let label = open_label(&spaces);
-            inner.mini_spaces = spaces;
-            let rows: Vec<(Panel, LabelButton)> = (inner.contents.values())
+            let rows: Vec<(Panel, LabelButton, String)> = (inner.contents.values())
                 .filter_map(|c| c.mini.as_ref())
-                .map(|m| (m.row.clone(), m.open.clone()))
+                .map(|m| {
+                    (
+                        m.row.clone(),
+                        m.open.clone(),
+                        open_label(&spaces, m.home.as_deref()),
+                    )
+                })
                 .collect();
-            (rows, label)
+            inner.mini_spaces = spaces;
+            rows
         };
-        for (row, open) in rows {
+        for (row, open, label) in rows {
             open.set_text(Some(&CefString::from(label.as_str())));
+            View::from(&row).invalidate_layout();
+            row.layout();
+        }
+    }
+
+    /// The profile each mini window names before "Open in", by its page; a
+    /// window left out names none. Open windows follow, and a window made
+    /// later starts with its own.
+    pub fn set_mini_profiles(&self, profiles: HashMap<ContentId, MiniProfile>) {
+        let rows = {
+            let mut inner = self.lock();
+            if inner.mini_profiles == profiles {
+                return;
+            }
+            let rows: Vec<(Panel, LabelButton, Option<MiniProfile>)> = (inner.contents.iter())
+                .filter_map(|(id, c)| {
+                    let m = c.mini.as_ref()?;
+                    Some((m.row.clone(), m.profile.clone(), profiles.get(id).cloned()))
+                })
+                .collect();
+            inner.mini_profiles = profiles;
+            rows
+        };
+        for (row, badge, profile) in rows {
+            show_profile(&badge, profile.as_ref());
             View::from(&row).invalidate_layout();
             row.layout();
         }
@@ -523,7 +639,8 @@ impl Engine {
 
     /// Page window `id` was just shown: if it began as a mini window, make
     /// it the frame's child again (CEF knows it as a window of its own, so
-    /// hiding it lets go of the frame).
+    /// hiding it lets go of the frame). On Windows the windows it owns that
+    /// hid with it show again (`win::show_owned`).
     pub(crate) fn keep_attached(&self, id: ContentId, window: &Window) {
         let adopted = self.lock().contents.get(&id).is_some_and(|c| c.adopted);
         let frame = self.frame_window();
@@ -535,6 +652,8 @@ impl Engine {
         if let (true, Some(frame)) = (adopted, frame) {
             crate::win::attach_child(frame.window_handle(), window.window_handle());
         }
+        #[cfg(target_os = "windows")]
+        crate::win::show_owned(window.window_handle());
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         let _ = (adopted, frame, window);
     }
@@ -560,9 +679,11 @@ wrap_panel_delegate! {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
             Size { width: 320, height: ROW_HEIGHT }
         }
-        // A theme change resets the row's background: when the row comes
-        // into its window, and when light and dark change places
-        // (`Engine::set_chrome_color`).
+        // A theme change resets the row's background, and that of every
+        // view in it, to the theme's: when the row comes into its window, and
+        // when light and dark change places (`Engine::set_chrome_color`). The
+        // row takes the window's colour; so do its buttons (`MiniButton`),
+        // and its panels are see-through (`see_through`).
         fn on_theme_changed(&self, view: Option<&mut View>) {
             if let Some(view) = view {
                 Engine::global().paint_mini_row(self.id, view);
@@ -572,10 +693,35 @@ wrap_panel_delegate! {
     impl PanelDelegate {}
 }
 
-// The address bar's panel: nothing of its own.
+/// Clear the background a theme change gave `view`, one of the row's: the
+/// row's colour shows through it (`RowDelegate::on_theme_changed`).
+fn see_through(view: Option<&mut View>) {
+    if let Some(view) = view {
+        view.set_background_color(0);
+    }
+}
+
+// The profile before "Open in": see-through, and nothing happens on a press.
+wrap_button_delegate! {
+    struct ProfileBadge {}
+    impl ViewDelegate {
+        fn on_theme_changed(&self, view: Option<&mut View>) {
+            see_through(view);
+        }
+    }
+    impl ButtonDelegate {
+        fn on_button_pressed(&self, _button: Option<&mut Button>) {}
+    }
+}
+
+// The address bar's panel: see-through, nothing of its own.
 wrap_panel_delegate! {
     struct Bar {}
-    impl ViewDelegate {}
+    impl ViewDelegate {
+        fn on_theme_changed(&self, view: Option<&mut View>) {
+            see_through(view);
+        }
+    }
     impl PanelDelegate {}
 }
 
@@ -586,6 +732,9 @@ wrap_panel_delegate! {
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
             Size { width: GRIP_WIDTH, height: ROW_HEIGHT }
+        }
+        fn on_theme_changed(&self, view: Option<&mut View>) {
+            see_through(view);
         }
         fn on_layout_changed(&self, view: Option<&mut View>, new_bounds: Option<&Rect>) {
             let (Some(view), Some(bounds)) = (view, new_bounds) else { return };
@@ -667,12 +816,18 @@ wrap_button_delegate! {
         action: Action,
     }
     impl ViewDelegate {
-        // The copy button lies over the address field: it is see-through
-        // (a view's background is reset with the theme).
+        // The row's colour, not see-through: CEF takes the colour of the
+        // hover and press highlight from this background, and a clear one
+        // gives a clear highlight. The copy button lies over the address
+        // field's rounded end, which a square fill would cut off: it stays
+        // see-through.
         fn on_theme_changed(&self, view: Option<&mut View>) {
-            if let (Action::Copy, Some(view)) = (self.action, view) {
-                view.set_background_color(0);
-            }
+            let Some(view) = view else { return };
+            let background = match self.action {
+                Action::Copy => 0,
+                _ => Engine::global().lock().win.chrome_color,
+            };
+            view.set_background_color(background);
         }
     }
     impl ButtonDelegate {
@@ -699,7 +854,11 @@ wrap_menu_button_delegate! {
     struct SpaceMenuButton {
         id: ContentId,
     }
-    impl ViewDelegate {}
+    impl ViewDelegate {
+        fn on_theme_changed(&self, view: Option<&mut View>) {
+            see_through(view);
+        }
+    }
     impl ButtonDelegate {}
     impl MenuButtonDelegate {
         /// A menu of every space; a pick opens the page there.
@@ -741,7 +900,18 @@ wrap_menu_model_delegate! {
 
 #[cfg(test)]
 mod tests {
-    use super::shown_address;
+    use super::{open_label, shown_address};
+
+    #[test]
+    fn open_in_names_the_home_space_while_it_is_offered() {
+        let spaces = [
+            ("work".to_string(), "Work".to_string()),
+            ("reddit".to_string(), "Reddit".to_string()),
+        ];
+        assert!(open_label(&spaces, Some("reddit")).contains("Reddit"));
+        assert!(open_label(&spaces, None).contains("Work"));
+        assert!(open_label(&spaces, Some("gone")).contains("Work"));
+    }
 
     #[test]
     fn the_shown_address_drops_what_every_address_has() {

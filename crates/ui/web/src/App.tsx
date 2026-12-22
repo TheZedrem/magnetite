@@ -16,7 +16,7 @@ import { MediaBar, type MediaEntry } from "./MediaBar";
 import { NewMenu } from "./NewMenu";
 import { openMenuWindow } from "./menuWindow";
 import { ExtensionBar, PinnedExtensions } from "./PinnedExtensions";
-import { DeviceTabRow, FavoriteLists, NodeList, RenameInput, SplitRow, TabRow, countFolders, countTabs, dropAmongPinned, movedUnder, ProfileBadge, type RowContext } from "./Rows";
+import { DeviceTabRow, FavoriteLists, NodeList, RenameInput, SplitRow, TabRow, countFolders, countTabs, dropAmongPinned, movedUnder, otherProfile, ProfileBadge, type RowContext } from "./Rows";
 import { windowBackground } from "./backgrounds";
 import { IS_LINUX, IS_MAC, SLIM_ICON_PX, accentCss, applyAppearance, dockedSide, favoriteShows, keyLabel, lookOf, pageZoom, findTab, findTabInSpace, hostOf, onHoverDistance, onOpenArchive, onOpenBookmarks, onOpenDownloads, onOpenHistory, onRecord, send, splitIds, subscribe, type LibraryView, type SidebarNode, type Space, type SplitNode, type TabItem, type UiState } from "./bridge";
 import { IconPicker, SpaceIcon } from "./Glyphs";
@@ -66,6 +66,12 @@ export function App() {
   // A full-height view in place of the sidebar.
   const [panel, setPanel] = useState<LibraryView | null>(null);
   const closePanel = useCallback(() => setPanel(null), []);
+  // The profile the history view shows when one was picked (in the view, or Settings → Profiles' "Show history"),
+  // in place of the current space's; null: the space's. Dropped when the view goes.
+  const [historyProfile, setHistoryProfile] = useState<string | null>(null);
+  useEffect(() => {
+    if (panel !== "history") setHistoryProfile(null);
+  }, [panel]);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   // The space whose title is being edited (it shows once that space is active).
@@ -91,7 +97,14 @@ export function App() {
   useEffect(() => onOpenArchive(() => setPanel("archive")), []);
   useEffect(() => onOpenDownloads(() => setPanel("downloads")), []);
   useEffect(() => onOpenBookmarks(() => setPanel("bookmarks")), []);
-  useEffect(() => onOpenHistory(() => setPanel("history")), []);
+  useEffect(
+    () =>
+      onOpenHistory(({ profile }) => {
+        setHistoryProfile(profile ?? null);
+        setPanel("history");
+      }),
+    [],
+  );
   useEffect(() => onRecord(() => void record()), []);
   // The strip along the window's edge that brings the hidden sidebar out, while Settings' slider for it moves (points), and whether it shows.
   const [edge, setEdge] = useState({ points: 0, on: false });
@@ -278,9 +291,33 @@ export function App() {
   if (panel === "archive") return library(<ArchiveView count={state.archive_count} onClose={closePanel} />);
   if (panel === "downloads") return library(<DownloadsView onClose={closePanel} />);
   if (panel === "history") {
-    const privateProfile = isPrivate || state.sidebar.profiles.some((p) => p.id === space.profile_id && p.ephemeral);
-    const badge = spaceProfile && <ProfileBadge profiles={state.sidebar.profiles} profile={spaceProfile} />;
-    return library(<HistoryView key={space.profile_id} count={state.history_count} profile={space.profile_id} badge={badge} privateProfile={privateProfile} onClose={closePanel} />);
+    const lasting = state.sidebar.profiles.filter((p) => !p.ephemeral && !p.isolated);
+    // A picked profile that has since been deleted gives way to the space's.
+    const picked = lasting.find((p) => p.id === historyProfile);
+    // A space whose profile is gone shows the default profile's history, as the app does. Not
+    // the private space, whose profile the list leaves out: its view stays empty and can clear
+    // nothing.
+    const spaceHistory = isPrivate || state.sidebar.profiles.some((p) => p.id === space.profile_id)
+      ? space.profile_id
+      : (state.sidebar.profiles.find((p) => p.is_default)?.id ?? space.profile_id);
+    const shown = picked?.id ?? spaceHistory;
+    const privateProfile = !picked && (isPrivate || state.sidebar.profiles.some((p) => p.id === space.profile_id && p.ephemeral));
+    // The name only with more than one lasting profile, as beside the space's name.
+    const badgeProfile = lasting.length > 1 ? (picked ?? spaceProfile) : undefined;
+    const badge = badgeProfile && <ProfileBadge profiles={state.sidebar.profiles} profile={badgeProfile} title={(name) => t("library.history.profile_tip", { name })} />;
+    return library(
+      <HistoryView
+        key={shown}
+        count={state.history_counts[shown] ?? 0}
+        profile={shown}
+        picked={picked !== undefined}
+        badge={badge}
+        profiles={lasting}
+        onPick={setHistoryProfile}
+        privateProfile={privateProfile}
+        onClose={closePanel}
+      />,
+    );
   }
   if (panel === "bookmarks") return library(<BookmarksView state={state} onClose={closePanel} />);
 
@@ -346,6 +383,7 @@ export function App() {
         {state.peek ? (
           <div className="urlbar no-drag" data-peek>
             <span className="min-w-0 flex-1 truncate"><span className="text-[var(--muted)]">{t("sidebar.peek.label")} · </span>{state.peek.title || hostOf(state.peek.url)}</span>
+            <PeekProfile state={state} />
             <button className="h-6 shrink-0 rounded-md bg-ink/10 px-2 text-[12px] font-medium hover:bg-ink/15" title={`${t("sidebar.peek.keep_as_tab")} (${keyLabel("⌘O")})`} onClick={() => send({ cmd: "peek_to_tab" })}>{t("sidebar.peek.keep")}</button>
             <button className="ib sm shrink-0" title={t("sidebar.peek.open_in_split")} aria-label={t("sidebar.peek.open_in_split")} onClick={() => send({ cmd: "peek_to_split" })}><SplitIcon width={14} height={14} /></button>
             <button className="ib sm shrink-0" title={`${t("common.close")} (Esc)`} onClick={() => send({ cmd: "close_peek" })}><Close width={14} height={14} /></button>
@@ -463,6 +501,12 @@ export function App() {
       )}
     </div>
   );
+}
+
+/** In the peek's row, after its title: the profile the peek runs in, when it is not the active space's (`otherProfile`). */
+export function PeekProfile({ state }: { state: UiState }) {
+  const profile = state.peek && otherProfile(state, state.active_space, state.peek);
+  return profile ? <ProfileBadge profiles={state.sidebar.profiles} profile={profile} title={(name) => t("sidebar.tab_row.other_profile", { name })} /> : null;
 }
 
 /**

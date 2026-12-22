@@ -66,17 +66,19 @@ impl Engine {
     /// none) are held right now. `None` for keys without Cmd, Ctrl or
     /// Option. Chromium hands on no key-up of the key a shortcut took, so
     /// this is how the end of a round with the keys held (the tab
-    /// switcher) is seen: macOS is asked, elsewhere the modifiers of the
-    /// last key event count (`keys::note_modifiers`).
+    /// switcher) is seen: macOS and Windows are asked, on Linux the
+    /// modifiers of the last key event count (`keys::note_modifiers`).
     #[allow(clippy::unused_self)] // an Engine method like its siblings
     pub fn tab_switch_keys_held(&self) -> Option<bool> {
         use crate::keymap::Action;
         let keys = crate::keys::combo_of(Action::NextTab)
             .or_else(|| crate::keys::combo_of(Action::PrevTab))?;
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
         use crate::keys::modifiers_held;
         #[cfg(target_os = "macos")]
         use crate::mac::modifiers_held;
+        #[cfg(target_os = "windows")]
+        use crate::win::modifiers_held;
         (keys.primary || keys.ctrl || keys.alt)
             .then(|| modifiers_held(keys.primary, keys.ctrl, keys.alt))
     }
@@ -169,12 +171,13 @@ impl Engine {
         };
         let mut wd =
             OverlayWindowDelegate::new(view, bounds, radius, shadow, activate, slot, detached);
-        // The notification panel leaves the keyboard where it is, also
-        // while its window is made (`floatbar::show_quietly`).
-        if slot == Slot::Notifications {
-            crate::floatbar::create_quietly(&mut wd);
-        } else {
+        // An overlay that does not take the keyboard (the notification
+        // panel, the tab switcher, the split drop zones) leaves it where it
+        // is also while its window is made (`floatbar::show_quietly`).
+        if activate {
             window_create_top_level(Some(&mut wd));
+        } else {
+            crate::floatbar::create_quietly(&mut wd);
         }
         true
     }
@@ -285,6 +288,7 @@ wrap_window_delegate! {
             #[cfg(target_os = "macos")]
             {
                 crate::mac::mark_as_part(window.window_handle());
+                crate::mac::mark_as_own_ui(window.window_handle());
                 crate::mac::no_key_loop_focus(window.window_handle());
             }
             // A find bar whose page went while it was being made.
@@ -300,6 +304,13 @@ wrap_window_delegate! {
             // The quick search shows over other apps' windows too.
             if self.detached {
                 window.set_always_on_top(1);
+            }
+            // Windows activates a window that is shown: the tab switcher
+            // took the keyboard from an auto-closing web panel, which then
+            // closed with the round.
+            #[cfg(target_os = "windows")]
+            if !self.activate {
+                crate::win::keep_inactive(window.window_handle());
             }
             window.show();
             // Key window, so Esc reaches it and a click elsewhere cancels.

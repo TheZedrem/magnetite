@@ -48,3 +48,8 @@ know of the new parent and lets go of it when the window is hidden.
   the drop zones, the status pill, docking DevTools).
 - On other systems the row works as is; attaching to the frame needs the
   platform's equivalent of `addChildWindow:` (no-op today).
+- Linux takes option 3 (`Engine::can_adopt_minis`): a window made
+  top-level stays one there (under Wayland an `xdg_toplevel`), and Magnetite
+  CEF's `window-reparent.patch` moves only windows that began as children.
+  "Open in" closes the mini window and the tab loads its address again; a
+  `blob:` page, whose address may not load again, stays in its mini window.

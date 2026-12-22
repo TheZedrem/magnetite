@@ -17,8 +17,21 @@ const START_LOADS_AT_ONCE: usize = 3;
 /// The tabs loading at start: those still waiting, and the pages loading now.
 #[derive(Default)]
 pub(super) struct StartLoads {
+    /// This start loads them (`load_pinned_at_start` as saved when the app
+    /// started): a sync that arrives before the sidebar is ready does not
+    /// load pages nobody asked for this time.
+    on: bool,
     waiting: std::collections::VecDeque<String>,
     loading: Vec<ContentId>,
+}
+
+impl StartLoads {
+    pub(super) fn new(on: bool) -> Self {
+        Self {
+            on,
+            ..Self::default()
+        }
+    }
 }
 
 /// The list of the tabs `Ctrl+Tab` goes through (`Switcher.tsx`).
@@ -31,6 +44,20 @@ const SWITCHER_ROW: f64 = 40.0;
 const SWITCHER_DELAY_MS: i64 = 150;
 /// How often a round looks whether the modifier is still held.
 const SWITCHER_WATCH_MS: i64 = 30;
+
+/// What `end_tab` does with a tab.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum End {
+    /// `close_tab`: a Today tab goes to the archive, a pinned tab or a
+    /// favorite is unloaded and stays.
+    Close,
+    /// `unload_tab`: the page is unloaded and the tab keeps its row (one in
+    /// a split leaves it, as a pinned tab does when closed), and "Keep
+    /// active" ends.
+    Unload,
+    /// `remove_pinned` or `remove_favorite`.
+    Remove,
+}
 
 /// Drag and drop: put tab `id` at `index` of `section` (of space
 /// `space_id`); `folder` places it inside a pinned folder of that space.
@@ -419,6 +446,18 @@ impl MagnetiteApp {
     /// Make `tab_id` the active tab of its space (switching spaces if needed),
     /// creating its content window on first use.
     pub(super) fn activate_tab(&self, engine: &Engine, tab_id: &str) {
+        self.activate_tab_with(engine, tab_id, false);
+    }
+
+    /// The user chose `tab_id` (its row, `Cmd+1`…, `Ctrl+Tab`): as
+    /// `activate_tab`, and if another window shows that tab alone, it gets
+    /// this window's tab in exchange (`AppState::swap_front`). Tabs shown
+    /// for other reasons (a close, a space switch, an extension) only move.
+    pub(super) fn choose_tab(&self, engine: &Engine, tab_id: &str) {
+        self.activate_tab_with(engine, tab_id, true);
+    }
+
+    fn activate_tab_with(&self, engine: &Engine, tab_id: &str, swap: bool) {
         // A favorite that opens as a web panel never takes the page area.
         if self.with_state(|s| s.is_web_panel(tab_id)) {
             self.open_web_panel(engine, tab_id);
@@ -436,8 +475,7 @@ impl MagnetiteApp {
         let left = self.with_state(|s| s.take_private_space(&space_id));
         // Only where a page can move as it is: elsewhere the swapped page
         // would load again and lose what it had.
-        let swapped = engine
-            .can_move_pages()
+        let swapped = (swap && engine.can_move_pages())
             .then(|| self.with_state(|s| s.swap_front(tab_id)))
             .flatten();
 
@@ -504,7 +542,7 @@ impl MagnetiteApp {
     pub(super) fn cycle_tab(&self, engine: &Engine, forward: bool) {
         if self.with_state(|s| s.settings.tab_order) == TabOrder::Sidebar {
             if let Some(t) = self.with_state(|s| s.cycle_tab(forward)) {
-                self.activate_tab(engine, &t);
+                self.choose_tab(engine, &t);
             }
             return;
         }
@@ -580,7 +618,7 @@ impl MagnetiteApp {
         };
         engine.close_overlay();
         if let Some(tab) = chosen {
-            self.activate_tab(engine, &tab);
+            self.choose_tab(engine, &tab);
         }
     }
 
@@ -778,6 +816,11 @@ impl MagnetiteApp {
             // nothing: the active space must always exist.
             s.space(space_id)?;
             let target = s.tab_for_space(space_id);
+            // Nothing to show: a remembered tab that lives elsewhere now
+            // must not show here either.
+            if target.is_none() {
+                s.active_tab.remove(space_id);
+            }
             // Before activating the tab: a favorite belongs to no space and
             // opens in the active one.
             s.active_space = space_id.to_string();
@@ -785,9 +828,10 @@ impl MagnetiteApp {
         });
         match switched {
             Some(Some(tab)) => self.activate_tab(engine, &tab),
-            // A space without tabs: every page leaves the screen, the other
-            // pages of a split and a peek included (it waits with its tab).
-            // A round of `Ctrl+Tab` is over, as when a tab is chosen.
+            // No tab to show (`tab_for_space`): every page leaves the
+            // screen, the other pages of a split and a peek included (it
+            // waits with its tab). A round of `Ctrl+Tab` is over, as when a
+            // tab is chosen.
             Some(None) => {
                 if self.with_state(|s| s.switcher.take().is_some()) {
                     engine.close_overlay();
@@ -1108,9 +1152,9 @@ impl MagnetiteApp {
     }
 
     /// Open `url` from `source` as a new Today tab of the active space, in
-    /// the opener's `context` (profile id, `""` the default) when there is
-    /// one, so a page opened from a private or separate profile does not get
-    /// the space's cookies. A private opener's tab goes to the private space
+    /// `context` (profile id, `""` the default) when there is one, so a page
+    /// opened from a private or separate profile does not get the space's
+    /// cookies; for a link from another app, a favorite's own profile. A private opener's tab goes to the private space
     /// instead, and no other one into it (`open_tab_from`). Addresses the
     /// policy refuses are not opened.
     /// Returns the tab's id; internal pages are singletons and return the
@@ -1350,6 +1394,9 @@ impl MagnetiteApp {
     /// when Settings asks for it (`tabs_to_load_at_start`), up to
     /// `START_LOADS_AT_ONCE` at a time.
     pub(super) fn load_pinned(&self, engine: &Engine) {
+        if !lock(&self.start_loads).on {
+            return;
+        }
         let ids = self.with_state(|s| s.tabs_to_load_at_start());
         lock(&self.start_loads).waiting = ids.into();
         self.load_next_pinned(engine);
@@ -1460,7 +1507,16 @@ impl MagnetiteApp {
     /// pinned tab is unloaded and stays. A kept split (`kept_split`) closes
     /// as the one item it is: all its pages are unloaded, and it stays.
     pub(super) fn close_tab(&self, engine: &Engine, tab_id: &str) {
-        self.end_tab(engine, tab_id, false, &[]);
+        self.end_tab(engine, tab_id, End::Close, &[]);
+    }
+
+    /// Unload the page of tab `tab_id` and keep its row, also a Today
+    /// tab's: the hover button of a loaded Today tab with "Unload Today tabs
+    /// before archiving" on. If it was in front, only a tab whose page is
+    /// loaded takes its place (`tab_after_unload`). Otherwise as
+    /// `close_tab`.
+    pub(super) fn unload_tab(&self, engine: &Engine, tab_id: &str) {
+        self.end_tab(engine, tab_id, End::Unload, &[]);
     }
 
     /// Close the tabs `ids`, each as `close_tab` does, and forget what was
@@ -1485,7 +1541,7 @@ impl MagnetiteApp {
         for id in &closing {
             // A kept split closes as one: its other pages are gone already.
             if self.with_state(|s| s.find_tab(id).is_some()) {
-                self.end_tab(engine, id, false, &order);
+                self.end_tab(engine, id, End::Close, &order);
             }
         }
         self.with_state(|s| s.end_closing_together(&order));
@@ -1501,12 +1557,12 @@ impl MagnetiteApp {
 
     /// Remove pinned tab `tab_id` from its space: it goes to the archive at
     /// its pinned page (`archive_pinned`) and comes back from there as a
-    /// Today tab. The row's × and a middle click do this once its page is
-    /// unloaded at its pinned page; the context menu also while it is loaded.
+    /// Today tab. The context menu's "Remove from pinned tabs" and "Move to
+    /// bookmarks" do this; the row's button unpins an unloaded tab instead.
     pub(super) fn remove_pinned(&self, engine: &Engine, tab_id: &str) {
         // The row may be out of date: a sync can have made it a favorite.
         if self.with_state(|s| s.is_pinned_tab(tab_id)) {
-            self.end_tab(engine, tab_id, true, &[]);
+            self.end_tab(engine, tab_id, End::Remove, &[]);
         }
     }
 
@@ -1514,17 +1570,18 @@ impl MagnetiteApp {
     /// archive, or without a record if it runs in a private profile.
     pub(super) fn remove_favorite(&self, engine: &Engine, tab_id: &str) {
         if self.with_state(|s| s.is_favorite(tab_id)) {
-            self.end_tab(engine, tab_id, true, &[]);
+            self.end_tab(engine, tab_id, End::Remove, &[]);
             self.tell_settings_pages(engine);
         }
     }
 
-    /// `close_tab`, or with `remove` `remove_pinned` or `remove_favorite`;
-    /// the tab after it comes to the front if it was there. `with`: the tabs
-    /// closed in one go with it (`close_tabs`). None of them comes to the
-    /// front: a pinned one stays in its list when closed, and would load
-    /// again at once.
-    fn end_tab(&self, engine: &Engine, tab_id: &str, remove: bool, with: &[String]) {
+    /// `close_tab`, `unload_tab`, `remove_pinned` or `remove_favorite`, as
+    /// `end` says; the tab after it comes to the front if it was there.
+    /// `with`: the tabs closed in one go with it (`close_tabs`). None of them
+    /// comes to the front: a pinned one stays in its list when closed, and
+    /// would load again at once.
+    fn end_tab(&self, engine: &Engine, tab_id: &str, end: End, with: &[String]) {
+        let remove = end == End::Remove;
         // A removed tab leaves its kept split; the split's other pages stay.
         let kept_split = |s: &AppState| if remove { None } else { s.kept_split(tab_id) };
         // Closed by hand: it does not load by itself after all (`load_pinned`).
@@ -1533,7 +1590,7 @@ impl MagnetiteApp {
         lock(&self.start_loads)
             .waiting
             .retain(|id| !closed.contains(id));
-        let (contents, next, was_active, on_screen) = self.with_state(|s| {
+        let (contents, next, was_active, on_screen, round_over) = self.with_state(|s| {
             let kept = kept_split(s);
             let closing = kept.clone().unwrap_or_else(|| vec![tab_id.to_owned()]);
             let was_active = s
@@ -1541,36 +1598,37 @@ impl MagnetiteApp {
                 .is_some_and(|t| closing.iter().any(|c| c == t));
             let panes = s.visible_panes();
             let on_screen = panes.iter().any(|t| t == tab_id);
-            let order = s.visible_tab_ids();
-            let stays = |t: &&String| !closing.contains(t) && !with.contains(t);
-            let next = match order.iter().position(|t| t == tab_id) {
-                Some(p) => {
-                    (order[p..].iter().find(stays)).or_else(|| order[..p].iter().rev().find(stays))
-                }
-                // No row in this space (a favorite, or a page of another
-                // space in the split): another page on screen, else the
-                // space's first tab.
-                None => (panes.iter().find(stays)).or_else(|| order.iter().find(stays)),
-            }
-            .cloned();
+            // Never an unloaded pinned tab, and after an unload no unloaded
+            // tab at all: with none to go to, none is in front.
+            let next = if end == End::Unload {
+                s.tab_after_unload(tab_id, &closing)
+            } else {
+                s.tab_after_close(tab_id, &closing, with)
+            };
             // By where the tab is, not by its home page: a favorite, or
             // anything of a space that is not in Today.
             let is_pinned = s.find_tab(tab_id).is_some_and(|(space, _)| {
                 space.is_none_or(|sp| !sp.today.iter().any(|t| t.id == tab_id))
             });
-            let contents: Vec<ContentId> = if is_pinned && !remove {
+            let contents: Vec<ContentId> = if (is_pinned && !remove) || end == End::Unload {
                 // Pinned items and favorites stay; closing unloads them and
                 // sends them back to their pinned page, which they open at
                 // next time. One that shares a split with a Today tab leaves
-                // that split.
+                // that split. An unloaded Today tab stays too, with no home
+                // page to go back to.
                 if kept.is_none() {
                     s.split_remove(tab_id);
                 }
                 let unload = |s: &mut AppState, id: &String| {
-                    if let Some(t) = s.find_tab_mut(id)
-                        && let Some(home) = t.home_url.clone()
-                    {
-                        t.url = home;
+                    if let Some(t) = s.find_tab_mut(id) {
+                        if let Some(home) = t.home_url.clone() {
+                            t.url = home;
+                        }
+                        // Unloaded by hand, it sleeps: that ends "Keep
+                        // active", as archiving it does.
+                        if end == End::Unload {
+                            t.keep_active = false;
+                        }
                     }
                     s.detach_content(id)
                 };
@@ -1582,15 +1640,20 @@ impl MagnetiteApp {
             } else {
                 s.archive_tab(tab_id).into_iter().collect()
             };
-            // The closed tab is no longer in front: an unloaded pinned tab
-            // must not stay "active" and load again by itself, nor go to
-            // another window when the next tab is chosen (`swap_front`).
-            if was_active {
+            // Nothing to move on to: no tab is in front (an unloaded pinned
+            // tab must not stay "active" and load again by itself). A round
+            // of `Ctrl+Tab` is over, as when another tab comes to the front.
+            let none_in_front = was_active && next.is_none();
+            if none_in_front {
                 let space = s.active_space.clone();
                 s.active_tab.remove(&space);
             }
-            (contents, next, was_active, on_screen)
+            let round_over = none_in_front && s.switcher.take().is_some();
+            (contents, next, was_active, on_screen, round_over)
         });
+        if round_over {
+            engine.close_overlay();
+        }
         for c in contents {
             engine.close_content(c);
         }

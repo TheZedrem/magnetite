@@ -70,7 +70,10 @@ const CLOSED_TOGETHER_KEPT: usize = 20;
 
 impl AppState {
     /// The tab to show on switching to space `id`: the one last used there if
-    /// it is still in that space or a favorite, else the space's first tab.
+    /// it is still in that space or a favorite, else the space's first tab,
+    /// passing over pinned tabs whose page is not loaded (they would load
+    /// only to fill the space) and web panels (they take no page area).
+    /// `None`: the space shows no page.
     pub fn tab_for_space(&self, id: &str) -> Option<Id> {
         let space = self.space(id)?;
         self.active_tab
@@ -82,14 +85,16 @@ impl AppState {
             })
             .cloned()
             .or_else(|| {
-                space
-                    .pinned
-                    .iter()
+                let pinned = (space.pinned.iter())
                     .flat_map(SidebarNode::tabs)
-                    .chain(space.today.iter())
-                    .next()
-                    .map(|t| t.id.clone())
+                    .filter(|t| !t.panel && self.has_page(&t.id));
+                pinned.chain(&space.today).next().map(|t| t.id.clone())
             })
+    }
+
+    /// Whether tab `tab` has its page window (loaded or loading).
+    pub fn has_page(&self, tab: &str) -> bool {
+        (self.runtime.get(tab)).is_some_and(|r| r.content.is_some())
     }
 
     /// Take a tab's content window away (it will be recreated on demand);
@@ -305,23 +310,40 @@ impl AppState {
         Some(self.keep_page(p, &space))
     }
 
+    /// The spaces a mini window's "Open in" offers, `(id, title)`: the one
+    /// a kept page goes to without a space chosen (`keep_mini`) first, the
+    /// others in the sidebar's order. Not the private space: a page from
+    /// elsewhere would not be private there. While it is in front, the
+    /// space that stands in for it comes first.
+    pub fn mini_spaces(&self) -> Vec<(Id, String)> {
+        let mut spaces: Vec<(Id, String)> = (self.sidebar.spaces.iter())
+            .filter(|sp| !self.is_private_space(&sp.id))
+            .map(|sp| (sp.id.clone(), sp.title.clone()))
+            .collect();
+        let front = self.lasting_space(&self.active_space);
+        if let Some(i) = spaces.iter().position(|(id, _)| *id == front) {
+            spaces[..=i].rotate_right(1);
+        }
+        spaces
+    }
+
     /// Turn the mini window's page in window `content` into a Today tab of
-    /// space `space` (the active space if there is no such space), like a
-    /// kept peek. Returns the tab's id.
-    pub fn keep_mini(&mut self, content: ContentId, space: &str) -> Option<Id> {
+    /// space `space`, or when `None` of the one the window opened for
+    /// (`Peek::space`), like a kept peek. The active space takes it when
+    /// there is no such space. Returns the tab's id.
+    pub fn keep_mini(&mut self, content: ContentId, space: Option<&str>) -> Option<Id> {
         let pos = self.minis.iter().position(|m| m.content == content)?;
         let page = self.minis.remove(pos);
-        let space = if self.space(space).is_some() {
-            space
-        } else {
-            &self.active_space
-        };
-        let space = self.keep_space(&page.profile, space);
+        let space = (space.or(page.space.as_deref()))
+            .filter(|sp| self.space(sp).is_some())
+            .map_or_else(|| self.active_space.clone(), str::to_owned);
+        let space = self.keep_space(&page.profile, &space);
         Some(self.keep_page(page, &space))
     }
 
-    /// A new Today tab for `url`, opened by a page of profile `opener`
-    /// (none: by the user or another app) while the active space is in
+    /// A new Today tab for `url`, opened by a page of profile `opener` (or a
+    /// link from another app to a favorite's site, in its own profile; none:
+    /// by the user or another app) while the active space is in
     /// front. The tab runs in the opener's profile and stays on its side of
     /// the private space's border (`keep_space`): a private page's tab goes
     /// to the private space, also when another space is in front. None for
@@ -492,6 +514,50 @@ impl AppState {
             .chain(s.today.iter())
             .map(|t| t.id.clone())
             .collect()
+    }
+
+    /// The tab to bring to the front after closing `tab_id`, or `None` to
+    /// leave no tab in front.
+    ///
+    /// `closing` is what closes with `tab_id` (its kept split, else just
+    /// `tab_id`), `with` the other tabs closed at the same time: none of
+    /// them is chosen. Nor is a pinned tab or favorite whose page is not
+    /// loaded: it would load only to fill the space.
+    ///
+    /// From a sidebar row, the nearest row below that can be chosen, else
+    /// the nearest above, else another page on screen. From a tab with no
+    /// row (a favorite, or a page of another space in the split), another
+    /// page on screen, else the first row that can be chosen.
+    pub fn tab_after_close(&self, tab_id: &str, closing: &[Id], with: &[Id]) -> Option<Id> {
+        self.tab_after(tab_id, closing, with, true)
+    }
+
+    /// The tab to bring to the front after unloading `tab_id` (with
+    /// `closing`, as for `tab_after_close`) while its row stays: only a tab
+    /// whose page is loaded, a Today tab too, so that unloading one page
+    /// loads no other. `None` leaves no tab in front.
+    pub fn tab_after_unload(&self, tab_id: &str, closing: &[Id]) -> Option<Id> {
+        self.tab_after(tab_id, closing, &[], false)
+    }
+
+    /// `tab_after_close`, or with `wake_today` false `tab_after_unload`.
+    fn tab_after(&self, tab_id: &str, closing: &[Id], with: &[Id], wake_today: bool) -> Option<Id> {
+        let space = self.active_space();
+        let stays = |t: &&Id| {
+            !closing.contains(t)
+                && !with.contains(t)
+                && ((wake_today && space.today.iter().any(|x| &x.id == *t)) || self.has_page(t))
+        };
+        let order = self.visible_tab_ids();
+        let panes = self.visible_panes();
+        let on_screen = || panes.iter().find(stays);
+        match order.iter().position(|t| t == tab_id) {
+            Some(p) => (order[p..].iter().find(stays))
+                .or_else(|| order[..p].iter().rev().find(stays))
+                .or_else(on_screen),
+            None => on_screen().or_else(|| order.iter().find(stays)),
+        }
+        .cloned()
     }
 
     /// The tab `Ctrl+Tab` (`forward`) or `Ctrl+Shift+Tab` goes to: the next
@@ -816,14 +882,13 @@ impl AppState {
     }
 
     /// Close tab `id` into the archive. Tabs of private profiles just close
-    /// (nothing of them is kept), and so do Magnetite's own pages (Settings,
-    /// the welcome page): there is nothing in them to come back to. Returns
-    /// its page window, if it had one, for the caller to close.
+    /// (nothing of them is kept), and so do the pages `closes_unkept` names.
+    /// Returns its page window, if it had one, for the caller to close.
     pub fn archive_tab(&mut self, id: &str) -> Option<ContentId> {
         let private = self.is_private_tab(id);
         if let Some((mut tab, space)) = self.take_tab(id)
             && !private
-            && !tab.url.starts_with("magnetite://")
+            && !closes_unkept(&tab.url)
         {
             // It comes back as a Today tab, which has no home page (a pinned
             // tab gets here when its space is deleted), and as one that may
@@ -1121,6 +1186,13 @@ impl AppState {
     }
 }
 
+/// Pages whose tabs close without going to the archive: Magnetite's own
+/// (Settings, the welcome page) and extensions' pages. There is nothing in
+/// them to come back to. The sidebar's `closesUnkept` follows this.
+fn closes_unkept(url: &str) -> bool {
+    url.starts_with("magnetite://") || url.starts_with("chrome-extension://")
+}
+
 /// The tabs in `nodes` that a closed folder (one of `closed`) hides, also
 /// in folders within it, added to `out`.
 fn tabs_in_closed_folders<'a>(
@@ -1142,7 +1214,147 @@ fn tabs_in_closed_folders<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::testing::{state, tab};
+    use crate::state::testing::{loaded, state, tab};
+
+    #[test]
+    fn closing_the_last_today_tab_does_not_wake_an_unloaded_pinned_tab() {
+        let s = state();
+        let all: Vec<Id> = ["a", "b", "c"].map(String::from).into();
+        assert_eq!(s.tab_after_close("c", &["c".into()], &all), None);
+    }
+
+    #[test]
+    fn closing_the_last_today_tab_passes_an_unloaded_pinned_tab_for_a_loaded_one() {
+        // Rows: pinned p (loaded), q, then Today a, b, c.
+        let mut s = state();
+        s.sidebar.spaces[0].pinned.push(SidebarNode::Tab(tab("q")));
+        loaded(&mut s, "p");
+        let all: Vec<Id> = ["a", "b", "c"].map(String::from).into();
+        assert_eq!(
+            s.tab_after_close("c", &["c".into()], &all).as_deref(),
+            Some("p")
+        );
+    }
+
+    /// Split `first` | `second`.
+    fn pair(first: &str, second: &str) -> SplitNode<Id> {
+        let mut t = SplitNode::pane(first.to_string());
+        let side = magnetite_core::split::Side::Right;
+        t.insert(&first.to_string(), second.to_string(), side);
+        t
+    }
+
+    #[test]
+    fn unloading_the_tab_in_front_wakes_no_unloaded_today_tab() {
+        // Rows: pinned p, then Today a, b, c; b is unloaded by hand.
+        let mut s = state();
+        let after = |s: &AppState| s.tab_after_unload("b", &["b".into()]);
+        assert_eq!(after(&s), None, "no other page is loaded");
+        loaded(&mut s, "a");
+        assert_eq!(after(&s).as_deref(), Some("a"), "the loaded row above");
+        loaded(&mut s, "c");
+        assert_eq!(
+            after(&s).as_deref(),
+            Some("c"),
+            "the loaded row below first"
+        );
+        // Closing it would have woken c either way.
+        s.runtime.remove("c");
+        assert_eq!(
+            s.tab_after_close("b", &["b".into()], &[]).as_deref(),
+            Some("c")
+        );
+    }
+
+    #[test]
+    fn the_nearest_row_comes_before_a_loaded_pinned_tab() {
+        let mut s = state();
+        loaded(&mut s, "p");
+        let after = |s: &AppState, t: &str| s.tab_after_close(t, &[t.into()], &[]);
+        assert_eq!(after(&s, "c").as_deref(), Some("b"));
+        assert_eq!(after(&s, "a").as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn a_pinned_tab_whose_page_was_closed_is_not_open() {
+        // Unloaded, it keeps its runtime entry, without a page.
+        let mut s = state();
+        s.runtime
+            .insert("p".into(), crate::state::TabRuntime::default());
+        let all: Vec<Id> = ["a", "b", "c"].map(String::from).into();
+        assert_eq!(s.tab_after_close("c", &["c".into()], &all), None);
+    }
+
+    #[test]
+    fn closing_a_pinned_tab_skips_the_unloaded_pinned_tabs_beside_it() {
+        // Rows: pinned p, q, then Today a, b, c.
+        let mut s = state();
+        s.sidebar.spaces[0].pinned.push(SidebarNode::Tab(tab("q")));
+        let today: Vec<Id> = ["a", "b", "c"].map(String::from).into();
+        assert_eq!(
+            s.tab_after_close("p", &["p".into()], &[]).as_deref(),
+            Some("a")
+        );
+        assert_eq!(s.tab_after_close("q", &["q".into()], &today), None);
+        // Loaded, they come forward or back as any row does.
+        loaded(&mut s, "q");
+        assert_eq!(
+            s.tab_after_close("p", &["p".into()], &[]).as_deref(),
+            Some("q")
+        );
+        loaded(&mut s, "p");
+        assert_eq!(
+            s.tab_after_close("q", &["q".into()], &today).as_deref(),
+            Some("p")
+        );
+    }
+
+    #[test]
+    fn closing_the_last_today_tab_of_a_split_shows_its_other_page() {
+        // Split f | c, f a loaded favorite; a and b close with c.
+        let mut s = state();
+        crate::state::testing::favorite(&mut s, tab("f"));
+        loaded(&mut s, "f");
+        s.splits = vec![pair("f", "c")];
+        let space = s.active_space.clone();
+        s.active_tab.insert(space, "c".into());
+        let ab: Vec<Id> = ["a", "b"].map(String::from).into();
+        assert_eq!(
+            s.tab_after_close("c", &["c".into()], &ab).as_deref(),
+            Some("f")
+        );
+    }
+
+    #[test]
+    fn closing_a_kept_split_skips_all_its_pages() {
+        let s = state();
+        let ab: Vec<Id> = ["a", "b"].map(String::from).into();
+        let bc: Vec<Id> = ["b", "c"].map(String::from).into();
+        assert_eq!(s.tab_after_close("a", &ab, &[]).as_deref(), Some("c"));
+        assert_eq!(s.tab_after_close("b", &bc, &[]).as_deref(), Some("a"));
+        assert_eq!(s.tab_after_close("c", &bc, &["a".into()]), None);
+    }
+
+    #[test]
+    fn closing_a_favorite_goes_to_a_page_on_screen_else_the_first_open_row() {
+        let mut s = state();
+        crate::state::testing::favorite(&mut s, tab("f"));
+        let space = s.active_space.clone();
+        s.active_tab.insert(space, "f".into());
+        let f: Vec<Id> = vec!["f".into()];
+        // Alone on screen: the first row that is open, never unloaded p.
+        assert_eq!(s.tab_after_close("f", &f, &[]).as_deref(), Some("a"));
+        loaded(&mut s, "p");
+        assert_eq!(s.tab_after_close("f", &f, &[]).as_deref(), Some("p"));
+        // In a split, the other page on screen, before any row.
+        s.splits = vec![pair("f", "c")];
+        assert_eq!(s.tab_after_close("f", &f, &[]).as_deref(), Some("c"));
+        // That page closing too: back to the rows.
+        assert_eq!(
+            s.tab_after_close("f", &f, &["c".into()]).as_deref(),
+            Some("p")
+        );
+    }
 
     #[test]
     fn favorites_and_pinned_tabs_load_at_start_when_asked_but_not_panels_or_files() {
@@ -1421,6 +1633,7 @@ mod tests {
                 title: String::new(),
                 runtime: TabRuntime::default(),
                 profile,
+                space: None,
             },
         );
         s.set_page_title(5, "(4) Chat");
@@ -1483,6 +1696,30 @@ mod tests {
     }
 
     #[test]
+    fn switching_to_a_space_without_its_last_tab_wakes_no_unloaded_pinned_tab() {
+        let mut s = state();
+        let panel = TabItem {
+            panel: true,
+            ..tab("w")
+        };
+        s.sidebar.spaces.push(Space {
+            id: "two".into(),
+            pinned: [panel, tab("u"), tab("l")].map(SidebarNode::Tab).into(),
+            today: vec![],
+            ..s.sidebar.spaces[0].clone()
+        });
+        // A web panel takes no page area, loaded or not.
+        loaded(&mut s, "w");
+        assert_eq!(s.tab_for_space("two"), None, "no page");
+        loaded(&mut s, "l");
+        assert_eq!(s.tab_for_space("two").as_deref(), Some("l"));
+        s.sidebar.spaces[1].today = vec![tab("t")];
+        assert_eq!(s.tab_for_space("two").as_deref(), Some("l"), "pinned first");
+        s.runtime.remove("l");
+        assert_eq!(s.tab_for_space("two").as_deref(), Some("t"));
+    }
+
+    #[test]
     fn moving_a_space_counts_the_index_without_it() {
         let mut s = state();
         let first = s.active_space.clone();
@@ -1524,6 +1761,7 @@ mod tests {
                     ..TabRuntime::default()
                 },
                 profile: s.active_space().profile_id.clone(),
+                space: None,
             },
         );
         // Events of the peek's page go to the peek, not to a tab.
@@ -1553,6 +1791,7 @@ mod tests {
             title: String::new(),
             runtime: TabRuntime::default(),
             profile: String::new(),
+            space: None,
         };
         for (tab, content) in [("a", 1), ("b", 2), ("c", 3)] {
             s.runtime.entry(tab.into()).or_default().content = Some(content);
@@ -1605,6 +1844,7 @@ mod tests {
             title: String::new(),
             runtime: TabRuntime::default(),
             profile: peeked.clone(),
+            space: None,
         };
         s.peeks.insert(PeekOver::Tab(fav.clone()), peek);
         s.remove_favorite(&fav);
@@ -1622,6 +1862,39 @@ mod tests {
     }
 
     #[test]
+    fn open_in_names_the_space_a_kept_mini_window_goes_to_while_the_private_space_is_in_front() {
+        let mut s = state();
+        let first = s.active_space.clone();
+        s.sidebar.spaces.push(Space {
+            id: "work".into(),
+            pinned: vec![],
+            today: vec![],
+            ..s.sidebar.spaces[0].clone()
+        });
+        let ids =
+            |spaces: Vec<(Id, String)>| spaces.into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+        assert_eq!(ids(s.mini_spaces()), [first.clone(), "work".into()]);
+        let private = s.open_private_space(false);
+        s.active_space.clone_from(&private);
+        // The private space is not offered; the one that stands in for it comes first.
+        assert_eq!(ids(s.mini_spaces()), ["work".to_string(), first]);
+        let profile = s.sidebar.spaces[0].profile_id.clone();
+        s.minis = vec![Peek {
+            content: 7,
+            url: "https://example.org/7".into(),
+            title: "Mini".into(),
+            runtime: TabRuntime::default(),
+            profile,
+            space: None,
+        }];
+        let id = s.keep_mini(7, None).expect("a tab");
+        assert_eq!(
+            s.sidebar.spaces[1].today[0].id, id,
+            "kept in the space named first"
+        );
+    }
+
+    #[test]
     fn a_mini_window_becomes_a_tab_of_the_chosen_space_with_its_page() {
         let mut s = state();
         let first = s.active_space.clone();
@@ -1632,6 +1905,7 @@ mod tests {
             profile_id: "work-profile".into(),
             ..s.sidebar.spaces[0].clone()
         });
+        let profile = s.active_space().profile_id.clone();
         let page = |content| Peek {
             content,
             url: format!("https://example.org/{content}"),
@@ -1641,14 +1915,15 @@ mod tests {
                 loaded: true,
                 ..TabRuntime::default()
             },
-            profile: s.active_space().profile_id.clone(),
+            profile: profile.clone(),
+            space: None,
         };
         s.minis = vec![page(7), page(8)];
         // Events of a mini window's page go to it, not to a tab.
         s.page_runtime(8).expect("the mini window").can_go_back = true;
         assert!(s.runtime.values().all(|r| !r.can_go_back));
 
-        let id = s.keep_mini(8, "work").expect("a tab");
+        let id = s.keep_mini(8, Some("work")).expect("a tab");
         assert_eq!(s.minis.len(), 1, "the other mini window stays");
         assert_eq!(s.sidebar.spaces[1].today[0].id, id, "top of Today in work");
         let tab = &s.sidebar.spaces[1].today[0];
@@ -1662,11 +1937,38 @@ mod tests {
         assert!(s.runtime[&id].can_go_back && s.runtime[&id].content == Some(8));
 
         // A space that is gone: the active one takes it, in its own profile.
-        let id = s.keep_mini(7, "gone").expect("a tab");
+        let id = s.keep_mini(7, Some("gone")).expect("a tab");
         assert_eq!(s.sidebar.spaces[0].today[0].id, id);
         assert_eq!(s.sidebar.spaces[0].id, first);
         assert_eq!(s.find_tab(&id).unwrap().1.profile_id, None);
-        assert_eq!(s.keep_mini(7, &first), None, "no such mini window any more");
+        assert_eq!(
+            s.keep_mini(7, Some(&first)),
+            None,
+            "no such mini window any more"
+        );
+
+        // One opened for a rule's space goes there unless another is chosen.
+        s.minis = vec![
+            Peek {
+                space: Some("work".into()),
+                profile: "work-profile".into(),
+                ..page(9)
+            },
+            Peek {
+                space: Some("work".into()),
+                profile: "work-profile".into(),
+                ..page(10)
+            },
+        ];
+        let id = s.keep_mini(9, None).expect("a tab");
+        assert_eq!(s.sidebar.spaces[1].today[0].id, id, "in the rule's space");
+        assert_eq!(
+            s.find_tab(&id).unwrap().1.profile_id,
+            None,
+            "in that space's profile"
+        );
+        let id = s.keep_mini(10, Some(&first)).expect("a tab");
+        assert_eq!(s.sidebar.spaces[0].today[0].id, id, "in the chosen space");
     }
 
     #[test]
@@ -1760,13 +2062,15 @@ mod tests {
     }
 
     #[test]
-    fn magnetites_own_pages_close_without_a_trace() {
+    fn own_and_extension_pages_close_without_a_trace() {
         let mut s = state();
-        s.sidebar.spaces[0]
-            .today
-            .push(TabItem::new("w", "magnetite://ui/welcome", "Welcome"));
+        let today = &mut s.sidebar.spaces[0].today;
+        today.push(TabItem::new("w", "magnetite://ui/welcome", "Welcome"));
+        today.push(TabItem::new("x", "chrome-extension://abc/", "Options"));
         s.archive_tab("w");
+        s.archive_tab("x");
         assert!(s.find_tab("w").is_none());
+        assert!(s.find_tab("x").is_none());
         assert_eq!(s.archive.len(), 0);
     }
 

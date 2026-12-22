@@ -69,7 +69,7 @@
       "keys_none": "No keys go straight to this space.",
       "keys_change": "Change in Shortcuts",
       "links": "Links from other apps",
-      "links_set": "Open here for {sites}.",
+      "links_set": "Links to {sites} belong to this space.",
       "links_none": "No site's links are sent to this space.",
       "links_change": "Change in Links"
     },
@@ -141,6 +141,9 @@
       "colour_main_hint": "Choose a color by which to identify this profile, or none to keep it plain.",
       "used_by": "Assignments",
       "used_by_help": "The spaces and favorites assigned to this profile. To change an assignment, select the space or favorite you wish to reassign.",
+      "history": "History",
+      "history_hint": "The pages visited in this profile, in the sidebar.",
+      "show_history": "Show history",
       "delete": "Delete this profile",
       "delete_help": "Deleting this profile will erase all website data recorded in the profile from spaces and favorites previously assigned to it, and all extensions installed in the profile. Deletion is permanent, occurs when Magnetite is next launched, and cannot be undone.\n\nOnly profiles not in use may be deleted. If spaces or favorites are currently assigned, they must be reassigned or independently deleted to enable deletion here.",
       "delete_used": "Only a profile with nothing assigned to it can be deleted."
@@ -181,7 +184,10 @@
       "address_label": "The URL for the {name} favorite",
       "address_discard": "Discard",
       "address_discard_title": "Puts the saved address back (Esc)",
-      "address_save_title": "Saves the new address (Enter)"
+      "address_save_title": "Saves the new address (Enter)",
+      "only_hint": "Not synced: the favorite stays here, and devices that still sync it lose it with their next sync. With a profile of its own, it stays on them until you remove it there.",
+      "only_hint_profile": "Not synced: its profile stays on this device with a space kept here.",
+      "only_hint_private": "Not synced: a private favorite is kept only until Magnetite quits."
     },
     "columns": {
       "name": "Name",

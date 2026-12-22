@@ -72,10 +72,16 @@ fewer than four pages show.
   Today tabs. One of favorites only is a tile in their list (below).
 - While the split is on screen the row is lit and the focused page is
   highlighted.
-- Click a page to show the split with that page focused. × or a middle
-  click takes the page out of the split; the tab stays open. The page's
-  menu has "Remove from split view", "Separate all tabs" and, while the
-  split is on screen, "Even out sizes".
+- Click a page to show the split with that page focused. A page's hover
+  button and a middle click are those of its own row (`sidebar.md`): the
+  archive box archives a Today page, the minus unloads a pinned split as
+  one item, and once none of its pages is loaded the crossed-out pin
+  unpins it (an item a smart folder got from its source keeps the minus). With
+  "Unload Today tabs before archiving" on, a loaded Today page shows the
+  minus; unloaded, it leaves the split. A favorite in the split shows the
+  minus while its page is loaded. The page's menu has "Remove from split
+  view", which takes the page out of the split and keeps the tab open,
+  "Separate all tabs" and, while the split is on screen, "Even out sizes".
 - The row drags like a tab, from any of its pages: to another place in its
   list, to Pinned, a folder, Today or a favorites list. Its pages go along
   (below).

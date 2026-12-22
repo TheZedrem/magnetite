@@ -1,0 +1,111 @@
+{
+  "emulation": {
+    "title": "ページの表示条件",
+    "colours": "配色",
+    "system": "システムに合わせる",
+    "light": "ライト",
+    "dark": "ダーク",
+    "network": "ネットワーク",
+    "online": "オンライン",
+    "slow": "低速",
+    "offline": "オフライン",
+    "reduced_motion": "視覚効果を減らす",
+    "print": "印刷用スタイル",
+    "print_hint": "印刷時のレイアウトで表示",
+    "slow_cpu": "低速CPU",
+    "slow_cpu_hint": "処理速度を通常の4分の1に制限",
+    "no_cache": "キャッシュなし",
+    "no_cache_hint": "すべてのリクエストをサーバーに送信",
+    "show_as_is": "通常の条件で表示",
+    "labels": {
+      "dark": "ダーク",
+      "light": "ライト",
+      "reduced_motion": "視覚効果を減らす",
+      "print": "印刷",
+      "offline": "オフライン",
+      "slow_network": "低速回線",
+      "slow_cpu": "低速CPU",
+      "no_cache": "キャッシュなし",
+      "time_zone": "{place}の現地時間"
+    }
+  },
+  "time_zone": {
+    "title": "ページのタイムゾーン",
+    "this_computer": "このパソコンと同じ",
+    "places": {
+      "los_angeles": "ロサンゼルス",
+      "new_york": "ニューヨーク",
+      "sao_paulo": "サンパウロ",
+      "london": "ロンドン",
+      "berlin": "ベルリン",
+      "dubai": "ドバイ",
+      "kolkata": "コルカタ",
+      "shanghai": "上海",
+      "tokyo": "東京",
+      "sydney": "シドニー",
+      "auckland": "オークランド"
+    }
+  },
+  "bar": {
+    "waiting": "{address}の応答を待機中",
+    "waiting_hint": "このアドレスでサーバーが起動すると、自動的にページを読み込みます",
+    "serves": "{project}が{host}に配信中",
+    "picker": "要素を選択",
+    "console": "コンソール",
+    "console_errors_other": "コンソールに{count}件のエラー",
+    "console_errors_label_other": "コンソール（エラー{count}件）",
+    "network": "ネットワーク",
+    "shown_as": "現在の表示条件：{list}",
+    "show_as": "表示条件を変更…",
+    "show_as_label": "表示条件を変更",
+    "time_zone_on": "ページには{place}の現地時間（{zone}）が適用されています",
+    "time_zone_on_label": "タイムゾーン：{place}",
+    "time_zone": "ページのタイムゾーン…",
+    "time_zone_label": "ページのタイムゾーン",
+    "responsive": "レスポンシブ分割表示",
+    "responsive_start": "同じアドレスのスマートフォン表示を横に並べます",
+    "responsive_end": "レスポンシブ分割表示を終了し、スマートフォン表示を閉じます",
+    "capture_set": "表示パターンを一括撮影",
+    "capture_set_hint": "スマートフォン・タブレット・パソコンの各サイズをライトとダークの両方で撮影し、1枚の画像にまとめます",
+    "record": "ページを録画",
+    "record_hint": "ページを動画として録画します",
+    "record_end": "録画を終了（{elapsed}）",
+    "record_end_hint": "録画を終了し、動画をダウンロード先に保存します",
+    "clear": "サイトデータを消去して再読み込み",
+    "clear_hint": "このサイトのCookie、ストレージ、キャッシュ、サービスワーカーを消去してから再読み込みします",
+    "reload": "キャッシュを使わず再読み込み",
+    "reload_hint": "Cookieとストレージを保持し、キャッシュを使わずに再読み込みします"
+  },
+  "device": {
+    "window_title": "デバイス",
+    "responsive": "レスポンシブ",
+    "groups": {
+      "phones": "スマートフォン",
+      "tablets": "タブレット",
+      "computers": "パソコン"
+    },
+    "presets": {
+      "laptop": "ノートパソコン",
+      "desktop": "デスクトップ"
+    },
+    "dimensions": "画面サイズ",
+    "size_hint": "幅×高さ（CSSピクセル）",
+    "size_fixed_hint": "デバイスごとのサイズは固定です。「レスポンシブ」では自由に設定できます",
+    "width": "幅",
+    "height": "高さ",
+    "rotate": "回転",
+    "zoom": "ズーム",
+    "fit": "画面に合わせる",
+    "network": "ネットワーク",
+    "throttle": {
+      "none": "速度制限なし",
+      "fast4g": "高速4G",
+      "slow4g": "低速4G",
+      "offline": "オフライン"
+    },
+    "save_data_hint": "サイトに送信するSave-Dataヒント",
+    "save_data_on": "Save-Data：オン",
+    "save_data_off": "Save-Data：オフ",
+    "end": "デバイスモードを終了"
+  }
+}
