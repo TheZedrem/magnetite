@@ -94,9 +94,10 @@ Settings.
 
 - A click runs the extension's action for the page in front: the open peek,
   else the active tab (in a split, the focused page). Its popup opens a
-  little inside that page's upper corner on the sidebar's side, and acts on
-  that page: a password manager fills it, a blocker's switch applies to its
-  site.
+  little inside that page's upper corner on the side of its button: on the
+  sidebar's side, or with the top bar on at the right, below the top bar's
+  buttons. It acts on that page: a password manager fills it, a blocker's
+  switch applies to its site.
 - The popup is a small window of its own. Its title row, a slim strip with
   the extension's name on one line and a close button, shows above it
   while the pointer is over it (on Wayland always) and moves it (not on
