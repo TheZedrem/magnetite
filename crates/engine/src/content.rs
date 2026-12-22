@@ -737,7 +737,14 @@ impl Engine {
             return;
         };
         #[cfg(target_os = "linux")]
-        crate::panel_stack::keep_above(&window, None, reshown);
+        {
+            crate::panel_stack::keep_above(&window, None, reshown);
+            // Under Wayland the pages shown lie above the peek's buttons
+            // now: they are made again, on top (`update_peek_backdrop`).
+            if reshown && !crate::cef_app::runs_on_x11() {
+                self.drop_peek_window();
+            }
+        }
         #[cfg(not(target_os = "linux"))]
         {
             let _ = reshown;

@@ -1,11 +1,20 @@
 //! The peek's backdrop on Linux, as on macOS (`mac::show_peek_backdrop`):
-//! the windows behind the peek are dimmed, a click on them closes it, and a
-//! column of round buttons just right of it closes it, opens it as a tab or
-//! in split view. Like the web panel's close button (`panel_close.rs`) the
-//! dim and the buttons are overlay views of the windows behind the peek, not
-//! windows of their own: the window manager orders the page windows itself,
-//! and a window of ours would end up behind a page. A window's overlays
-//! stack in the order they were made, so the dims come before the buttons.
+//! a column of round buttons just right of the peek closes it, opens it as
+//! a tab or in split view, and under X11 the windows behind the peek are
+//! dimmed and a click on them closes it.
+//!
+//! - X11: like the web panel's close button (`panel_close.rs`) the dim and
+//!   the buttons are overlay views of the windows behind the peek, not
+//!   windows of their own: the window manager orders the page windows
+//!   itself, and a window of ours would end up behind a page. A window's
+//!   overlays stack in the order they were made, so the dims come before
+//!   the buttons.
+//! - Wayland: Chromium 160 draws a page over its window's overlay views, so
+//!   the buttons are a window of their own, a dark column beside the peek.
+//!   CEF makes no see-through windows, so there is no dim. Pages are
+//!   subsurfaces of the frame in the order they were shown
+//!   (`panel_stack.rs`): the column is made again after pages were shown.
+//!   TODO(wayland): dim again once overlay views show over pages.
 
 use cef::*;
 
@@ -59,6 +68,41 @@ impl Engine {
     /// both when there is none: call after the peek opened, moved or ended,
     /// and after the pages behind it moved.
     pub(crate) fn sync_peek_backdrop(&self) {
+        if crate::cef_app::runs_on_x11() {
+            self.sync_peek_overlays();
+        } else {
+            self.sync_peek_window();
+        }
+    }
+
+    /// Wayland: put the buttons' window beside the open peek, make it when
+    /// there is none, or close it when no peek is open.
+    fn sync_peek_window(&self) {
+        // Two statements: `page_window` locks again.
+        let peek = self.lock().win.peek;
+        let peek = peek.and_then(|id| Some((id, self.page_window(id)?.bounds())));
+        let Some((id, peek_bounds)) = peek else {
+            self.drop_peek_window();
+            return;
+        };
+        let bounds = column_bounds(&peek_bounds);
+        let held = self.lock().win.peek_window.clone();
+        match held.filter(|w| View::from(w).is_valid() != 0) {
+            Some(window) => window.set_bounds(Some(&bounds)),
+            None => crate::floatbar::create_quietly(&mut ColumnWindow::new(id, bounds)),
+        }
+    }
+
+    /// Wayland: close the buttons' window, if there is one.
+    pub(crate) fn drop_peek_window(&self) {
+        let window = self.lock().win.peek_window.take();
+        if let Some(window) = window {
+            window.close();
+        }
+    }
+
+    /// X11: the overlays over the windows behind the peek.
+    fn sync_peek_overlays(&self) {
         let peek = self.lock().win.peek;
         let behind = peek.map(|id| self.behind_peek(id)).unwrap_or_default();
         // The column's top left, on the screen, and the topmost window there.
@@ -211,7 +255,17 @@ fn dim_over(window: &Window) -> Option<OverlayController> {
 
 /// The buttons over `window`, from the top, hidden until placed.
 fn column_over(window: &Window) -> Vec<OverlayController> {
-    let mut overlays = Vec::new();
+    column()
+        .iter()
+        .filter_map(|button| {
+            window.add_overlay_view(Some(&mut View::from(button)), DockingMode::CUSTOM, 0)
+        })
+        .collect()
+}
+
+/// The buttons, from the top.
+fn column() -> Vec<LabelButton> {
+    let mut column = Vec::new();
     for (glyph, label, shortcut) in buttons() {
         let Some(button) = label_button_create(
             Some(&mut PeekButton::new(shortcut)),
@@ -231,13 +285,9 @@ fn column_over(window: &Window) -> Vec<OverlayController> {
         button.set_focusable(0);
         button.set_tooltip_text(Some(&CefString::from(label)));
         button.set_accessible_name(Some(&CefString::from(label)));
-        if let Some(overlay) =
-            window.add_overlay_view(Some(&mut View::from(&button)), DockingMode::CUSTOM, 0)
-        {
-            overlays.push(overlay);
-        }
+        column.push(button);
     }
-    overlays
+    column
 }
 
 /// Put button `i` of the column whose top left is screen point `at` into
@@ -253,12 +303,79 @@ fn place_button(overlay: &OverlayController, window: &Window, at: &Point, i: i32
     }));
 }
 
+/// Wayland: the screen bounds of the buttons' window beside the peek at
+/// `peek` (screen): the buttons one below the other, from the peek's top.
+fn column_bounds(peek: &Rect) -> Rect {
+    let side = i32::from(SIZE) + 2 * PAD;
+    let count = i32::try_from(buttons().len()).unwrap_or(0);
+    Rect {
+        x: peek.x + peek.width + GAP,
+        y: peek.y,
+        width: side,
+        height: count * side,
+    }
+}
+
 fn contains(b: &Rect, at: &Point) -> bool {
     (b.x..b.x + b.width).contains(&at.x) && (b.y..b.y + b.height).contains(&at.y)
 }
 
 fn same(a: &Window, b: &Window) -> bool {
     View::from(a).is_same(Some(&mut View::from(b))) != 0
+}
+
+// Wayland: the buttons' window of peek `peek`, first at `bounds` (screen).
+wrap_window_delegate! {
+    struct ColumnWindow {
+        peek: ContentId,
+        bounds: Rect,
+    }
+    impl ViewDelegate {}
+    impl PanelDelegate {}
+    impl WindowDelegate {
+        fn on_window_created(&self, window: Option<&mut Window>) {
+            let Some(window) = window else { return };
+            // Opaque, as CEF makes its windows: the discs' colour, so the
+            // column is one dark strip.
+            window.set_background_color(0xFF00_0000 | DISC);
+            window.set_to_box_layout(Some(&BoxLayoutSettings {
+                horizontal: 0,
+                ..Default::default()
+            }));
+            for button in column() {
+                window.add_child_view(Some(&mut View::from(&button)));
+            }
+            let engine = Engine::global();
+            engine.lock().win.peek_window = Some(window.clone());
+            crate::floatbar::show_quietly(window);
+            // The window system gave the shown window the keyboard.
+            if let Some((_, view)) = engine.content_handles(self.peek) {
+                view.request_focus();
+            }
+        }
+        fn on_window_destroyed(&self, window: Option<&mut Window>) {
+            let Some(window) = window else { return };
+            let mut inner = Engine::global().lock();
+            if inner.win.peek_window.as_ref().is_some_and(|w| same(w, window)) {
+                inner.win.peek_window = None;
+            }
+        }
+        fn parent_window(
+            &self,
+            _window: Option<&mut Window>,
+            _is_menu: Option<&mut ::std::os::raw::c_int>,
+            _can_activate_menu: Option<&mut ::std::os::raw::c_int>,
+        ) -> Option<Window> {
+            Engine::global().frame_window()
+        }
+        fn initial_bounds(&self, _window: Option<&mut Window>) -> Rect { self.bounds.clone() }
+        fn is_frameless(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { 1 }
+        fn with_standard_window_buttons(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { 0 }
+        fn can_close(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { 1 }
+        // Not key, yet clickable at once.
+        fn accepts_first_mouse(&self, _window: Option<&mut Window>) -> State { State::ENABLED }
+        fn window_runtime_style(&self) -> RuntimeStyle { RuntimeStyle::ALLOY }
+    }
 }
 
 wrap_button_delegate! {
