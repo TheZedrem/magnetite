@@ -1,0 +1,54 @@
+{
+  "version": "バージョン {version}",
+  "links": {
+    "website": "ウェブサイト",
+    "source": "ソースコード",
+    "release_notes": "リリースノート",
+    "report": "問題を報告",
+    "security": "セキュリティポリシー"
+  },
+  "project": {
+    "label": "プロジェクト",
+    "unpublished": "ソースコードはまだ公開されていません。公開後にリンクを掲載します。"
+  },
+  "licence": {
+    "label": "ライセンス",
+    "hint": "MagnetiteはEuropean Union Public Licence 1.2（EUPL 1.2）に基づいて提供され、自由に使用、研究、共有、改変できます。改変した内容を共有する場合も同じライセンスが適用されます。MagnetiteにはChromium Embedded Frameworkなど、別のライセンスで提供されるオープンソースソフトウェアが含まれています。それらにはEUPLとは独立して、それぞれのライセンスが適用されます。本ソフトウェアはLGPLv2.1に基づくFFmpegのコードを使用しています。Magnetiteに含まれるオープンソースソフトウェアの一覧、各ライセンス、および各ソースコードをMagnetiteとは別に入手する方法は、「オープンソースライセンス」をご覧ください。Chromium Embedded Frameworkに含まれるオープンソースソフトウェアの一覧は、「Chromiumのライセンス」をご覧ください。",
+    "eupl": "EUPL 1.2 ライセンス",
+    "open_source": "オープンソースライセンス",
+    "chromium": "Chromiumのライセンス"
+  },
+  "copyright": "© Magnetite 貢献者",
+  "updates": {
+    "label": "更新",
+    "idle": "まだ確認していません。",
+    "unavailable": "このビルドにはリリース鍵がなく、自動更新できません。更新版は <link:website>www.magnetitebrowser.org</link> から入手できます。",
+    "system": "Magnetiteの更新はシステムまたはパッケージマネージャーが管理しています。新しいバージョンがインストールされると、再起動を案内します。",
+    "checking": "確認中…",
+    "up_to_date": "Magnetiteは最新版です。前回の確認：{when}",
+    "available": "Magnetite {version} を利用できます。",
+    "system_update": "Magnetite {version} を利用できます。システムまたはパッケージマネージャーがインストールします。",
+    "installing": "{version} をインストール中です。準備が整うとMagnetiteが再起動します。",
+    "check_failed": "前回の確認に失敗しました：{error}",
+    "install_failed": "更新をインストールできませんでした：{error}",
+    "whats_new": "新機能",
+    "restart": "再起動して更新",
+    "download": "ダウンロード",
+    "how_to": "更新方法",
+    "check_now": "今すぐ確認",
+    "auto": "更新を自動で確認",
+    "auto_hint": "起動時と、その後は実行中に5時間ごとに新しいリリースを確認します。",
+    "auto_hint_help": "MagnetiteはプロジェクトのGitHubページに問い合わせます。接続自体に必要な情報を除き、個人を識別する情報は送信しません。インストール前には、必ずプロジェクトのリリース鍵による有効な署名を確認します。"
+  },
+  "system_dialog": {
+    "title": "Magnetite {version} を利用できます",
+    "centre": "{centre} がシステムの他の更新と一緒にインストールします。",
+    "no_centre": "システムの他の更新と一緒にインストールされます。",
+    "again": "まだ一覧に表示されていない場合は、もう一度確認してください。",
+    "open": "{centre} を開く",
+    "or_terminal": "または、ターミナルで実行：",
+    "terminal": "ターミナルで実行：",
+    "copy_failed": "コマンドをコピーできませんでした。手動で選択してコピーしてください。",
+    "restart": "インストールが完了すると、Magnetiteが再起動を案内します。"
+  }
+}

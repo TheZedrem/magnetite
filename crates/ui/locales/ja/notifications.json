@@ -1,0 +1,52 @@
+{
+  "title": "通知",
+  "prompt": {
+    "wants_to": "{site} が次の許可を求めています",
+    "block": "ブロック",
+    "allow": "許可",
+    "ask_later": "後で確認",
+    "kinds": {
+      "camera": "カメラを使用する",
+      "camera_control": "カメラの向きを操作する",
+      "microphone": "マイクを使用する",
+      "location": "位置情報を取得する",
+      "notifications": "通知を表示する",
+      "clipboard": "コピーしたテキストや画像を読み取る",
+      "downloads": "複数のファイルをダウンロードする",
+      "midi": "MIDIデバイスを操作する",
+      "fonts": "このコンピューターのフォントを使用する",
+      "idle": "このコンピューターを使用中かどうかを確認する",
+      "windows": "すべてのディスプレイにウィンドウを配置する",
+      "local_network": "ローカルネットワーク上のデバイスに接続する",
+      "sensors": "モーションセンサーを使用する",
+      "storage_access": "このサイトで自身のCookieを使用する",
+      "links": "特定の種類のリンクを開く",
+      "keyboard_lock": "キーボード入力を占有する",
+      "pointer_lock": "マウスポインターを固定する",
+      "other": "その他の機能を使用する"
+    }
+  },
+  "download": {
+    "canceled": "ダウンロードをキャンセルしました",
+    "failed": "ダウンロードに失敗しました",
+    "progress": "{total} 中 {received}",
+    "so_far": "{received} 受信済み",
+    "paused": "一時停止中 · {progress}",
+    "missing": "移動または削除されました",
+    "done": "ダウンロード済み · {size}",
+    "dismiss": "{name} の通知を閉じる"
+  },
+  "update": {
+    "not_installed": "アップデートはインストールされませんでした",
+    "download": "ダウンロード",
+    "dismiss": "閉じる",
+    "installing": "Magnetite {version} をインストールしています…",
+    "installing_detail": "準備ができるとMagnetiteが再起動します。プライベートスペース以外のタブは保持されます。",
+    "available": "Magnetite {version} を利用できます",
+    "restart_detail": "再起動すると更新が適用されます。プライベートスペース以外のタブは保持されます。",
+    "download_detail": "リリースページからダウンロードしてください。",
+    "restart": "再起動して更新",
+    "whats_new": "更新内容",
+    "later": "後で"
+  }
+}

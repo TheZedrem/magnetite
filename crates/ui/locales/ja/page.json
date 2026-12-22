@@ -1,0 +1,196 @@
+{
+  "top_bar": {
+    "hide_sidebar": "サイドバーを隠す",
+    "show_sidebar": "サイドバーを表示",
+    "back": "戻る（{keys}）",
+    "forward": "進む（{keys}）",
+    "reload": "再読み込み（{keys}）",
+    "peek": "<muted>プレビュー · </muted>{title}",
+    "keep": "残す",
+    "keep_title": "タブとして残す（{keys}）",
+    "open_split": "分割表示で開く",
+    "close_peek": "閉じる（Esc）",
+    "minimize": "最小化",
+    "maximize": "最大化"
+  },
+  "site_state": {
+    "camera_and_microphone": "カメラとマイクを使用中",
+    "camera": "カメラを使用中",
+    "microphone": "マイクを使用中",
+    "shared": "このタブを共有中",
+    "cert_problem": "証明書に問題があります",
+    "not_encrypted": "暗号化されていません",
+    "zoom": "ズーム {percent}%",
+    "muted": "ミュート中"
+  },
+  "address": {
+    "empty": "検索またはアドレスを入力",
+    "site_controls": "サイトの設定",
+    "site_controls_with": "サイトの設定：{states}",
+    "label": "アドレス：{url}。編集{keys}",
+    "copy_link_label": "リンクをコピー{keys}。右クリックでその他の操作を表示します。",
+    "copy_original_short": "元のリンクをコピー"
+  },
+  "copy_menu": {
+    "link": "リンクをコピー",
+    "original": "元のリンクをコピー",
+    "markdown": "Markdown形式でコピー"
+  },
+  "copy_status": {
+    "failed": "コピーできませんでした",
+    "original": "元のリンクをコピーしました",
+    "markdown": "Markdown形式でコピーしました",
+    "removed_other": "トラッカーを{count}件削除してコピーしました"
+  },
+  "site_panel": {
+    "label": "{host} のサイト設定",
+    "profile": "プロフィール：{name}",
+    "connection": {
+      "magnetite_page": "Magnetiteのページ",
+      "local_file": "ローカルファイル",
+      "encrypted": "暗号化された接続",
+      "unavailable": "利用できません"
+    },
+    "tools": {
+      "capture": "スクリーンショット",
+      "share": "共有",
+      "user_code": "ユーザースクリプトとスタイル",
+      "user_code_hint": "{host} に適用する独自のCSSとJavaScript",
+      "devtools": "開発者ツール"
+    },
+    "system_engine": {
+      "note": "このページはシステム標準のウェブエンジンで表示しています。拡張機能による読み取りや自動入力、広告ブロック、Global Privacy Control、開発者ツールは使えません。ログイン状態は他のページと共有されません。",
+      "note_named": "このページは {engine}（{about}）で表示しています。拡張機能による読み取りや自動入力、広告ブロック、Global Privacy Control、開発者ツールは使えません。ログイン状態は他のページと共有されません。",
+      "open_in": "{engine} で開く",
+      "open_switch": "このサイトを {engine} で開く",
+      "open_hint": "{site} 全体に適用します。保護された動画を再生できる {engine}（{about}）で開きます。拡張機能による読み取り・自動入力と広告ブロックは使えず、ログインし直す必要があります。ページを再読み込みします。",
+      "always": "動画再生のため常に使用"
+    },
+    "permissions": {
+      "title": "権限",
+      "none": "このサイトはまだ権限を要求していません。",
+      "via": "{host} 経由",
+      "allow": "許可",
+      "ask": "毎回確認",
+      "block": "ブロック",
+      "kinds": {
+        "camera": "カメラ",
+        "microphone": "マイク",
+        "location": "位置情報",
+        "notifications": "通知",
+        "popups": "ポップアップとリダイレクト",
+        "clipboard": "クリップボード"
+      }
+    },
+    "this_site": "このサイト",
+    "zoom": "ズーム",
+    "zoom_out": "縮小",
+    "zoom_in": "拡大",
+    "zoom_reset_label": "ズームを {percent}% に戻す",
+    "zoom_reset_title": "{percent}% に戻す",
+    "mute": "タブをミュート",
+    "unmute": "タブのミュートを解除",
+    "block_ads": {
+      "label": "広告をブロック",
+      "switch": "このサイトの広告をブロック",
+      "hint": "{site} 全体に適用し、ページを再読み込みします。"
+    },
+    "third_party_cookies": {
+      "label": "サードパーティCookieを許可",
+      "switch": "このサイトでサードパーティCookieを許可",
+      "hint": "{site} の全ページで他のサイトのCookieを使用できるようにします。一部のウェブアプリで必要です。ページを再読み込みします。"
+    },
+    "site_shortcuts": {
+      "label": "サイトのショートカットを優先",
+      "switch": "このサイトのショートカットを優先する",
+      "hint": "{site} 全体に適用します。サイトが使用しないキーに限り、Magnetiteのショートカットが動作します。タブやスペースを選ぶ数字キーは引き続きMagnetiteが使用します。"
+    },
+    "dev_mode": {
+      "label": "開発者モード",
+      "hint": "このサイトの開発者バー、タブの警告枠、コンソールエラー件数を表示します",
+      "always_local": "このコンピューター上では常に有効",
+      "on_for_domain": "このドメインで有効"
+    },
+    "clear_data": {
+      "button": "Cookieとサイトストレージを削除…",
+      "working": "削除中…",
+      "confirm": "<b>{domain}</b> とそのサブドメインのCookie、および次のサイトストレージを削除します：",
+      "confirm_profile": "プロフィール「<b>{profile}</b>」の <b>{domain}</b> とそのサブドメインのCookie、および次のサイトストレージを削除します：",
+      "signed_out": "ログアウトされます。今回開いていないサイト部分のストレージは残ることがあります。",
+      "clear": "削除",
+      "nothing": "削除するデータはありません。この操作はウェブサイトでのみ使用できます。",
+      "moved": "ページが {domain} から移動したため、何も削除しませんでした。",
+      "cookies": "Cookie：{removed}件削除",
+      "cookies_failed": "Cookieを削除できませんでした",
+      "storage_other": "ストレージ：{count}件のオリジンのうち{done}件を削除",
+      "retry": "再試行"
+    }
+  },
+  "capture": {
+    "window_title": "スクリーンショット",
+    "click_element": "要素をクリック",
+    "element_off": "要素を選択できません",
+    "element_off_hint": "画面を固定する際にページが移動したため、今回は要素を選べません",
+    "drag_region": "ドラッグして範囲を選択",
+    "visible": "表示中の範囲",
+    "full_page": "ページ全体",
+    "padding_on": "余白あり",
+    "padding_off": "余白なし",
+    "context_on": "要素情報あり",
+    "context_off": "要素情報なし",
+    "context_hint": "画像ファイルと一緒に、要素のセレクター、マークアップ、スタイルもテキストでコピーします。不具合報告やコーディングエージェントへの共有に使えます。"
+  },
+  "capture_toast": {
+    "busy": "{what}を撮影中…",
+    "failed": "撮影できませんでした：{error}",
+    "dismiss": "閉じる",
+    "dismiss_capture": "スクリーンショットを閉じる",
+    "label": "スクリーンショット、{width}×{height}ピクセル",
+    "cut_at": "サイズ上限のため {px} px で切り取りました",
+    "save": "保存…",
+    "share": "共有…",
+    "retake": "撮り直す",
+    "context_copied": "画像ファイルと一緒に要素情報をテキストでコピーしました",
+    "copy_failed": "コピーできませんでした",
+    "saved_as": "「{name}」として保存しました",
+    "recording_saved": "録画をダウンロードフォルダーに保存しました",
+    "copy_file": "ファイルをコピー"
+  },
+  "empty": {
+    "hint": "{keys} でタブを開く",
+    "close_panel": "パネルを閉じる"
+  },
+  "shared": {
+    "title": "共有フォルダー",
+    "add": "サイドバーに追加",
+    "added": "追加済み",
+    "summary_other": "{count}個のタブがあります。自分で開くまで、どのタブも開きません。",
+    "unreadable": "このリンクを読み取れませんでした",
+    "unreadable_hint": "リンクが途中で切れている可能性があります。送信元に再送を依頼してください。"
+  },
+  "licenses": {
+    "title": "ライセンス",
+    "notices": "オープンソースライセンス",
+    "chromium": "Chromiumのライセンス"
+  },
+  "find": {
+    "title": "ページ内検索",
+    "placeholder": "ページ内検索",
+    "matches": "{active}/{total}",
+    "matches_capped": "{active}/{total}+",
+    "invalid": "無効なパターン",
+    "match_case": "大文字と小文字を区別",
+    "whole_word": "単語単位で一致",
+    "diacritics": "発音区別符号を区別（é、ü、ñ など）",
+    "regex": "正規表現を使用",
+    "previous": "前の一致箇所（{keys}）",
+    "next": "次の一致箇所（{keys}）",
+    "close": "閉じる（Esc）"
+  },
+  "cookie_bar": {
+    "text": "サードパーティCookieをブロックしていると、{site} が正しく動作しない場合があります。",
+    "allow": "このサイトで許可",
+    "hint": "このサイトが他のサイトのCookieを使用できるようにします。一部のウェブアプリではログインや通話に必要です。許可はサイト設定または「設定」→「データとプライバシー」で取り消せます。",
+    "close": "閉じる。再起動すると、このサイトについて再度確認します。"
+  }
+}

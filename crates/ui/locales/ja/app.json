@@ -1,0 +1,281 @@
+{
+  "mini": {
+    "back": "戻る",
+    "forward": "進む",
+    "reload": "再読み込み",
+    "address": "アドレス",
+    "address_placeholder": "検索またはURLを入力",
+    "copy_link": "リンクをコピー",
+    "open_as_tab": "タブとして開く",
+    "open_as_tab_tip": "タブとして開く（⌘O）",
+    "open_in": "「{space}」で開く",
+    "other_space": "別のスペースで開く",
+    "profile": "プロフィール「{name}」で実行中",
+    "close": "閉じる（⌘W）"
+  },
+  "peek": {
+    "close": "閉じる（Esc）",
+    "open_as_tab": "タブとして開く（Ctrl+O）",
+    "open_as_tab_mac": "タブとして開く（⌘O）",
+    "split": "分割表示で開く",
+    "open_link": "リンクをプレビューで開く",
+    "open_image": "画像をプレビューで開く",
+    "search": "プレビューで検索"
+  },
+  "isolated": {
+    "open_link": "リンクを分離タブで開く"
+  },
+  "page_menu": {
+    "search_for": "{engine} で「{text}」を検索",
+    "copy_link_text": "リンクのテキストをコピー",
+    "open_image_new_window": "画像を新しいウィンドウで開く"
+  },
+  "panel": {
+    "close": "パネルを閉じる"
+  },
+  "window_buttons": {
+    "minimize": "最小化",
+    "maximize": "最大化または元のサイズに戻す"
+  },
+  "pip": {
+    "back_to_tab": "タブに戻る",
+    "minimize": "最小化",
+    "back": "15秒戻る",
+    "play": "再生",
+    "pause": "一時停止",
+    "forward": "15秒進む"
+  },
+  "quit_hint": "もう一度 ⌘Q を押すと終了します",
+  "devtools": {
+    "dock_side": "ドッキング位置",
+    "separate": "別のウィンドウ",
+    "dock_bottom": "下にドッキング",
+    "dock_right": "右にドッキング",
+    "close": "開発者ツールを閉じる",
+    "device_toolbar": "デバイスツールバーの表示を切り替え"
+  },
+  "shortcuts": {
+    "not_keys": "キーの組み合わせとして認識できません：{keys}",
+    "needs_modifier": "Ctrl または Alt と組み合わせるか、ファンクションキーを指定してください。",
+    "needs_modifier_mac": "⌘、⌃、⌥ のいずれかと組み合わせるか、ファンクションキーを指定してください。",
+    "fixed": "このキーは「{what}」に割り当てられており、変更できません。",
+    "taken": {
+      "keep_peek": "プレビューをタブとして残す",
+      "quit": "終了",
+      "app_switcher": "システムのアプリ切り替え",
+      "system_search": "システムの検索",
+      "close_window": "ウィンドウを閉じる",
+      "tab_by_place": "位置を指定してタブを選択",
+      "space_by_place": "位置を指定してスペースを選択"
+    }
+  },
+  "system_engine": {
+    "webkit_about": "Mac標準のウェブエンジン",
+    "webview2_about": "Windowsに付属するMicrosoft Edgeのエンジン",
+    "stores_unreadable": "{engine} のデータストア一覧を読み取れませんでした。",
+    "moved": "{site} で保護された動画を再生できなかったため、今後は {engine} で開きます。",
+    "set_in_settings": "このサイトは {engine} で開く設定です。「設定」→「保護された動画」で変更できます。",
+    "list_full": "すでに上限の{max}件に達しています。先に「設定」→「保護された動画」でサイトを1件削除してください。"
+  },
+  "screen_share": {
+    "tab_hint": "このプロフィールで読み込み済みのタブだけが表示されます。"
+  },
+  "names": {
+    "first_space": "個人用",
+    "private": "プライベート",
+    "private_profile": "{name}（プライベート）",
+    "isolated": "分離タブ",
+    "isolated_for": "分離タブ：{title}",
+    "new_space": "新しいスペース",
+    "new_folder": "新しいフォルダー",
+    "new_profile": "新しいプロフィール",
+    "shared_folder": "共有フォルダー",
+    "favorites": "お気に入り",
+    "pull_requests": "プルリクエスト",
+    "merge_requests": "マージリクエスト",
+    "issues": "課題"
+  },
+  "pages": {
+    "welcome": "ようこそ",
+    "downloads": "ダウンロード"
+  },
+  "files": {
+    "capture": "Magnetite スクリーンショット {date} {time}",
+    "recording": "Magnetite 録画 {date} {time}"
+  },
+  "capture": {
+    "full_page": "ページ全体",
+    "set": "3つのサイズのライト表示とダーク表示",
+    "not_visible": "ページが表示されていません",
+    "too_large": "ページが大きすぎて撮影できません",
+    "video_cut": "動画を最後まで書き込めませんでした（{name}）",
+    "nothing_recorded": "ページに録画できる内容がありませんでした"
+  },
+  "notices": {
+    "folder_link_copied": "フォルダーへのリンクをコピーしました",
+    "copy_failed": "コピーできませんでした",
+    "isolated_not_moved": "Cookieを読み取れなかったため、このタブのデータを引き継げませんでした。変更はありません。",
+    "added": "「{title}」を追加しました",
+    "link_copied": "リンクをコピーしました",
+    "file_copied": "ファイルをコピーしました",
+    "path_copied": "パスをコピーしました",
+    "file_gone": "ファイルは移動または削除されました。",
+    "show_file_failed": "ファイルを表示できませんでした",
+    "copy_file_failed": "ファイルをコピーできませんでした",
+    "trash_failed": "ファイルをゴミ箱に移動できませんでした。",
+    "retry_failed": "ダウンロードをやり直せませんでした。",
+    "bookmark_saved": "「{space}」のブックマークに保存しました",
+    "bookmark_not_saved": "すでにブックマークにあるか、保存できるページがないため保存しませんでした",
+    "bookmark_private": "プライベートスペースにはブックマークを保存できません",
+    "bookmark_moved": "「{space}」のブックマークに移動しました",
+    "bookmarks_moved_some": "「{space}」のブックマークに移動しました。ブックマークにできないタブは固定したままです",
+    "bookmark_not_moved": "ブックマークにできるページがないため移動しませんでした",
+    "capture_copied": "スクリーンショットをコピーしました",
+    "no_capture": "コピーできるスクリーンショットがありません",
+    "split_full": "分割表示で開けるのは4ページまでです",
+    "extension_needs_page": "拡張機能は表示中のページに適用されます。先にページを開いてください。"
+  },
+  "errors": {
+    "space_not_private": "通常のスペースをプライベートには変更できません。プライベートブラウジングにはプライベートスペースを開いてください。",
+    "profile_gone": "そのプロフィールはもうありません。",
+    "space_gone": "そのスペースはもうありません。",
+    "spaces_gone": "それらのスペースはもうありません。",
+    "folder_gone": "そのフォルダーはもうありません。",
+    "no_extension": "拡張機能ではありません。",
+    "no_web_address": "ウェブページのアドレスではありません。",
+    "no_website": "ウェブサイトのアドレスではありません。",
+    "dialog_failed": "ダイアログを開けませんでした。",
+    "closing": "Magnetiteを終了しています。",
+    "folder_unusable": "このフォルダーは使用できません。",
+    "browser_missing": "このコンピューターに該当するブラウザが見つかりません。",
+    "not_on_computer": "このコンピューターに見つかりません",
+    "nothing_to_import": "{name} にインポートできるデータがありません",
+    "file_nothing_to_import": "ファイルにインポートできるデータがありません",
+    "bookmarks_file_too_large": "ブックマークファイルとしてはサイズが大きすぎます。",
+    "download_broke_off": "ダウンロードが中断されました：{error}",
+    "data_dir_open": "データフォルダーを開けませんでした。",
+    "favorite_gone": "そのお気に入りはもうありません。"
+  },
+  "share": {
+    "empty": "このフォルダーには共有するタブがありません",
+    "too_much": "1つのリンクで共有するにはデータが多すぎます",
+    "unreadable": "このリンクを読み取れませんでした",
+    "private": "プライベートスペースにはフォルダーを保存できません"
+  },
+  "downloads": {
+    "choose_folder": "ダウンロードの保存先"
+  },
+  "adblock": {
+    "about": {
+      "easylist": "世界各地のウェブサイトの広告をブロックします。",
+      "easyprivacy": "トラッカーやアクセス解析をブロックします。",
+      "easylist_germany": "ドイツ語サイトの広告をブロックします。EasyListと併用してください。",
+      "peter_lowe": "広告・トラッキング事業者のサーバーをブロックします。",
+      "ublock": "広告、トラッカー、広告ブロッカーの無効化を求める表示をブロックします。他のリストの影響で動作しないサイト向けの修正も含みます。"
+    },
+    "unreachable": "ダウンロードできません：{error}",
+    "too_large": "リストのサイズが想定より大きくなっています。",
+    "not_a_list": "ダウンロードしたデータはフィルターリストではありません。"
+  },
+  "smart": {
+    "store_failed": "アカウントを保存できません：{error}",
+    "remove_failed": "アカウントを削除できません：{error}",
+    "connect_first": "先に {service} のアカウントを接続してください。",
+    "connect_to_fill": "{service} のアカウントを接続すると、このフォルダーに項目が表示されます。",
+    "other_device": "別のデバイスで追加または変更されました。このデバイスのアカウントで項目を取得するには、ここで有効にしてください。",
+    "no_login": "トークンの所有者がサーバーの応答に含まれていませんでした。",
+    "enter_server": "サーバーのアドレスを入力してください。",
+    "bad_server": "サーバーのアドレスではありません。",
+    "no_user_name": "アドレスにユーザー名を含めないでください。",
+    "https_only": "https:// で始まるアドレスを使用してください。",
+    "unreachable": "{host} に接続できません：{error}",
+    "unexpected": "予期しない応答です：{error}",
+    "too_much": "サーバーから届いたデータが一覧の上限を超えています。",
+    "token_rejected": "トークンが拒否されました。新しいトークンを作成して接続し直してください。",
+    "denied": "アクセスが拒否されたか、リクエストが多すぎます。しばらくしてからやり直すか、トークンの権限を確認してください。",
+    "not_found": "見つかりません。サーバーのアドレスを確認してください。",
+    "status": "サーバーが {code} を返しました。"
+  },
+  "sync": {
+    "still_connecting": "同期サーバーに接続しています。",
+    "in_a_chain": "このデバイスはすでに同期チェーンに参加しています。先に現在のチェーンから退出してください。",
+    "ignored_empty": "同期されたサイドバーにスペースがないため、反映しませんでした。有効なデータを待っています。",
+    "bad_address": "同期サーバーのアドレスではありません：{url}",
+    "user_name": "同期サーバーのアドレスにユーザー名を含めないでください",
+    "https_only": "同期サーバーには https:// のアドレスが必要です（このコンピューター上のサーバーのみ http も使用できます）：{url}",
+    "remember_deletion": "削除を記録できません：{error}",
+    "unreadable_answer": "このバージョンでは同期サーバーの応答を読み取れません",
+    "status_400": "同期サーバーがリクエストを解釈できませんでした",
+    "status_401": "同期サーバーがこのデバイスの署名を拒否しました。時計が正しいか確認してください",
+    "status_403": "同期サーバーが拒否しました。新しい同期チェーンを受け付けていないか、招待コードが正しくないか、チェーンが満員です",
+    "status_404": "この同期チェーンはサーバーに見つかりません",
+    "status_408": "リクエストが同期サーバーに届くまでに時間がかかりすぎました",
+    "status_409": "別のデバイスが先に書き込みました。もう一度試します",
+    "status_410": "この同期チェーンはたった今削除されました",
+    "status_413": "この同期チェーンはサーバーの保存容量を使い切りました",
+    "busy": "同期サーバーが混み合っています。しばらくしてから再試行します",
+    "server_error": "同期サーバーでエラーが発生しました。しばらくしてから再試行します",
+    "status": "同期サーバーが {status} を返しました",
+    "unreachable": "同期サーバーに接続できません：{error}",
+    "too_much": "同期サーバーから届いたデータがコレクションの容量を超えています",
+    "store_code": "同期コードを保存できません：{error}",
+    "already_in_chain": "このデバイスはすでに同期チェーンに参加しています。先に退出してください",
+    "no_chain": "{server} に、このコードに対応する同期チェーンはありません",
+    "not_in_chain": "このデバイスは同期チェーンに参加していません",
+    "going_back": "{name}：サーバーのバージョンは {remote} ですが、このデバイスはすでに {seen} を取得しているため元には戻しません",
+    "unreadable": "読み取れません。Magnetiteが最新版か確認してください",
+    "no_spaces": "スペースがありません",
+    "newer_format": "新しいバージョンのMagnetiteが書き込んだデータです。再び同期するにはこのデバイスのMagnetiteを更新してください",
+    "version_failed": "{name} バージョン {version}：{error}",
+    "no_data_yet": "{name}：この同期チェーンにはまだデータがありません。先にチェーンを作成したデバイスを同期してください",
+    "overflow": "{name}：バージョン番号が上限を超えました",
+    "wrong_version": "{name}：バージョン {next} の書き込みに対してサーバーが {acked} を返したため、応答を無視しました",
+    "wrote_first": "{name}：別のデバイスが先に書き込みました。再試行します",
+    "devices_unreadable": "デバイス一覧を読み取れません。Magnetiteが最新版か確認してください",
+    "devices_going_back": "デバイス一覧：サーバーのバージョンは {remote} ですが、このデバイスはすでに {seen} を取得しているため元には戻しません",
+    "devices_gone": "デバイス一覧：サーバーにはデータがありません。このデバイスはすでにバージョン {seen} を取得しているため元には戻しません",
+    "devices_busy": "デバイス一覧：他のデバイスが続けて先に書き込んだため、しばらくしてから再試行します",
+    "delete_pending": "同期チェーンから退出しましたが、サーバー上ではまだ削除されていません（{error}）。Magnetiteを次回起動したときに再試行します。"
+  },
+  "update": {
+    "bad_signature": "更新の署名形式が正しくありません。",
+    "not_release_key": "更新はMagnetiteのリリース鍵で署名されていません。",
+    "bad_description": "更新情報の形式が正しくありません。",
+    "unreachable": "更新サーバーに接続できません：{error}",
+    "too_much": "更新サーバーから想定を超える量のデータが届きました。",
+    "restart_failed": "再起動できません：{error}",
+    "place_failed": "更新を適用できません：{error}",
+    "no_file": "更新用のファイルがありません。",
+    "no_folder": "更新用のフォルダーがありません。",
+    "stranded": "Magnetiteは現在 {path} にあります。更新する前に手動で元の場所に戻してください。",
+    "prepare_failed": "更新を準備できません：{error}",
+    "mismatch": "ダウンロードした内容が署名済みの更新情報と一致しません。",
+    "save_failed": "更新を保存できません：{error}",
+    "start_failed": "更新を開始できません：{error}",
+    "not_installed": "更新をインストールできませんでした。もう一度試し、Windowsで確認が表示されたらインストーラーによる変更を許可してください。",
+    "did_not_start": "更新は開始されませんでした。",
+    "no_app": "更新にアプリが含まれていません。",
+    "other_app": "更新に別のアプリが含まれています。",
+    "no_team": "このMagnetiteには開発チームの署名がありません。リリースページから更新をダウンロードしてください。",
+    "not_ours": "この更新にはMagnetite開発チームの署名がありません。",
+    "not_notarized": "この更新は公証されていないため、macOSが拒否しました。リリースページからダウンロードしてください。",
+    "move_aside_failed": "旧バージョンのアプリを退避できません：{error}",
+    "swap_failed": "新しいアプリを配置できません：{error}",
+    "swap_failed_stranded": "新しいアプリを配置できません：{error}。Magnetiteは現在 {path} にあります。手動で元の場所に戻してください。",
+    "still_marked": "ダウンロード済みファイルのマークを解除できず、更新を準備できません。リリースページからダウンロードしてください。",
+    "no_identifier": "更新に含まれるアプリに識別子がありません。",
+    "no_software_centre": "ソフトウェアセンターが見つかりません。",
+    "open_failed": "{name} を開けません：{error}"
+  },
+  "json_viewer": {
+    "json": "JSON",
+    "raw": "ソース",
+    "filter": "絞り込み",
+    "expand_all": "すべて展開",
+    "collapse_all": "すべて折りたたむ",
+    "pretty": "整形して表示",
+    "no_match": "一致する項目がありません",
+    "more": "さらに表示",
+    "console": "このページのJSONは $json.data、元のテキストは $json.text で参照できます。"
+  }
+}
