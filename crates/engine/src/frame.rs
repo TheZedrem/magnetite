@@ -609,6 +609,8 @@ impl Engine {
         // The current window's hover zone: on macOS and Windows there is
         // one, which the last window gone through took.
         self.update_edge_zone();
+        // Popups below the top bar's buttons while it is on.
+        self.update_popup_corner();
     }
 
     /// The current window's top bar follows the settings: its row is in the
@@ -1004,24 +1006,27 @@ impl Engine {
     /// sidebar's hover edge, a web panel and the corner extensions' popups
     /// open at move with it.
     pub fn set_sidebar_side(&self, side: SidebarSide) {
-        let contexts: Vec<RequestContext> = {
-            let mut inner = self.lock();
-            if std::mem::replace(&mut inner.sidebar_side, side) == side {
-                return;
-            }
-            inner.contexts.values().cloned().collect()
-        };
+        if std::mem::replace(&mut self.lock().sidebar_side, side) == side {
+            return;
+        }
         for win in self.windows() {
             self.in_window(win, || self.place_sidebar());
         }
         // The current window's hover zone: on macOS and Windows there is
         // one, which the last window gone through took.
         self.update_edge_zone();
+        self.update_popup_corner();
+    }
+
+    /// Every profile's extension popups open at the corner the sidebar's
+    /// side and the top bar now ask for (`apply_popup_corner`).
+    fn update_popup_corner(&self) {
+        let contexts: Vec<RequestContext> = self.lock().contexts.values().cloned().collect();
         for ctx in request_context_get_global_context()
             .into_iter()
             .chain(contexts)
         {
-            apply_popup_side(&ctx, side);
+            apply_popup_corner(&ctx);
         }
     }
 
@@ -1682,11 +1687,16 @@ fn cef_owned(text: &str) -> CefString {
 const POPUPS_AT_RIGHT: &str = "magnetite.extension_popups_at_right";
 
 /// Open the extensions' popups of `ctx`'s profile at the upper corner of
-/// their page on the sidebar's `side`, where the user looks for them. Both
-/// ways, as a profile on disk keeps what it was told last. A CEF without
-/// the preference refuses it, and its popups open where it puts them.
-pub(crate) fn apply_popup_side(ctx: &RequestContext, side: SidebarSide) {
-    crate::autofill::set_bool_pref(ctx, POPUPS_AT_RIGHT, side == SidebarSide::Right);
+/// their page where the user looks for them: the right one with the sidebar
+/// on the right or the top bar on (below its buttons), else the left one.
+/// Both ways, as a profile on disk keeps what it was told last. A CEF
+/// without the preference refuses it, and its popups open where it puts them.
+pub(crate) fn apply_popup_corner(ctx: &RequestContext) {
+    let at_right = {
+        let inner = Engine::global().lock();
+        inner.sidebar_side == SidebarSide::Right || inner.top_bar_visible
+    };
+    crate::autofill::set_bool_pref(ctx, POPUPS_AT_RIGHT, at_right);
 }
 
 #[cfg(test)]
