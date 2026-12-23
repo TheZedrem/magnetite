@@ -1003,8 +1003,8 @@ impl Engine {
     }
 
     /// Dock the sidebar at `side` of every window; the pages, the hidden
-    /// sidebar's hover edge, a web panel and the corner extensions' popups
-    /// open at move with it.
+    /// sidebar's hover edge and a web panel move with it, and so do
+    /// extensions' popups while the top bar is off (`popups_at_right`).
     pub fn set_sidebar_side(&self, side: SidebarSide) {
         if std::mem::replace(&mut self.lock().sidebar_side, side) == side {
             return;
@@ -1028,7 +1028,7 @@ impl Engine {
 
     /// Tell every profile the corner extensions' popups open at
     /// (`popups_at_right`), after the top bar or the sidebar's side changed.
-    pub(crate) fn update_popup_side(&self) {
+    fn update_popup_side(&self) {
         let at_right = self.popups_at_right();
         let contexts: Vec<RequestContext> = self.lock().contexts.values().cloned().collect();
         for ctx in request_context_get_global_context()

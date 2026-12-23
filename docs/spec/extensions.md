@@ -94,10 +94,10 @@ Settings.
 
 - A click runs the extension's action for the page in front: the open peek,
   else the active tab (in a split, the focused page). Its popup opens a
-  little inside that page's upper corner on the side of its button: on the
-  sidebar's side, or with the top bar on at the right, below the top bar's
-  buttons. It acts on that page: a password manager fills it, a blocker's
-  switch applies to its site.
+  little inside that page's upper corner: with the top bar on at the right,
+  the side of the top bar's buttons, else on the sidebar's side. It acts on
+  that page: a password manager fills it, a blocker's switch applies to its
+  site.
 - The popup is a small window of its own. Its title row, a slim strip with
   the extension's name on one line and a close button, shows above it
   while the pointer is over it (on Wayland always) and moves it (not on
@@ -353,7 +353,8 @@ Tried by hand:
 ## Limits
 
 - A popup opens at a corner of its page, not next to the extension's icon
-  in the sidebar.
+  in the sidebar or the top bar. With the top bar on, a click in the
+  sidebar that slid out opens it at the right as well.
 - Popups as windows of their own were tried with one display only, on
   macOS, Windows and Linux (X11 with Openbox and KWin, Wayland with sway).
   On Linux the title row does not move a popup. On Wayland a popup is part
