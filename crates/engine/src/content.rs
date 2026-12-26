@@ -551,6 +551,43 @@ impl Engine {
         crate::cef_app::can_reparent()
     }
 
+    /// Whether page `id` can go to the window of page `other` in exchange
+    /// for that one, without the user leaving the current window. On macOS
+    /// a window on another desktop gets it only if Chromium alone attaches
+    /// it (`show_page_window`): not a page from a mini window, whose frame
+    /// Chromium does not know, or one that shows with more than itself
+    /// (`alone` false: a peek, a responsive phone; docked `DevTools`, a
+    /// device bar).
+    pub fn can_hand_over(&self, id: ContentId, other: ContentId, alone: bool) -> bool {
+        // A page still waiting for its profile's context shows later, as
+        // one the user asked for (`context_ready`), and its window is not
+        // known here yet.
+        let made = |id| self.page_window(id).is_some();
+        if !self.can_move_pages() || !made(id) || !made(other) {
+            return false;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let here = self.in_window(self.content_window(other), || {
+                (self.frame_window())
+                    .is_some_and(|f| crate::mac::on_this_desktop(f.window_handle()))
+            });
+            if here == Some(true) {
+                return true;
+            }
+            let inner = self.lock();
+            crate::cef_app::moves_windows()
+                && alone
+                && (inner.docked.get(&id)).is_none_or(|d| d.separate && d.device.is_none())
+                && inner.contents.get(&id).is_some_and(|c| !c.adopted)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = alone;
+            true
+        }
+    }
+
     /// The window page `id` lives in.
     pub fn content_window(&self, id: ContentId) -> crate::WindowId {
         self.lock().home_of(id)
@@ -578,8 +615,6 @@ impl Engine {
         self.hide_content(id);
         if let Some(c) = self.lock().contents.get_mut(&id) {
             c.home = current;
-            // macOS attaches the page window to its frame itself (`keep_attached`).
-            c.adopted = true;
         }
     }
 
@@ -631,6 +666,32 @@ impl Engine {
         }
     }
 
+    /// Show the window of page `id` on top in the current window.
+    fn show_page_window(&self, id: ContentId, window: &Window) {
+        #[cfg(target_os = "macos")]
+        if self.aside() {
+            // A frame on another desktop: macOS goes there once a child
+            // window is attached to it. Chromium waits with that until the
+            // desktop shows, and `show` alone then puts nothing on screen
+            // (`can_hand_over`).
+            let elsewhere = (self.frame_window())
+                .is_some_and(|f| !crate::mac::on_this_desktop(f.window_handle()));
+            if elsewhere {
+                window.show();
+                return;
+            }
+            crate::mac::without_taking_focus(|| {
+                show_in_place(window);
+                self.keep_attached(id, window);
+                window.bring_to_top();
+            });
+            return;
+        }
+        show_in_place(window);
+        self.keep_attached(id, window);
+        window.bring_to_top();
+    }
+
     pub fn show_content(&self, id: ContentId) {
         self.bring_home(id);
         self.end_peek_if(|p| p == id);
@@ -655,9 +716,7 @@ impl Engine {
         let reshown = window.is_visible() == 0;
         let quiet = self.panel_keeps_keyboard();
         without_keyboard(quiet, || {
-            show_in_place(&window);
-            self.keep_attached(id, &window);
-            window.bring_to_top();
+            self.show_page_window(id, &window);
             self.show_docked(id, true);
             self.update_grab_strip();
             self.place_floats();
@@ -671,7 +730,7 @@ impl Engine {
             self.raise_web_panel(reshown);
             self.raise_hidden_sidebar(reshown);
         }
-        if !quiet {
+        if !quiet && !self.aside() {
             view.request_focus();
         }
         #[cfg(not(target_os = "linux"))]
@@ -702,9 +761,7 @@ impl Engine {
             for id in tree.ids() {
                 if let Some((window, _)) = self.content_handles(id) {
                     reshown |= window.is_visible() == 0;
-                    show_in_place(&window);
-                    self.keep_attached(id, &window);
-                    window.bring_to_top();
+                    self.show_page_window(id, &window);
                     self.show_docked(id, true);
                 }
             }
@@ -723,6 +780,7 @@ impl Engine {
         }
         if let Some((_, view)) = focus.and_then(|f| self.content_handles(f))
             && !quiet
+            && !self.aside()
         {
             view.request_focus();
         }
@@ -761,7 +819,9 @@ impl Engine {
         {
             self.lock().win.last_focused = Some(id);
         }
-        view.request_focus();
+        if !self.aside() {
+            view.request_focus();
+        }
     }
 
     /// Under Wayland, after the backdrop was put above everything
@@ -829,15 +889,15 @@ impl Engine {
         if backdrop {
             window.hide();
         }
-        show_in_place(&window);
-        self.keep_attached(id, &window);
-        window.bring_to_top();
+        self.show_page_window(id, &window);
         self.show_docked(id, true);
         self.update_peek_backdrop();
         self.place_floats();
         #[cfg(target_os = "linux")]
         self.lift_over_peek_window(id, &window, backdrop);
-        view.request_focus();
+        if !self.aside() {
+            view.request_focus();
+        }
     }
 
     /// Dim the pages behind the open peek and show its buttons beside it.
@@ -982,9 +1042,7 @@ impl Engine {
         // A shadow sets it off from the page it lies on.
         #[cfg(target_os = "macos")]
         crate::mac::round_window_corners(window.window_handle(), 10.0, true);
-        show_in_place(&window);
-        self.keep_attached(id, &window);
-        window.bring_to_top();
+        self.show_page_window(id, &window);
         // Its docked DevTools, and with them the dividers
         // (`show_dividers`): the grip at its edge among them.
         self.show_docked(id, true);

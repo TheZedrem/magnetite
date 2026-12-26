@@ -473,9 +473,19 @@ impl MagnetiteApp {
         };
         self.go_to_window_for(engine, &space_id);
         let left = self.with_state(|s| s.take_private_space(&space_id));
-        // Only where a page can move as it is: elsewhere the swapped page
-        // would load again and lose what it had.
-        let swapped = (swap && engine.can_move_pages())
+        // Only a page that can move as it is and that window can show at
+        // once: it would load again and lose what it had, or take the user
+        // to another desktop.
+        let hands_over = || {
+            let front = self.with_state(|s| s.visible_panes().into_iter().next());
+            let alone = self.with_state(|s| {
+                s.peek().is_none() && !s.phones.iter().any(|p| Some(&p.tab) == front.as_ref())
+            });
+            (front.and_then(|t| self.content_of(&t)))
+                .zip(self.content_of(tab_id))
+                .is_some_and(|(page, other)| engine.can_hand_over(page, other, alone))
+        };
+        let swapped = (swap && hands_over())
             .then(|| self.with_state(|s| s.swap_front(tab_id)))
             .flatten();
 
@@ -641,7 +651,7 @@ impl MagnetiteApp {
         // window by being shown here.
         self.present_window(engine);
         for win in robbed {
-            engine.in_window(win, || self.present_window(engine));
+            engine.in_window_aside(win, || self.present_window(engine));
         }
         let shown = self.on_screen();
         // A page that leaves the screen was in use until now: its unload and
