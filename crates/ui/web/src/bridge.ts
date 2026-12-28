@@ -665,6 +665,32 @@ export interface SyncSettings {
   server_url: string;
   last_sync_at: number | null;
   last_error: string | null;
+  /** What this device syncs besides the sidebar; this device's own choice. */
+  choices: SyncChoices;
+}
+
+/** Which collections beyond the sidebar this device syncs (Settings → Sync → "What syncs"). Cookies never sync. */
+export interface SyncChoices {
+  /** Profiles, favorites, spaces with their tabs, and the archive. On by default. */
+  tabs: boolean;
+  /** Archiving, shortcuts and the other settings that always synced. On by default. */
+  settings: boolean;
+  /** The other settings not bound to this computer: appearance, ad blocking, tabs and links, privacy. */
+  preferences: boolean;
+  /** The search engine and site searches. */
+  search: boolean;
+  /** Blocking third-party cookies and the sites allowed them; never the cookies themselves. */
+  cookies: boolean;
+  /** Which Web Store extensions each profile has; arriving ones are offered, never installed unasked. */
+  extensions: boolean;
+}
+
+/** An extension another device has (to install here) or removed (`removed`, to remove here). */
+export interface ExtensionOffer {
+  profile: Id;
+  id: string;
+  name: string;
+  removed?: boolean;
 }
 
 /**
@@ -835,6 +861,9 @@ export type Command =
   | { cmd: "sync_create"; server: string; invite?: string }
   | { cmd: "sync_join"; server: string; words: string }
   | { cmd: "sync_now" }
+  | { cmd: "set_sync_choices"; choices: SyncChoices }
+  /** `accept`: open the store page (install) or Chromium's extensions page (`removed`); otherwise not asked again. */
+  | { cmd: "answer_extension_offer"; profile: Id; id: string; removed: boolean; accept: boolean }
   | { cmd: "sync_code" }
   | { cmd: "sync_leave" }
   | { cmd: "sync_delete_chain" }

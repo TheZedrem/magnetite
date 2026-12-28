@@ -9,6 +9,7 @@ import { language, t } from "../i18n";
 import { rich } from "../textMarkup";
 import { favoriteName } from "./SpacesSection";
 import { Field, Group, Switch } from "./fields";
+import type { SyncChoices } from "../bridge";
 import type { Info } from "./types";
 
 /** Magnetite's own sync server: free to use, run by StackForge (docs/adr/0008-public-sync-server.md). */
@@ -70,6 +71,69 @@ function FavoritesOnThisDevice({ info, reload }: { info: Info; reload: () => Pro
             />
           </label>
         ))}
+      </div>
+    </Field>
+  );
+}
+
+/** The switches of "What syncs", in the order shown. */
+const CHOICES: (keyof SyncChoices)[] = ["tabs", "settings", "preferences", "search", "cookies", "extensions"];
+
+/**
+ * What this device syncs: this device's own choice.
+ * Shown with sync off too, so it can be chosen before joining a chain.
+ */
+function WhatSyncs({ info, reload }: { info: Info; reload: () => Promise<Info> }) {
+  const choices = info.settings.sync.choices;
+  return (
+    <Field label={t("sync.what.label")} hint={t("sync.what.hint")} help={t("sync.what.hint_help")}>
+      <div className="iso-list">
+        {CHOICES.map((key) => (
+          <label key={key} className="iso-row" data-search-row>
+            <span className="min-w-0 flex-1" data-search-name>
+              <span className="block truncate">{t(`sync.what.${key}`)}</span>
+              <span className="hint block" style={{ marginTop: 0 }}>{t(`sync.what.${key}_hint`)}</span>
+            </span>
+            <Switch
+              label={t(`sync.what.${key}`)}
+              checked={choices[key]}
+              onChange={(on) => void send({ cmd: "set_sync_choices", choices: { ...choices, [key]: on } }).then(reload)}
+            />
+          </label>
+        ))}
+      </div>
+    </Field>
+  );
+}
+
+/**
+ * Extensions of the other devices: to install here from the Web Store, or,
+ * removed there, to remove here on Chromium's extensions page. Nothing is
+ * installed or removed without the click that opens that page.
+ */
+function ExtensionOffers({ info, reload }: { info: Info; reload: () => Promise<Info> }) {
+  if (info.extension_offers.length === 0) return null;
+  const profileName = (id: string) => info.profiles.find((p) => p.id === id)?.name ?? id;
+  const several = info.profiles.filter((p) => !p.ephemeral && !p.isolated).length > 1;
+  return (
+    <Field label={t("sync.offers.label")} hint={t("sync.offers.hint")}>
+      <div className="iso-list">
+        {info.extension_offers.map((o) => {
+          const answer = (accept: boolean) => void send({ cmd: "answer_extension_offer", profile: o.profile, id: o.id, removed: !!o.removed, accept }).then(reload);
+          return (
+            <div key={`${o.profile}/${o.id}/${o.removed ? 1 : 0}`} className="iso-row" data-search-row>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate" data-search-name>{o.name}</span>
+                <span className="hint block" style={{ marginTop: 0 }}>
+                  {o.removed ? t("sync.offers.removed") : t("sync.offers.added")}
+                  {several && ` · ${profileName(o.profile)}`}
+                </span>
+              </span>
+              <button className="btn" onClick={() => answer(true)}>{o.removed ? t("sync.offers.remove") : t("sync.offers.install")}</button>
+              <button className="btn" onClick={() => answer(false)}>{o.removed ? t("sync.offers.keep") : t("sync.offers.not_here")}</button>
+            </div>
+          );
+        })}
       </div>
     </Field>
   );
@@ -180,8 +244,10 @@ export function SyncSection({ info, reload, job, setJob, spaces = true, only }: 
         </div>
 
         <Group>
-        {spaces && <SpacesOnThisDevice info={info} reload={reload} />}
-        {spaces && <FavoritesOnThisDevice info={info} reload={reload} />}
+        <ExtensionOffers info={info} reload={reload} />
+        <WhatSyncs info={info} reload={reload} />
+        {spaces && info.settings.sync.choices.tabs && <SpacesOnThisDevice info={info} reload={reload} />}
+        {spaces && info.settings.sync.choices.tabs && <FavoritesOnThisDevice info={info} reload={reload} />}
 
         <Field label={t("sync.code.label")} hint={t("sync.code.hint")} help={t("sync.code.hint_help")}>
           {/* Found by the buttons that lead here, also once the code shows and they are gone. */}
@@ -256,7 +322,14 @@ export function SyncSection({ info, reload, job, setJob, spaces = true, only }: 
         )}
       </Group>
       {(refused ?? sy.last_error) && <div className="hint" style={{ color: "var(--danger)" }}>{refused ?? sy.last_error}</div>}
-      {spaces && <Group><SpacesOnThisDevice info={info} reload={reload} /><FavoritesOnThisDevice info={info} reload={reload} /></Group>}
+      {/* Not on the welcome page (`spaces` false), which keeps to starting or joining. */}
+      {spaces && (
+        <Group>
+          <WhatSyncs info={info} reload={reload} />
+          {info.settings.sync.choices.tabs && <SpacesOnThisDevice info={info} reload={reload} />}
+          {info.settings.sync.choices.tabs && <FavoritesOnThisDevice info={info} reload={reload} />}
+        </Group>
+      )}
       <p className="hint">{t("sync.zero_knowledge")} {own ? t("sync.kept_own") : t("sync.kept_public")}</p>
     </div>
   );

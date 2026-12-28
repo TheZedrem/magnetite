@@ -91,6 +91,9 @@ pub struct MagnetiteApp {
     /// A save is on its way (`save_soon`).
     save_queued: AtomicBool,
     sync_pace: Mutex<syncing::SyncPace>,
+    /// The chain's extension list as the last round read it, which offers
+    /// are made from (`syncing::extension_offers`); None before that.
+    sync_extensions: Mutex<Option<crate::sync::ExtensionList>>,
     show_pace: Mutex<ShowPace>,
     blocker: adblocking::Blocker,
     /// The recording of a page that runs (`record.rs`).
@@ -311,6 +314,7 @@ impl MagnetiteApp {
             prompts: Mutex::new(Prompts::default()),
             save_queued: AtomicBool::new(false),
             sync_pace: Mutex::default(),
+            sync_extensions: Mutex::new(None),
             show_pace: Mutex::new(ShowPace::default()),
             blocker,
             record: Mutex::new(record::Recorder::default()),

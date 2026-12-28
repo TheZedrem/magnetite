@@ -1,4 +1,31 @@
 {
+  "what": {
+    "label": "Was synchronisiert wird",
+    "hint": "Wähle, was dieses Gerät sendet und übernimmt; jedes Gerät wählt für sich.",
+    "hint_help": "Cookies und Logins werden nie synchronisiert. Einstellungen, die an diesen Computer gebunden sind, bleiben hier: Downloads, Zoom, Sprachen, Kameras und Mikrofone, Netzwerk, Verlaufsdauer, eigene Skripte und Stile.",
+    "tabs": "Tabs",
+    "tabs_hint": "Profile, Favoriten, Spaces mit ihren Tabs und das Archiv",
+    "settings": "Grundeinstellungen",
+    "settings_hint": "Archivieren, Tabs pausieren, Tastenkürzel, Links aus anderen Apps",
+    "preferences": "Alle anderen Einstellungen",
+    "preferences_hint": "Aussehen, Werbeblocker, neue Tabs und Links, Datenschutz- und Autofill-Schalter",
+    "search": "Suchmaschine",
+    "search_hint": "Und Seitensuchen. Wer deinen Sync-Code hat, könnte ändern, wo du suchst.",
+    "cookies": "Cookie-Einstellungen",
+    "cookies_hint": "Blockieren von Drittanbieter-Cookies und die Websites, die sie trotzdem dürfen. Nie die Cookies selbst.",
+    "extensions": "Erweiterungen",
+    "extensions_hint": "Web-Store-Erweiterungen jedes Profils. Nichts wird ohne Nachfrage installiert oder entfernt."
+  },
+  "offers": {
+    "label": "Erweiterungen deiner anderen Geräte",
+    "hint": "Installieren öffnet die Seite der Erweiterung im Web Store, Entfernen die Erweiterungsseite von Chromium: Dort entscheidest du.",
+    "added": "Auf einem anderen Gerät",
+    "removed": "Auf einem anderen Gerät entfernt",
+    "install": "Installieren…",
+    "not_here": "Nicht hier",
+    "remove": "Entfernen…",
+    "keep": "Behalten"
+  },
   "spaces": {
     "label": "Spaces",
     "hint": "Ein Space, der nur auf diesem Gerät liegt, wird nicht synchronisiert: Geräte, die ihn bisher synchronisiert haben, verlieren ihn beim nächsten Sync.",

@@ -131,8 +131,78 @@ has nothing to tell its own changes by and takes the chain's sidebar.
 | `archive` | the newest 2000 archived tabs: each with its address, title, space and the time it was archived (`archive.md`, "On other devices") |
 | `settings` | when Today tabs are archived, how long archived tabs are kept, when inactive tabs are suspended, where links from other apps open (a tab, a peek or a mini window; a version that does not know a choice uses a new tab), the shortcuts with other keys or none (not the quick search's, which stay each device's own), who gets their keys first, and the sites that get them all first (`shortcuts.md`), Chrome's toolbar row, picture-in-picture when leaving a tab, removing trackers from copied links, web panels closing by themselves, loading favorites and pinned tabs at start, and what the archive and downloads button opens (a version that does not know a choice keeps its own). How long archived tabs are kept and the options from Chrome's toolbar row on are left out while they are on their default and the collection does not have them, so devices of different versions agree on what it holds; once it has one, it is always sent, so going back to the default reaches the others. A device that finds one missing keeps its own, and sends it if it is not the default. How long history is kept, where DevTools open and looking for updates stay each device's own |
 | `devices` | per device: the tabs open on it that it lists for the others (phones do), which tabs of other devices it took over, a phone's changes to the sidebar, and which of those a desktop made |
+| `preferences` | only from devices that sync "All other settings": appearance, ad blocking (on or off, lists, allowed sites), what links that open new tabs do and where their tabs go, link trees, link rules, one window or several, what New Tab opens and where new tabs go, what Clear and a Today tab's hover button do, the order of `Ctrl+Tab`, where DevTools open, asking before quitting, removing trackers before a page loads, Global Privacy Control, and which parts of the password manager and autofill are on |
+| `search` | only from devices that sync "Search engine": the search engine and the site searches |
+| `cookie_settings` | only from devices that sync "Cookie settings": whether third-party cookies are blocked, and the sites allowed them anyway. Never cookies |
+| `extensions` | only from devices that sync "Extensions": per profile, the Web Store extensions it has (id and name), and those removed on a device that had them |
 
 The server never sees these names, only ids derived from the sync code.
+
+### What this device syncs
+
+Settings → Sync → "What syncs" chooses, on each device for itself, what it
+sends and takes. The list of devices (and with it the tabs of phones) is
+always there: it is the chain itself. The choice is that device's, is not synced, can be made before
+the device starts or joins a chain, and stays when it leaves one.
+
+| Switch | Collection | At first |
+|---|---|---|
+| Tabs | `sidebar`, `archive` | on |
+| Basic settings | `settings` | on |
+| All other settings | `preferences` | off |
+| Search engine | `search` | off |
+| Cookie settings | `cookie_settings` | off |
+| Extensions | `extensions` | off |
+
+- A collection that is off is neither read nor written by the device.
+- Turned on, the device takes the chain's copy first, if there is one;
+  otherwise it writes its own. Any device that has one on may write it
+  first, not only the one that started the chain.
+- With "Tabs" off, "Spaces" and "Favorites" below it are hidden, and a
+  phone's changes to the sidebar are left to a device that has it on.
+  Tabs open on phones, and tabs sent from them, still show. A device
+  that joins with "Tabs" on still waits for the chain's sidebar, which
+  only the device that started the chain writes first: with "Tabs" off
+  there, it waits until it is turned on.
+- `preferences`, `search` and `cookie_settings` are replaced as a whole, last writer wins, as
+  `settings`. What arrives passes the checks and has the effects of a
+  change on the Settings page. Fields a newer version added stay on the
+  chain as they are.
+- The search engine is off at first: whoever holds the words could send
+  every search of the devices that take it to an address of their choice.
+- "Cookie settings" carries whether third-party cookies are blocked and
+  the sites allowed them anyway, nothing else.
+- Cookies never sync, under any switch. Nor do logins, passwords, the
+  history, or the settings bound to the computer: where downloads go, page
+  zoom, languages, the order of cameras and microphones, DNS and direct
+  connections, the system's engine, developer settings, how long the
+  history is kept (a shorter period would delete visits that were never
+  sent), the update check, unpacked extensions, and the user's own scripts
+  and styles (code that would run in pages here).
+
+### Extensions
+
+An extension is code that runs on every page, so the list never installs or
+removes anything by itself: whoever holds the words could otherwise put one
+on every device. What arrives is offered in Settings → Sync, under
+"Extensions from your other devices".
+
+- Only extensions from the Chrome Web Store sync, per profile (not private
+  profiles). Unpacked ones and their data do not.
+- An extension the chain has that is not installed here is offered:
+  "Install…" opens its Web Store page in that profile, where the user adds
+  it; "Not here" stops the offer.
+- An extension removed on another device that is installed here is
+  offered too: "Remove…" opens Chromium's extensions page on it in that
+  profile; "Keep" stops the offer. Magnetite cannot uninstall a Web Store
+  extension itself.
+- An answered offer is not made again while the chain says the same of the
+  extension; it is once that changes (removed, or installed again).
+- The list is merged, not replaced: a device adds what it installed,
+  marks removed what it removed since the list last had all of its
+  extensions, and leaves the rest as it is. An extension installed again
+  after it was removed is no longer marked removed.
+- Offers for a profile this device does not have are not made.
 
 ## Tabs of other devices
 
@@ -226,9 +296,9 @@ its entry, and a desktop makes them.
   removing one from it and archiving a tab closed on the phone are such).
 
 Not synced: downloads, cookies and logins, which pages are
-open, split views, the search engine (a device holding the words could
-otherwise send every search to an address of its choice), appearance and
-all other settings, pinned extensions, and smart folder accounts and tokens.
+open, split views, pinned extensions, and smart folder accounts and tokens.
+The search engine, the other settings and the extensions only when a
+device turns them on ("What this device syncs").
 Today tabs and favorites of a private profile are not synced; its pinned
 tabs sync with the address they return to, not the page they show.
 Private favorites that an earlier version sent are not taken from the
@@ -367,7 +437,7 @@ way:
 |---|---|
 | `sync.key` in the data folder | the sync code, readable by the owner only (0600); all keys and ids are derived from it |
 | `sync.delete` in the data folder | code and server of a chain whose deletion the server has not confirmed yet |
-| `settings.sync` in `state.json` | on or off, the server address, the last version per collection, the time of the last sync, the last error |
+| `settings.sync` in `state.json` | on or off, the server address, the last version per collection, the time of the last sync, the last error, what this device syncs (`choices`), the extensions installed here when the chain's list last had them all (`extensions_seen`) and the extension offers turned down here (`extensions_declined`) |
 | `synced_sidebar` in `state.json` | the sidebar this device and the chain last agreed on; gone when the device leaves the chain |
 | `synced_archive` in `state.json` | which archived tabs this device and the chain last agreed on (tab id and time); gone when the device leaves the chain |
 | the server | the chain's public key, the days it was created and last used, collection ids, versions and ciphertext; by default a chain unused for 400 days is deleted (its README, "Data it stores") |
@@ -379,7 +449,8 @@ a power of two, at least 1 KiB, before it is encrypted. This protocol code
 is the `magnetite-sync-proto` crate in the server's repository; the browser
 builds it from a checkout next to this one.
 
-Code: `crates/app/src/sync.rs` (client), `crates/core/src/merge.rs` (merging
+Code: `crates/app/src/sync.rs` (client), `crates/app/src/sync/optional.rs`
+(the collections a device chooses, extension offers), `crates/core/src/merge.rs` (merging
 two sidebars), `crates/core/src/archive.rs` (merging two archives), `crates/app/src/devices.rs` (tabs
 of other devices, phones' changes), `crates/app/src/state/phone_edits.rs`
 (making those changes), `crates/app/src/state/adopt.rs`
