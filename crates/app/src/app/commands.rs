@@ -315,10 +315,25 @@ pub(super) enum UiCommand {
     },
     GoBack,
     GoForward,
-    /// Middle click on back (`-1`), reload (`0`) or forward (`1`): that page
-    /// of the history of the page in front opens in a new tab.
+    /// Middle click on back (`-1`), reload (`0`) or forward (`1`), or a
+    /// middle click or `Cmd`+click on an entry of their menus: the page
+    /// `step` entries away in the history of the page in front opens in a
+    /// new tab. `url`, from a menu: only if that entry is still the address
+    /// the menu showed (the page's history may have changed since).
     OpenHistoryTab {
         step: i32,
+        #[serde(default)]
+        url: Option<String>,
+    },
+    /// The history of the page in front, for back's and forward's menus
+    /// (`Engine::content_history`).
+    HistoryEntries,
+    /// A pick in back's or forward's menu: the page in front goes `step`
+    /// entries through its history at once (negative: back), if that entry
+    /// is still `url`, the address the menu showed.
+    GoToHistory {
+        step: i32,
+        url: String,
     },
     /// Open an extension (its popup) for the page in front.
     OpenExtension {
@@ -1146,17 +1161,24 @@ pub(super) enum UiCommand {
     },
     /// Show a menu of the sidebar's in a window of its own, `width` by
     /// `height` at (`x`, `y`) in the sidebar page's coordinates: the slim
-    /// sidebar has no room for one. `menu` is its rows, without what they
-    /// do: a pick names its place back to the sidebar (`MenuPick`).
+    /// sidebar has no room for one. With `top_bar`, a menu of the top bar's,
+    /// at (`x`, `y`) in its page: the bar is too short to hold one. `menu`
+    /// is its rows, without what they do: a pick names its place back to
+    /// the page that opened it (`MenuPick`).
     MenuWindow {
         menu: Value,
         x: i32,
         y: i32,
         width: i32,
         height: i32,
+        #[serde(default)]
+        top_bar: bool,
     },
-    /// The menu window asks for its menu.
-    GetMenu,
+    /// The menu window asks for its menu: `token`, from its address, names
+    /// the menu it was opened for.
+    GetMenu {
+        token: String,
+    },
     /// The slim sidebar takes its full width (`on`) while it shows what
     /// needs the room (a library view, a name being edited), or goes back.
     SlimExpand {
@@ -1164,9 +1186,13 @@ pub(super) enum UiCommand {
     },
     /// A row of the menu window was picked: `token` names the menu, `path`
     /// the row (its place, and in an opened list its place there).
+    /// `middle`: by a middle click or `Cmd`+click, on a row that has one of
+    /// its own.
     MenuPick {
         token: String,
         path: Vec<usize>,
+        #[serde(default)]
+        middle: bool,
     },
     /// A sidebar pop-up opened: give the sidebar keyboard focus.
     FocusSidebar,
@@ -1365,6 +1391,9 @@ pub(super) enum UiCommand {
     /// The short message the notification panel shows now, if any
     /// (`MagnetiteApp::panel_note`).
     PanelNote,
+    /// Where the pages lie over the page behind the tabs, and the strip
+    /// with the window's buttons above them (`Engine::page_cards`).
+    PageCards,
     /// The answer to permission prompt `id` (notification panel only).
     AnswerPermission {
         id: String,
@@ -1671,7 +1700,22 @@ impl MagnetiteApp {
             // The page in front, a peek included, like the menu bar's items.
             UiCommand::GoBack => self.page_command(engine, Shortcut::Back),
             UiCommand::GoForward => self.page_command(engine, Shortcut::Forward),
-            UiCommand::OpenHistoryTab { step } => self.open_history_tab(engine, step),
+            UiCommand::OpenHistoryTab { step, url } => {
+                self.open_history_tab(engine, step, url.as_deref());
+            }
+            UiCommand::HistoryEntries => {
+                let entries = (self.focused_content(None))
+                    .map(|c| engine.content_history(c))
+                    .unwrap_or_default();
+                return Ok(json!({ "entries": entries }));
+            }
+            UiCommand::GoToHistory { step, url } => {
+                if let Some(c) = self.focused_content(None)
+                    && engine.content_history_url(c, step) == Some(url)
+                {
+                    engine.content_go_to(c, step);
+                }
+            }
             UiCommand::Reload { id: None } => self.page_command(engine, Shortcut::Reload),
             UiCommand::Reload { id: Some(id) } => {
                 if let Some(c) = self.content_of(&id) {
@@ -2968,15 +3012,28 @@ impl MagnetiteApp {
                 y,
                 width,
                 height,
+                top_bar,
             } => {
+                let token = menu["token"].as_str().unwrap_or_default();
+                let url = format!("magnetite://ui/popup?kind=menu&token={}", urlencode(token));
                 *lock(&self.menu_window) = menu;
-                engine.open_sidebar_popup(
-                    "magnetite://ui/popup?kind=menu",
-                    (x, y),
-                    (width, height),
-                );
+                if top_bar {
+                    engine.open_bar_popup(false, &url, (x, y), (width, height));
+                } else {
+                    engine.open_sidebar_popup(&url, (x, y), (width, height));
+                }
             }
-            UiCommand::GetMenu => return Ok(lock(&self.menu_window).clone()),
+            // Once, and only to the window opened for it: what the rows hold
+            // (a private page's history) is not kept, and a menu window that
+            // was replaced on its way up does not take its successor's rows.
+            UiCommand::GetMenu { token } => {
+                let mut menu = lock(&self.menu_window);
+                return Ok(if menu["token"] == token {
+                    std::mem::take(&mut *menu)
+                } else {
+                    Value::Null
+                });
+            }
             UiCommand::SlimExpand { on } => {
                 let a = self.with_state(|s| s.settings.appearance.clone());
                 if a.slim() {
@@ -2984,8 +3041,13 @@ impl MagnetiteApp {
                     engine.set_sidebar_width(if on { full } else { a.docked_width() });
                 }
             }
-            UiCommand::MenuPick { token, path } => {
-                Self::ui_call(engine, "menuPick", &json!({ "token": token, "path": path }));
+            UiCommand::MenuPick {
+                token,
+                path,
+                middle,
+            } => {
+                let pick = json!({ "token": token, "path": path, "middle": middle });
+                Self::ui_call(engine, "menuPick", &pick);
             }
             UiCommand::FocusSidebar => engine.focus_sidebar(),
             UiCommand::BarPressed => {
@@ -3317,6 +3379,7 @@ impl MagnetiteApp {
             UiCommand::FindClose => engine.close_find(true),
             UiCommand::PermissionPrompts => return Ok(self.prompts_json()),
             UiCommand::PanelNote => return Ok(json!({ "note": self.panel_note_now() })),
+            UiCommand::PageCards => return Ok(engine.page_cards()),
             UiCommand::AnswerPermission { id, answer } => {
                 let Ok(id) = id.parse::<u64>() else {
                     return Ok(json!({ "ok": false }));

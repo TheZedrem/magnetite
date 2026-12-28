@@ -70,9 +70,9 @@ pub(crate) struct WindowState {
     /// the windows behind it (`peek_backdrop.rs`).
     #[cfg(target_os = "linux")]
     pub peek_backdrop: Option<crate::peek_backdrop::Backdrop>,
-    /// The same as a window of its own over the pages under Wayland.
+    /// The same as one window over the page area under Wayland.
     #[cfg(target_os = "linux")]
-    pub peek_window: Option<Window>,
+    pub peek_window: Option<crate::peek_backdrop::PeekWindow>,
     /// The strip beyond a floating web panel's far edge on Linux, to resize
     /// it, and the panel whose window it is an overlay of, on the side away
     /// from the sidebar's (none while no panel is open): one per window,
@@ -103,6 +103,13 @@ pub(crate) struct WindowState {
     pub sidebar_drag: Vec<DraggableRegion>,
     /// Last draggable regions reported by the top bar page (window coordinates).
     pub top_bar_drag: Vec<DraggableRegion>,
+    /// Last draggable regions reported by the developer bar page (its own
+    /// coordinates). On Windows it drags the window while it is at the
+    /// window's top, with the window's buttons (`CaptionButtons.tsx`).
+    pub dev_bar_drag: Vec<DraggableRegion>,
+    /// Last draggable regions reported by the cookie bar page, as
+    /// `dev_bar_drag`.
+    pub cookie_bar_drag: Vec<DraggableRegion>,
     /// The developer bar shows above this window's pages
     /// (`set_dev_bar_visible`).
     pub dev_bar_visible: bool,
@@ -139,9 +146,23 @@ pub(crate) struct WindowState {
     pub bounds_changes: u64,
     /// The page in its own full screen (`fullscreen.rs`).
     pub fullscreen_page: Option<ContentId>,
-    /// The window went into full screen for that page (Wayland), and
-    /// leaves it with the page.
+    /// The window went into full screen for that page (macOS, Wayland),
+    /// and leaves it with the page.
     pub fullscreen_for_page: bool,
+    /// The window is still on its way into full screen for that page.
+    #[cfg(target_os = "macos")]
+    pub fullscreen_arriving: bool,
+    /// The window, the last one, was closed and hides once it is out of full
+    /// screen (`leave_fullscreen_to_hide`).
+    #[cfg(target_os = "macos")]
+    pub hide_after_fullscreen: bool,
+    /// The window is on its way into full screen or out of it.
+    #[cfg(target_os = "macos")]
+    pub fullscreen_moving: bool,
+    /// When the window was asked into full screen, while it has not started
+    /// yet (`Engine::announce_fullscreen`).
+    #[cfg(target_os = "macos")]
+    pub fullscreen_announced: Option<std::time::Instant>,
 }
 
 impl WindowState {
@@ -173,6 +194,8 @@ impl WindowState {
             shown: None,
             sidebar_drag: Vec::new(),
             top_bar_drag: Vec::new(),
+            dev_bar_drag: Vec::new(),
+            cookie_bar_drag: Vec::new(),
             dev_bar_visible: false,
             cookie_bar_visible: false,
             split_dividers: Vec::new(),
@@ -189,6 +212,14 @@ impl WindowState {
             bounds_changes: 0,
             fullscreen_page: None,
             fullscreen_for_page: false,
+            #[cfg(target_os = "macos")]
+            fullscreen_arriving: false,
+            #[cfg(target_os = "macos")]
+            hide_after_fullscreen: false,
+            #[cfg(target_os = "macos")]
+            fullscreen_moving: false,
+            #[cfg(target_os = "macos")]
+            fullscreen_announced: None,
         }
     }
 }
@@ -199,6 +230,8 @@ pub(crate) struct Inner {
     pub win: WindowState,
     /// The current window's id.
     pub current: WindowId,
+    /// The current window is one the user is not in (`in_window_aside`).
+    pub aside: bool,
     /// The other windows.
     pub parked: HashMap<WindowId, WindowState>,
     /// The id the next window gets.
@@ -430,6 +463,7 @@ impl Engine {
                 router: None,
                 quitting: false,
                 frame_hidden: false,
+                aside: false,
                 locks: HashMap::new(),
                 app_loads: HashMap::new(),
                 autofill: crate::AutofillPrefs::default(),
@@ -548,8 +582,7 @@ impl Engine {
     /// Run `f` on the CEF UI thread (from any thread). Used by background
     /// workers to hand results back to the application.
     pub fn post(f: Box<dyn FnOnce() + Send>) {
-        let mut task = Closure::new(Arc::new(Mutex::new(Some(f))));
-        post_task(ThreadId::UI, Some(&mut task));
+        post_to(ThreadId::UI, f);
     }
 
     /// Whether the page of browser `id`, one of ours whose renderer just
@@ -1018,7 +1051,13 @@ fn tick() {
     schedule_tick(500);
 }
 
-/// A closure `Engine::post` or `Engine::post_delayed` runs once on the UI thread.
+/// Run `f` on CEF's thread `thread` of this process (from any thread).
+pub(crate) fn post_to(thread: ThreadId, f: Box<dyn FnOnce() + Send>) {
+    let mut task = Closure::new(Arc::new(Mutex::new(Some(f))));
+    post_task(thread, Some(&mut task));
+}
+
+/// A closure `post_to` or `Engine::post_delayed` runs once.
 type PostedFn = Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
 
 wrap_task! {

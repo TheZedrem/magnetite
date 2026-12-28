@@ -1,0 +1,22 @@
+{
+  "enabled": {
+    "label": "Bloquer les publicités et les traqueurs",
+    "hint": "Bloque les requêtes vers les serveurs publicitaires et de pistage avant leur chargement, selon les listes sélectionnées ci-dessous."
+  },
+  "lists": {
+    "title": "Listes de filtrage",
+    "hint": "Ces listes sont maintenues par des bénévoles. Les pages que vous consultez ne sont jamais envoyées.",
+    "hint_help": "Chaque liste sélectionnée est téléchargée depuis son éditeur (qui voit votre adresse IP comme n’importe quel site web), puis mise à jour tous les quatre jours.",
+    "none_chosen": "Sélectionnez au moins une liste : sans liste, rien n’est bloqué.",
+    "from": "Depuis {host}.",
+    "downloading": "Téléchargement en cours…",
+    "not_downloaded": "Pas encore téléchargée",
+    "updated": "Dernière mise à jour : {when}"
+  },
+  "allowed": {
+    "title": "Sites où le blocage est désactivé",
+    "hint": "Si un site ne fonctionne pas correctement avec le blocage de contenu, vous pouvez le désactiver depuis le panneau du site (bouton à gauche de la barre d’adresse).",
+    "none": "Aucun.",
+    "block_again": "Réactiver le blocage"
+  }
+}

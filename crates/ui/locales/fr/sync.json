@@ -1,0 +1,70 @@
+{
+  "spaces": {
+    "label": "Espaces",
+    "hint": "Un espace conservé uniquement sur cet appareil n’est pas synchronisé : il disparaîtra de vos autres appareils à leur prochaine synchronisation.",
+    "hint_help": "Les profils et les favoris utilisés uniquement par ces espaces restent eux aussi sur cet appareil.",
+    "only": "Uniquement sur cet appareil",
+    "only_switch": "Garder {space} uniquement sur cet appareil"
+  },
+  "favorites": {
+    "label": "Favoris",
+    "hint": "Un favori conservé uniquement sur cet appareil n’est pas synchronisé : il disparaîtra de vos autres appareils à leur prochaine synchronisation.",
+    "hint_help": "Un profil qui ne contient que ces favoris reste lui aussi sur cet appareil. Un favori doté de son propre profil reste toutefois présent sur vos autres appareils jusqu’à ce que vous l’y supprimiez.",
+    "only": "Uniquement sur cet appareil",
+    "only_switch": "Garder {favorite} uniquement sur cet appareil",
+    "with_profile": "Reste sur cet appareil avec son profil",
+    "private": "Privé, jamais synchronisé"
+  },
+  "status": {
+    "syncing": "Synchronisation avec <b>{server}</b>",
+    "last": "Dernière synchronisation : {when}",
+    "not_yet": "pas encore",
+    "sync_now": "Synchroniser maintenant"
+  },
+  "code": {
+    "label": "Votre code de synchronisation",
+    "hint": "Saisissez ces 24 mots sur un autre appareil pour le synchroniser. Ils sont la seule clé de vos données synchronisées : personne ne peut les récupérer pour vous.",
+    "hint_help": "Sur téléphone, « Scanner le code QR » dans Magnetite permet de le scanner au lieu de saisir les 24 mots (le code QR contient ces mêmes mots). Si cette option n’est pas proposée, saisissez simplement les mots. Le serveur ne peut jamais lire vos données.",
+    "write_down": "Notez ces mots ou conservez-les dès maintenant dans votre gestionnaire de mots de passe.",
+    "qr_label": "Votre code de synchronisation sous forme de code QR",
+    "qr_caption": "Pour « Scanner le code QR » dans Magnetite sur un téléphone",
+    "copy": "Copier les mots",
+    "show": "Afficher le code de synchronisation"
+  },
+  "stop": {
+    "label": "Arrêter la synchronisation",
+    "hint": "Quitter la chaîne déconnecte uniquement cet appareil : vos autres appareils restent synchronisés. Supprimer la chaîne efface définitivement toutes ses données du serveur, pour l’ensemble de vos appareils.",
+    "leave": "Quitter sur cet appareil",
+    "delete": "Supprimer la chaîne de synchronisation…",
+    "delete_confirm": "Cliquez à nouveau pour la supprimer du serveur"
+  },
+  "server": {
+    "label": "Serveur",
+    "own_hint": "Votre propre serveur magnetite-sync. La page github.com/magnetite-browser/magnetite-sync explique comment en mettre un en place.",
+    "public_hint": "Gratuit, géré par StackForge sur des serveurs en Allemagne. Aucun compte n’est nécessaire pour créer une chaîne.",
+    "own": "Votre propre serveur",
+    "address": "Adresse de votre serveur"
+  },
+  "create": {
+    "label": "Premier appareil",
+    "label_only": "Créer une chaîne de synchronisation",
+    "hint": "Magnetite crée un code de synchronisation à utiliser sur vos autres appareils.",
+    "hint_only": "Magnetite génère un code de synchronisation de 24 mots. Saisissez-les sur vos autres ordinateurs pour y retrouver votre barre latérale.",
+    "invite": "Code d’invitation (si le serveur en exige un)",
+    "starting": "Démarrage…",
+    "start": "Démarrer la synchronisation"
+  },
+  "join": {
+    "label": "Autre appareil",
+    "label_only": "Votre code de synchronisation",
+    "hint": "Saisissez les 24 mots affichés dans Réglages → Synchronisation sur un appareil déjà synchronisé.",
+    "hint_only": "Saisissez les 24 mots affichés dans Réglages → Synchronisation sur un appareil déjà synchronisé.",
+    "placeholder": "24 mots",
+    "joining": "Connexion…",
+    "typed": "{typed} mots sur 24",
+    "join": "Rejoindre"
+  },
+  "zero_knowledge": "Chiffrement de bout en bout (zero-knowledge) : le serveur ne voit qu’un identifiant anonyme et des données chiffrées de taille uniformisée. Ni e-mail, ni mot de passe, ni noms d’appareils, ni contenu.",
+  "kept_own": "La durée de conservation d’une chaîne inutilisée dépend de l’administrateur du serveur.",
+  "kept_public": "Les chaînes inutilisées pendant 400 jours sont supprimées."
+}

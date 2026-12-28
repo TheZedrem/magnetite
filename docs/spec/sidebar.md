@@ -14,7 +14,12 @@ From top to bottom:
    (`extensions.md`), back, forward and reload. A middle click on back or
    forward opens the page it would go to in a new tab, and on reload the
    page itself; such a tab opens as a page's link opened in a new tab does
-   ("Tab rows"), in the page's profile. The top bar's buttons do the same.
+   ("Tab rows"), in the page's profile. A right click on back or forward
+   opens a menu below it: the pages of the history that way, nearest first
+   (twelve at most), and "Show full history", which opens the history view.
+   A click on a page goes there in one step, a middle click or `Cmd`+click
+   opens it in a new tab as above. A page without history that way opens no
+   menu. The top bar's buttons do the same.
 2. **Address row**: site controls, the host of the current page (one of
    Magnetite's own pages or an extension's page shows its title, as
    "Settings") and a
@@ -552,10 +557,13 @@ Code: `crates/engine/src/tabshare.rs`, `tabshare_hook.js`;
 
 `Cmd+S` or the sidebar button hides the sidebar: the pages take the whole
 window and the keyboard. `Cmd+S` shows it again. (On Windows the
-window's buttons are in a row above the pages at the top right, with or
-without the sidebar, unless the top bar is on, which has them.) While it is
-hidden, moving the pointer to the window's edge on the sidebar's side slides
-the sidebar out over the pages, along the window's whole height, without
+window's buttons are at the top right, on a strip above the pages in the
+look of the frame around them, with or without the sidebar. The top bar has
+them while it is on, and the cookie bar or the developer bar while one of
+them is at the window's top. The strip drags the window, and so do the
+empty parts of such a bar.) While it is hidden, moving the pointer
+to the window's edge on the sidebar's side slides the sidebar out over the
+pages, along the window's whole height, without
 taking the keyboard from the page. Where a page reaches that edge (no frame
 around the page) the strip that reacts is 3 points wide instead of 8, so the
 page's own edge, its scrollbar on the right, stays in reach. Settings →
@@ -595,6 +603,13 @@ The pages cover the window's close, minimize and full screen buttons while
 the sidebar is hidden, so the sidebar that slides out has them, in its title
 band. With the top bar on they stay in the top bar. The gap above the pages
 still drags the window.
+
+In full screen macOS moves the window's buttons into the strip that comes
+down with the menu bar. The docked sidebar's title band, or the top bar,
+then draws them in their place: close, minimize (grey, as a window in full
+screen does not minimize) and leaving full screen. They take the place of
+the system's from the start of the way into full screen to the end of the way
+out, so neither moves, goes missing or shows twice.
 
 Dragging the sidebar's edge towards the pages sets its width (220 to 360 points, 264 by
 default; double-click resets). Settings → Appearance has the width too: the

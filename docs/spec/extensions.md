@@ -94,15 +94,16 @@ Settings.
 
 - A click runs the extension's action for the page in front: the open peek,
   else the active tab (in a split, the focused page). Its popup opens a
-  little inside that page's upper corner on the side of its button: on the
-  sidebar's side, or with the top bar on at the right, below the top bar's
-  buttons. It acts on that page: a password manager fills it, a blocker's
-  switch applies to its site.
+  little inside that page's upper corner: with the top bar on at the right,
+  the side of the top bar's buttons, else on the sidebar's side. It acts on
+  that page: a password manager fills it, a blocker's switch applies to its
+  site.
 - The popup is a small window of its own. Its title row, a slim strip with
-  the extension's name on one line and a close button, shows above it
-  while the pointer is over it (on Wayland always) and moves it (not on
-  Linux). It stays open while the page, the app or another window is used,
-  and in front of its page's window, also when the page is clicked; other
+  the extension's name on one line and a close button, always shows above
+  it on macOS and Wayland, elsewhere while the pointer is over it, and
+  moves it (not on Linux). It stays open while the page, the app or another
+  window is used, and in front of its page's window, also when the page is
+  clicked; other
   windows and apps can still cover it (with X11 not while its page shows).
   It keeps its place on screen, also on another display: moving the page's
   window leaves it where it is (on Wayland it moves with it). Once moved by
@@ -140,10 +141,9 @@ Settings.
   Incognito", removing it and, for one from the Chrome Web Store, its page
   there.
 - Pages an extension opens itself (a welcome page, `chrome.tabs.create`, a
-  normal window) open as Magnetite tabs in the profile they came from (on
-  Linux, an options page meant to open in a tab stays a window, see
-  Limits). A pop-up window (Bitwarden's passkey window) opens as a small
-  window of its own, as in other browsers.
+  normal window) open as Magnetite tabs in the profile they came from. A
+  pop-up window (Bitwarden's passkey window) opens as a small window of its
+  own, as in other browsers.
 - A tab from `chrome.tabs.create` is the tab the extension got back: its id
   stays good for `chrome.tabs.get`, `update` and `remove`, and
   `active: false` opens it in the background, marked unread. `index`
@@ -310,10 +310,8 @@ Tried by hand:
   window): it is shown with the keyboard, as in other browsers, because
   the extension waits for it and gives up when it closes. On macOS a
   pop-up window is told apart by its window lacking a tab strip (no
-  full-size content view). On Linux, where CEF does not say what kind of
-  window Chromium made, every such window showing an extension's own page
-  (`chrome-extension://`) stays a window; a pop-up window showing a web
-  page still becomes a tab.
+  full-size content view), on Linux and Windows by Chromium's "Pin tab"
+  command, which only normal windows have (`stray.rs`).
 - **Engine patches:** every release builds with Magnetite's CEF
   ([magnetite-cef](https://github.com/magnetite-browser/magnetite-cef)),
   whose `extension-*.patch` files this relies on. With them Chromium
@@ -353,9 +351,10 @@ Tried by hand:
 ## Limits
 
 - A popup opens at a corner of its page, not next to the extension's icon
-  in the sidebar.
-- Popups as windows of their own were tried with one display only, on
-  macOS, Windows and Linux (X11 with Openbox and KWin, Wayland with sway).
+  in the sidebar or the top bar. With the top bar on, a click in the
+  sidebar that slid out opens it at the right as well.
+- Popups as windows of their own were tried with one display only on
+  Windows and Linux (X11 with Openbox and KWin, Wayland with sway).
   On Linux the title row does not move a popup. On Wayland a popup is part
   of its page's window and moves with it. With X11 popups stay in front of
   other programs' windows too while their page shows, and come back with
@@ -376,8 +375,7 @@ Tried by hand:
 - `chrome.tabs.update` with `active` on a tab of another space goes to that
   space, as a click on the tab's row does.
 - An extension's pop-up window is a plain Chromium window outside
-  Magnetite's layout. On Linux an options page meant to open in a tab
-  stays a window too.
+  Magnetite's layout.
 - Manifest V2 extensions were tried on macOS on Apple silicon only.
 - A `page_action` is off on a page until its extension shows it there.
   Opening such an extension then shows Chromium's menu for it instead of

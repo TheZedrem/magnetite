@@ -12,7 +12,7 @@ use crate::client::{Kind, MagnetiteClient};
 use crate::engine::Engine;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use crate::events::DividerAction;
-use crate::events::{ContentId, EngineEvent, ExtensionTabPlace, OpenedBy};
+use crate::events::{ContentId, EngineEvent, ExtensionTabPlace, HistoryEntry, OpenedBy};
 
 pub(crate) struct ContentState {
     /// The window the page lives in: its frame is the page window's parent.
@@ -119,6 +119,11 @@ pub(crate) struct PendingTab {
 
 /// Space between split pages (and around docked `DevTools`).
 pub const SPLIT_GAP: i32 = 8;
+
+/// What Magnetite's CEF takes on a page's frame to go that many entries
+/// through the page's history at once: one int, negative for back
+/// (`history-offset` in magnetite-cef, `Engine::content_go_to`).
+const GO_TO_OFFSET_MESSAGE: &str = "magnetite.go-to-offset";
 
 pub(crate) fn bounds_of(r: &Rect) -> Bounds {
     Bounds {
@@ -546,6 +551,43 @@ impl Engine {
         crate::cef_app::can_reparent()
     }
 
+    /// Whether page `id` can go to the window of page `other` in exchange
+    /// for that one, without the user leaving the current window. On macOS
+    /// a window on another desktop gets it only if Chromium alone attaches
+    /// it (`show_page_window`): not a page from a mini window, whose frame
+    /// Chromium does not know, or one that shows with more than itself
+    /// (`alone` false: a peek, a responsive phone; docked `DevTools`, a
+    /// device bar).
+    pub fn can_hand_over(&self, id: ContentId, other: ContentId, alone: bool) -> bool {
+        // A page still waiting for its profile's context shows later, as
+        // one the user asked for (`context_ready`), and its window is not
+        // known here yet.
+        let made = |id| self.page_window(id).is_some();
+        if !self.can_move_pages() || !made(id) || !made(other) {
+            return false;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let here = self.in_window(self.content_window(other), || {
+                (self.frame_window())
+                    .is_some_and(|f| crate::mac::on_this_desktop(f.window_handle()))
+            });
+            if here == Some(true) {
+                return true;
+            }
+            let inner = self.lock();
+            crate::cef_app::moves_windows()
+                && alone
+                && (inner.docked.get(&id)).is_none_or(|d| d.separate && d.device.is_none())
+                && inner.contents.get(&id).is_some_and(|c| !c.adopted)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = alone;
+            true
+        }
+    }
+
     /// The window page `id` lives in.
     pub fn content_window(&self, id: ContentId) -> crate::WindowId {
         self.lock().home_of(id)
@@ -573,8 +615,6 @@ impl Engine {
         self.hide_content(id);
         if let Some(c) = self.lock().contents.get_mut(&id) {
             c.home = current;
-            // macOS attaches the page window to its frame itself (`keep_attached`).
-            c.adopted = true;
         }
     }
 
@@ -626,6 +666,32 @@ impl Engine {
         }
     }
 
+    /// Show the window of page `id` on top in the current window.
+    fn show_page_window(&self, id: ContentId, window: &Window) {
+        #[cfg(target_os = "macos")]
+        if self.aside() {
+            // A frame on another desktop: macOS goes there once a child
+            // window is attached to it. Chromium waits with that until the
+            // desktop shows, and `show` alone then puts nothing on screen
+            // (`can_hand_over`).
+            let elsewhere = (self.frame_window())
+                .is_some_and(|f| !crate::mac::on_this_desktop(f.window_handle()));
+            if elsewhere {
+                window.show();
+                return;
+            }
+            crate::mac::without_taking_focus(|| {
+                show_in_place(window);
+                self.keep_attached(id, window);
+                window.bring_to_top();
+            });
+            return;
+        }
+        show_in_place(window);
+        self.keep_attached(id, window);
+        window.bring_to_top();
+    }
+
     pub fn show_content(&self, id: ContentId) {
         self.bring_home(id);
         self.end_peek_if(|p| p == id);
@@ -650,9 +716,7 @@ impl Engine {
         let reshown = window.is_visible() == 0;
         let quiet = self.panel_keeps_keyboard();
         without_keyboard(quiet, || {
-            window.show();
-            self.keep_attached(id, &window);
-            window.bring_to_top();
+            self.show_page_window(id, &window);
             self.show_docked(id, true);
             self.update_grab_strip();
             self.place_floats();
@@ -666,7 +730,7 @@ impl Engine {
             self.raise_web_panel(reshown);
             self.raise_hidden_sidebar(reshown);
         }
-        if !quiet {
+        if !quiet && !self.aside() {
             view.request_focus();
         }
         #[cfg(not(target_os = "linux"))]
@@ -697,9 +761,7 @@ impl Engine {
             for id in tree.ids() {
                 if let Some((window, _)) = self.content_handles(id) {
                     reshown |= window.is_visible() == 0;
-                    window.show();
-                    self.keep_attached(id, &window);
-                    window.bring_to_top();
+                    self.show_page_window(id, &window);
                     self.show_docked(id, true);
                 }
             }
@@ -718,6 +780,7 @@ impl Engine {
         }
         if let Some((_, view)) = focus.and_then(|f| self.content_handles(f))
             && !quiet
+            && !self.aside()
         {
             view.request_focus();
         }
@@ -738,12 +801,11 @@ impl Engine {
         };
         #[cfg(target_os = "linux")]
         {
+            // Under Wayland the backdrop goes above the pages first, then
+            // the peek above the backdrop.
+            let reshown = self.raise_peek_window(reshown) || reshown;
             crate::panel_stack::keep_above(&window, None, reshown);
-            // Under Wayland the pages shown lie above the peek's buttons
-            // now: they are made again, on top (`update_peek_backdrop`).
-            if reshown && !crate::cef_app::runs_on_x11() {
-                self.drop_peek_window();
-            }
+            self.lift_over_peek_window(id, &window, reshown);
         }
         #[cfg(not(target_os = "linux"))]
         {
@@ -757,7 +819,30 @@ impl Engine {
         {
             self.lock().win.last_focused = Some(id);
         }
-        view.request_focus();
+        if !self.aside() {
+            view.request_focus();
+        }
+    }
+
+    /// Under Wayland, after the backdrop was put above everything
+    /// (`lifted`) and peek `id` in `window` above it: so are the peek's
+    /// docked `DevTools`, and the notifications.
+    #[cfg(target_os = "linux")]
+    fn lift_over_peek_window(&self, id: ContentId, window: &Window, lifted: bool) {
+        if !lifted || crate::cef_app::runs_on_x11() {
+            return;
+        }
+        for docked in self.docked_windows(id) {
+            crate::panel_stack::keep_above(&docked, Some(window), true);
+        }
+        let notifications = {
+            let inner = self.lock();
+            let here = inner.notifications_win == inner.current;
+            inner.notifications.clone().filter(|_| here)
+        };
+        if let Some(notifications) = notifications {
+            crate::panel_stack::keep_above(&notifications, None, true);
+        }
     }
 
     /// Re-tile the visible split after its sizes changed (divider drag),
@@ -797,17 +882,25 @@ impl Engine {
             return;
         };
         self.place(id, &peek_rect(&self.content_rect()));
-        window.show();
-        self.keep_attached(id, &window);
-        window.bring_to_top();
+        // Under Wayland what is shown last lies on top: the backdrop first.
+        #[cfg(target_os = "linux")]
+        let backdrop = self.raise_peek_window(true);
+        #[cfg(target_os = "linux")]
+        if backdrop {
+            window.hide();
+        }
+        self.show_page_window(id, &window);
         self.show_docked(id, true);
         self.update_peek_backdrop();
         self.place_floats();
-        view.request_focus();
+        #[cfg(target_os = "linux")]
+        self.lift_over_peek_window(id, &window, backdrop);
+        if !self.aside() {
+            view.request_focus();
+        }
     }
 
-    /// Dim the pages behind the open peek and, on macOS and Linux, show its
-    /// buttons beside it.
+    /// Dim the pages behind the open peek and show its buttons beside it.
     pub(crate) fn update_peek_backdrop(&self) {
         // Two statements: a guard taken inside a statement lives to its end,
         // and `frame_window` locks again.
@@ -828,6 +921,7 @@ impl Engine {
         );
         #[cfg(target_os = "windows")]
         crate::win::show_peek_backdrop(
+            self.current_window(),
             frame.window_handle(),
             window.window_handle(),
             // Windows places its windows in pixels.
@@ -867,7 +961,7 @@ impl Engine {
         }
         #[cfg(target_os = "windows")]
         if ended {
-            crate::win::hide_peek_backdrop();
+            crate::win::hide_peek_backdrop(self.current_window());
             // The web panel's grip, left out under the peek, is back.
             self.show_dividers();
         }
@@ -948,9 +1042,7 @@ impl Engine {
         // A shadow sets it off from the page it lies on.
         #[cfg(target_os = "macos")]
         crate::mac::round_window_corners(window.window_handle(), 10.0, true);
-        window.show();
-        self.keep_attached(id, &window);
-        window.bring_to_top();
+        self.show_page_window(id, &window);
         // Its docked DevTools, and with them the dividers
         // (`show_dividers`): the grip at its edge among them.
         self.show_docked(id, true);
@@ -1169,11 +1261,14 @@ impl Engine {
 
     /// The dividers were put above everything (`show_dividers`): the web
     /// panel goes above them again, so that only its own grip, which lies
-    /// beside it, is in reach. Not under a peek, which is above them all.
+    /// beside it, is in reach. Not under a peek, which is above them all, nor
+    /// over another page in full screen.
     pub(crate) fn web_panel_above_dividers(&self) {
         let panel = {
             let inner = self.lock();
-            inner.win.web_panel.filter(|_| inner.win.peek.is_none())
+            let covering = inner.win.fullscreen_page;
+            (inner.win.web_panel)
+                .filter(|id| inner.win.peek.is_none() && covering.is_none_or(|page| page == *id))
         };
         let Some(id) = panel else { return };
         // Only the window: `show_docked` shows the dividers, and so comes
@@ -1329,6 +1424,8 @@ impl Engine {
             self.update_focus_ring(None);
             self.update_dividers(None);
         }
+        #[cfg(target_os = "macos")]
+        self.end_fullscreen_of(id);
         if let Some((window, _)) = self.content_handles(id) {
             window.hide();
             // Its popups and bubbles would stay on screen (`win::hide_owned`).
@@ -1462,16 +1559,69 @@ impl Engine {
         if self.is_system_page(id) {
             return crate::system::backend::history_url(id, step);
         }
-        let host = self.content_browser(id)?.host()?;
+        (self.content_history(id).into_iter())
+            .find(|entry| entry.step == step)
+            .map(|entry| entry.url)
+    }
+    /// Page `id`'s history, oldest first, the current entry included: what
+    /// back's and forward's menus list. Only the entries next to the current
+    /// one where the engine cannot go further at once (`content_go_to`), none
+    /// where it does not tell (a system page on Windows).
+    pub fn content_history(&self, id: ContentId) -> Vec<HistoryEntry> {
+        if self.is_system_page(id) {
+            return crate::system::backend::history(id);
+        }
+        let Some(host) = self.content_browser(id).and_then(|b| b.host()) else {
+            return Vec::new();
+        };
         let seen = Arc::new(Mutex::new(Vec::new()));
         // CEF visits the entries before it returns: on the UI thread, where
         // this runs, it does not post the visit.
         let mut visitor = HistoryVisitor::new(seen.clone());
         host.navigation_entries(Some(&mut visitor), 0);
-        let entries = std::mem::take(&mut *seen.lock().ok()?);
-        let current = entries.iter().position(|(_, current)| *current)?;
-        let at = current.checked_add_signed(isize::try_from(step).ok()?)?;
-        entries.into_iter().nth(at).map(|(url, _)| url)
+        let entries = seen
+            .lock()
+            .map(|mut s| std::mem::take(&mut *s))
+            .unwrap_or_default();
+        let Some(current) = entries.iter().position(|(_, _, current)| *current) else {
+            return Vec::new();
+        };
+        let far = crate::cef_app::can_go_to_offset();
+        (entries.into_iter().enumerate())
+            .filter_map(|(at, (url, title, _))| {
+                let step = i32::try_from(at).ok()? - i32::try_from(current).ok()?;
+                (far || step.abs() <= 1).then_some(HistoryEntry { step, url, title })
+            })
+            .collect()
+    }
+    /// Go `step` entries through page `id`'s history at once (negative:
+    /// back), as a pick in back's or forward's menu does. Nothing happens
+    /// for an entry the history does not have.
+    pub fn content_go_to(&self, id: ContentId, step: i32) {
+        if self.is_system_page(id) {
+            crate::system::backend::go_to(id, step);
+            return;
+        }
+        let Some(browser) = self.content_browser(id) else {
+            return;
+        };
+        match step {
+            -1 => browser.go_back(),
+            1 => browser.go_forward(),
+            _ if crate::cef_app::can_go_to_offset() => {
+                let name = CefString::from(GO_TO_OFFSET_MESSAGE);
+                let (Some(frame), Some(mut msg)) =
+                    (browser.main_frame(), process_message_create(Some(&name)))
+                else {
+                    return;
+                };
+                if let Some(args) = msg.argument_list() {
+                    args.set_int(0, step);
+                }
+                frame.send_process_message(ProcessId::BROWSER, Some(&mut msg));
+            }
+            _ => {}
+        }
     }
     pub fn content_reload(&self, id: ContentId) {
         if self.is_system_page(id) {
@@ -1547,6 +1697,8 @@ impl Engine {
         };
         #[cfg(target_os = "macos")]
         for (window, ring) in pages {
+            // None around a page that covers the window.
+            let ring = ring && !self.page_covers_window();
             crate::mac::set_focus_ring(window.window_handle(), ring.then_some(accent));
         }
         // One outline at most, a window of its own above the focused page.
@@ -1800,6 +1952,13 @@ wrap_browser_view_delegate! {
     }
 }
 
+/// Whether a page's window has the system's own close, minimize and zoom
+/// buttons: a mini window (`mini`) on macOS. Elsewhere its row has a close
+/// button, and a tab's page window has none at all.
+const fn has_system_buttons(mini: bool) -> bool {
+    mini && cfg!(target_os = "macos")
+}
+
 wrap_window_delegate! {
     pub(crate) struct ContentWindowDelegate {
         id: ContentId,
@@ -1879,7 +2038,10 @@ wrap_window_delegate! {
                 crate::mini::colour_window(window);
                 window.set_bounds(Some(bounds));
                 #[cfg(target_os = "macos")]
-                crate::mac::round_window_corners(window.window_handle(), 10.0, true);
+                {
+                    crate::mac::round_window_corners(window.window_handle(), 10.0, true);
+                    crate::mac::zoom_without_fullscreen(window.window_handle());
+                }
                 #[cfg(target_os = "windows")]
                 crate::win::round_window_corners(window.window_handle(), true);
                 window.show();
@@ -1905,7 +2067,7 @@ wrap_window_delegate! {
             if let PageView::System(id) = &self.view {
                 crate::system::backend::attach(*id, window.window_handle());
             }
-            window.show();
+            show_in_place(window);
             window.hide();
         }
         fn on_window_destroyed(&self, _window: Option<&mut Window>) {
@@ -1953,14 +2115,29 @@ wrap_window_delegate! {
         // and back; the page then takes its place again, and under Wayland
         // the main window follows (`fullscreen.rs`). Posted: on macOS
         // Chromium is still putting the window back here, at the size it had
-        // in full screen. A mini window is a window of its own.
+        // in full screen. A mini window is a window of its own, until its
+        // page becomes a tab's.
         fn on_window_fullscreen_transition(&self, window: Option<&mut Window>, is_completed: ::std::os::raw::c_int) {
-            if is_completed == 0 || self.mini.is_some() {
+            // A mini window's green button zooms again after its page's own
+            // full screen, which had to change that.
+            #[cfg(target_os = "macos")]
+            if let Some(window) = window.as_ref().filter(|w| w.is_fullscreen() == 0)
+                && is_completed != 0
+                && self.mini.is_some()
+            {
+                crate::mac::zoom_without_fullscreen(window.window_handle());
+            }
+            if is_completed == 0 {
                 return;
             }
             let Some(window) = window else { return };
             let (id, fullscreen) = (self.id, window.is_fullscreen() != 0);
-            Engine::post(Box::new(move || Engine::global().page_window_fullscreen(id, fullscreen)));
+            Engine::post(Box::new(move || {
+                let engine = Engine::global();
+                if !engine.is_mini(id) {
+                    engine.page_window_fullscreen(id, fullscreen);
+                }
+            }));
         }
         // A web panel's strip stays along the window's far edge, and a peek's
         // dim covers the window, also when the window manager chose the
@@ -1990,8 +2167,17 @@ wrap_window_delegate! {
             let _ = active;
         }
         fn can_minimize(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { self.mini.is_some().into() }
+        // On macOS a mini window has the system's buttons, in its row.
+        fn can_maximize(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { has_system_buttons(self.mini.is_some()).into() }
         fn is_frameless(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { 1 }
-        fn with_standard_window_buttons(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { 0 }
+        fn with_standard_window_buttons(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { has_system_buttons(self.mini.is_some()).into() }
+        fn titlebar_height(&self, _window: Option<&mut Window>, height: Option<&mut f32>) -> ::std::os::raw::c_int {
+            let Some(h) = height.filter(|_| has_system_buttons(self.mini.is_some())) else { return 0 };
+            #[allow(clippy::cast_precision_loss)] // a small whole number
+            let row = crate::mini::ROW_HEIGHT as f32;
+            *h = row;
+            1
+        }
         fn can_close(&self, _window: Option<&mut Window>) -> ::std::os::raw::c_int { 1 }
         fn on_key_event(&self, _window: Option<&mut Window>, event: Option<&KeyEvent>) -> ::std::os::raw::c_int {
             let Some(shortcut) = event.and_then(crate::keys::any_shortcut) else { return 0 };
@@ -2077,6 +2263,22 @@ pub(crate) fn web_panel_window_rect(panel: &Rect, side: SidebarSide) -> Rect {
     }
 }
 
+/// Show a page's window, or one that goes with it, where Magnetite is: on
+/// macOS CEF's own `show` brings the app in front of the others with the
+/// window, and pages are shown again without anyone asking for them too
+/// (after a sync round, say). What should come to the front says so itself
+/// (`Engine::activate_frame`, `Engine::focus_content`).
+pub(crate) fn show_in_place(window: &Window) {
+    #[cfg(target_os = "macos")]
+    if !crate::mac::app_is_active() {
+        if window.is_visible() == 0 {
+            crate::mac::show_window_of(window.window_handle(), true);
+        }
+        return;
+    }
+    window.show();
+}
+
 /// Run `f`, which makes or shows a page's window and what goes with it
 /// (docked `DevTools`, the find bar). With `quiet` (`panel_keeps_keyboard`)
 /// none of them takes the keyboard, as on Windows a window does when it is
@@ -2092,7 +2294,7 @@ fn without_keyboard<R>(quiet: bool, f: impl FnOnce() -> R) -> R {
 
 /// 86% of the content area, centred.
 pub(crate) fn peek_rect(area: &Rect) -> Rect {
-    // Room on both sides for the peek's button column (mac::show_peek_backdrop).
+    // Room on both sides for the peek's button column.
     // In a narrow area it keeps half of it.
     let w = (area.width * 86 / 100)
         .min(area.width - 2 * 52)
@@ -2237,17 +2439,18 @@ wrap_panel_delegate! {
 }
 
 wrap_navigation_entry_visitor! {
-    // Collects a page's history, in order: each entry's address and
-    // whether it is the current one (`content_history_url`).
+    // Collects a page's history, in order: each entry's address, its title
+    // and whether it is the current one (`content_history`).
     struct HistoryVisitor {
-        seen: Arc<Mutex<Vec<(String, bool)>>>,
+        seen: Arc<Mutex<Vec<(String, String, bool)>>>,
     }
     impl NavigationEntryVisitor {
         fn visit(&self, entry: Option<&mut NavigationEntry>, current: ::std::os::raw::c_int, _index: ::std::os::raw::c_int, _total: ::std::os::raw::c_int) -> ::std::os::raw::c_int {
             let Some(entry) = entry else { return 1 };
             let url = CefString::from(&entry.url()).to_string();
+            let title = CefString::from(&entry.title()).to_string();
             if let Ok(mut seen) = self.seen.lock() {
-                seen.push((url, current != 0));
+                seen.push((url, title, current != 0));
             }
             1
         }

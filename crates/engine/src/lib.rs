@@ -22,7 +22,6 @@ mod applink;
 mod autofill;
 mod blocker;
 mod bootstrap;
-mod caption;
 mod capture;
 mod cef_app;
 mod client;
@@ -56,6 +55,7 @@ mod floattop;
 mod frame;
 mod fullscreen;
 mod glyphs;
+mod jq;
 mod json_viewer;
 mod keymap;
 mod keys;
@@ -75,6 +75,8 @@ mod panel_close;
 mod panel_stack;
 #[cfg(target_os = "linux")]
 mod peek_backdrop;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod peek_buttons;
 mod pinning;
 #[cfg(target_os = "macos")]
 mod pip;
@@ -124,7 +126,8 @@ pub use downloads::{DownloadControl, DownloadPrefs};
 pub use engine::{ContextProfile, Engine, EngineDelegate, WindowId};
 pub use events::{
     ContentId, DevPanel, DevToolsAction, DividerAction, DownloadReport, DownloadState, EngineEvent,
-    ExtensionMenuAction, ExtensionTabPlace, MemoryPressure, OpenedBy, Shortcut, Side, UrlSource,
+    ExtensionMenuAction, ExtensionTabPlace, HistoryEntry, MemoryPressure, OpenedBy, Shortcut, Side,
+    UrlSource,
 };
 pub use extensions::{ExtensionInfo, NewTabPage, is_extension_id};
 pub use find::FindQuery;

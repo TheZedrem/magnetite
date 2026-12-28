@@ -1,0 +1,26 @@
+{
+  "profile": {
+    "label": "Profil",
+    "hint": "Chaque profil conserve ses propres mots de passe, adresses et cartes. Les boutons ci-dessous ouvrent ceux du profil sélectionné ici, tandis que les interrupteurs s’appliquent à tous les profils."
+  },
+  "passwords": {
+    "title": "Mots de passe",
+    "offer": "Proposer d’enregistrer les mots de passe",
+    "offer_hint": "Après une connexion, Magnetite vous propose d’enregistrer le mot de passe afin de le remplir automatiquement par la suite. Vos mots de passe restent uniquement sur cet ordinateur et ne sont jamais synchronisés.",
+    "manage": "Voir les mots de passe enregistrés…",
+    "test_key": "Cette session utilise la clé de test de Chromium (--mock-keychain) : les données enregistrées ne sont pas protégées par votre trousseau.",
+    "breach": "Recevoir une notification si les mots de passe sont présents dans une fuite de données",
+    "breach_hint": "Lorsque cette option est activée, Chromium vérifie auprès d’un service de Google, à chaque connexion, si votre mot de passe figure dans une fuite connue.",
+    "breach_hint_help": "Seul un fragment chiffré du mot de passe est envoyé."
+  },
+  "forms": {
+    "title": "Remplissage automatique des formulaires",
+    "addresses": "Enregistrer et remplir les informations de contact",
+    "addresses_hint": "Remplit automatiquement vos noms, adresses, numéros de téléphone et adresses e-mail dans les formulaires. Magnetite vous demande toujours votre accord avant d’enregistrer de nouvelles informations.",
+    "addresses_manage": "Voir les informations enregistrées…",
+    "cards": "Enregistrer et remplir les cartes de paiement",
+    "cards_hint": "Remplit automatiquement vos coordonnées bancaires dans les formulaires de paiement. Ces informations restent uniquement sur cet ordinateur, et Magnetite vous demande toujours votre accord avant d’en enregistrer une.",
+    "cards_manage": "Voir les cartes enregistrées…"
+  },
+  "footer": "Ces listes sont gérées directement par Chromium et s’ouvrent dans une fenêtre par-dessus cette page. Les extensions de gestionnaires de mots de passe (comme Bitwarden) fonctionnent en complément ou à la place du gestionnaire intégré."
+}

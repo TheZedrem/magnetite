@@ -110,11 +110,12 @@ mod tests {
 
     #[test]
     fn system_languages_match_by_their_language() {
-        assert_eq!(resolve(None, ["fr-FR", "de-AT"]), "de");
+        assert_eq!(resolve(None, ["zz-ZZ", "de-AT"]), "de");
         assert_eq!(resolve(None, ["de_CH.UTF-8"]), "de");
         assert_eq!(resolve(None, ["DE"]), "de");
-        assert_eq!(resolve(None, ["fr", "ja-JP"]), "ja");
+        assert_eq!(resolve(None, ["zz", "ja-JP"]), "ja");
         assert_eq!(resolve(None, ["ja_JP.UTF-8"]), "ja");
+        assert_eq!(resolve(None, ["fr-CA", "de-AT"]), "fr");
         assert_eq!(resolve(None, ["zz-ZZ"]), "en");
         assert_eq!(resolve::<&str>(None, []), "en");
     }
@@ -127,6 +128,7 @@ mod tests {
         assert!(languages().any(|l| l == "en"));
         assert!(languages().any(|l| l == "de"));
         assert!(languages().any(|l| l == "ja"));
+        assert!(languages().any(|l| l == "fr"));
     }
 
     #[test]

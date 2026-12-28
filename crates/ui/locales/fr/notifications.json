@@ -1,0 +1,52 @@
+{
+  "title": "Notifications",
+  "prompt": {
+    "wants_to": "{site} souhaite",
+    "block": "Bloquer",
+    "allow": "Autoriser",
+    "ask_later": "Demander plus tard",
+    "kinds": {
+      "camera": "Utiliser votre caméra",
+      "camera_control": "Orienter votre caméra",
+      "microphone": "Utiliser votre micro",
+      "location": "Connaître votre position",
+      "notifications": "Afficher des notifications",
+      "clipboard": "Lire le texte et les images de votre presse-papiers",
+      "downloads": "Télécharger plusieurs fichiers",
+      "midi": "Contrôler vos appareils MIDI",
+      "fonts": "Utiliser les polices de votre ordinateur",
+      "idle": "Savoir quand vous utilisez cet ordinateur",
+      "windows": "Placer des fenêtres sur tous vos écrans",
+      "local_network": "Se connecter aux appareils de votre réseau",
+      "sensors": "Utiliser vos capteurs de mouvement",
+      "storage_access": "Utiliser ses cookies sur ce site",
+      "links": "Ouvrir certains types de liens",
+      "keyboard_lock": "Prendre le contrôle de votre clavier",
+      "pointer_lock": "Prendre le contrôle du pointeur de la souris",
+      "other": "Utiliser une autre fonctionnalité"
+    }
+  },
+  "download": {
+    "canceled": "Téléchargement annulé",
+    "failed": "Échec du téléchargement",
+    "progress": "{received} sur {total}",
+    "so_far": "{received} téléchargés",
+    "paused": "En pause · {progress}",
+    "missing": "Déplacé ou supprimé",
+    "done": "Téléchargé · {size}",
+    "dismiss": "Masquer {name}"
+  },
+  "update": {
+    "not_installed": "La mise à jour n’a pas été installée",
+    "download": "Télécharger",
+    "dismiss": "Ignorer",
+    "installing": "Installation de Magnetite {version}…",
+    "installing_detail": "Magnetite redémarrera une fois prêt. Vos onglets sont conservés, sauf ceux d’un espace privé.",
+    "available": "Magnetite {version} est disponible",
+    "restart_detail": "Redémarrez pour l’utiliser. Vos onglets sont conservés, sauf ceux d’un espace privé.",
+    "download_detail": "Téléchargez-la depuis la page des versions.",
+    "restart": "Redémarrer pour mettre à jour",
+    "whats_new": "Nouveautés",
+    "later": "Plus tard"
+  }
+}

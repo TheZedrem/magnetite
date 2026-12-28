@@ -1,0 +1,35 @@
+{
+  "unavailable": "Pour l’instant, l’utilisation du moteur web du système n’est prise en charge que sous macOS 14 (ou plus récent) et sous Windows avec WebView2 à jour. Sur cet ordinateur, toutes les pages s’ouvrent dans Chromium, et les services qui exigent un navigateur certifié ne peuvent pas lire leurs vidéos protégées.",
+  "known": {
+    "label": "Ouvrir les services de streaming dans {engine}",
+    "hint": "{services}. Ces services n’autorisent la lecture des vidéos protégées que dans un navigateur certifié par Google ; en attendant, {engine}, {about}, prend le relais.",
+    "hint_help": "Le moteur Chromium de Magnetite n’est pas encore certifié ; les démarches sont en cours."
+  },
+  "auto": {
+    "label": "Basculer automatiquement vers {engine} si une vidéo protégée ne peut pas être lue",
+    "hint": "Lorsqu’un site refuse de lire une vidéo protégée dans Chromium, il bascule automatiquement vers {engine} pour ses visites suivantes.",
+    "hint_help": "La page se recharge alors dans ce moteur, tandis que les services compatibles restent dans Chromium. Vous pouvez forcer un site à rester dans Chromium en désactivant l’interrupteur dans le panneau du site."
+  },
+  "other": {
+    "label": "Autres sites",
+    "hint": "Indiquez un nom de domaine par ligne pour les autres sites à ouvrir dans {engine}. Les sites basculés automatiquement apparaissent également ici.",
+    "hint_help": "Un domaine couvre aussi ses sous-domaines. Vous retrouvez ce même interrupteur pour la page en cours dans le panneau du site (bouton à gauche de la barre d’adresse)."
+  },
+  "chromium": {
+    "label": "Conservés dans Chromium",
+    "hint": "Indiquez un domaine par ligne pour les sites qui ne doivent jamais basculer automatiquement : cette liste inclut les sites que vous avez ramenés dans Chromium depuis le panneau du site, ainsi que ceux que vous ajoutez ici."
+  },
+  "different": {
+    "title": "Ce qui change dans une page {engine}",
+    "hint": "L’onglet fonctionne comme les autres, mais sans extensions, sans blocage de contenu ni outils de développement, et sans accès aux comptes déjà connectés dans Magnetite.",
+    "hint_help": "Il s’intègre normalement dans la barre latérale, son espace, une vue partagée ou un aperçu (Peek). En revanche, les extensions ne peuvent ni lire ni remplir la page, le signal Global Privacy Control n’est pas envoyé et les sites sur lesquels vous êtes déjà connecté dans Chromium vous demanderont de vous reconnecter. Une page ouverte conserve son moteur tant que vous ne chargez pas une autre adresse."
+  },
+  "data": {
+    "label": "Données de sites web de {engine}",
+    "hint": "Supprime les cookies, données stockées et caches des pages ouvertes dans {engine}, tous profils confondus. Les données de Chromium se suppriment dans Données et confidentialité.",
+    "failed": "La suppression a échoué. Réessayez.",
+    "done": "Données supprimées. Les sites concernés vous demanderont de vous reconnecter.",
+    "working": "Suppression…",
+    "delete": "Supprimer…"
+  }
+}

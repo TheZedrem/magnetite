@@ -89,6 +89,11 @@ impl Engine {
         if show && self.sidebar_visible() {
             return;
         }
+        // Nor over a page in full screen.
+        #[cfg(target_os = "macos")]
+        if show && self.page_covers_window() {
+            return;
+        }
         let Some(bounds) = self.float_bounds() else {
             return;
         };
@@ -399,6 +404,9 @@ impl Engine {
     /// not over a page in full screen.
     pub(crate) fn update_edge_zone(&self) {
         let (frame, hidden) = (self.frame_window(), !self.sidebar_visible());
+        // Neither slides out over a page in full screen.
+        #[cfg(target_os = "macos")]
+        let hidden = hidden && !self.page_covers_window();
         let top_hidden = self.top_bar_hides() && self.lock().win.fullscreen_page.is_none();
         // No zone, no wait in it (`pointer_at_edge`): it may not see the
         // pointer leave any more.
@@ -534,7 +542,7 @@ pub(crate) fn show_quietly(window: &Window) {
     {
         crate::mac::hover_without_focus(window.window_handle());
         crate::mac::without_taking_focus(|| {
-            window.show();
+            crate::content::show_in_place(window);
             window.bring_to_top();
         });
     }

@@ -1,0 +1,823 @@
+{
+  "language": {
+    "label": "Langue",
+    "hint": "Langue de l’interface de Magnetite (menus, réglages et boîtes de dialogue). Les sites web conservent leur propre langue. Ce changement prend effet au prochain démarrage.",
+    "system": "Langue du système ({language})",
+    "restart": "Redémarrer maintenant",
+    "after_restart": "Magnetite s’affichera en {language} après le redémarrage."
+  },
+  "page": {
+    "search": "Rechercher dans les réglages",
+    "section": "Section",
+    "search_results": "Résultats de la recherche",
+    "all_spaces": "Tous les espaces",
+    "space_intro": "Personnalisez uniquement cet espace (nom, icône, apparence et profil). Cliquez sur « Tous les espaces » pour revenir à la liste.",
+    "back_to_results": "Retourner aux résultats de la recherche",
+    "everything_for": "Tous les résultats pour « {query} »",
+    "open_section": "Ouvrir {section}",
+    "no_match": "Aucun réglage ne correspond à « {query} ».",
+    "all_favorites": "Tous les favoris",
+    "favorite_intro": "Personnalisez uniquement ce favori (nom, adresse, espaces d’affichage et profil). Cliquez sur « Tous les favoris » pour revenir à la liste.",
+    "all_profiles": "Tous les profils",
+    "profile_intro": "Personnalisez uniquement ce profil (nom, couleur, ainsi que les espaces et favoris associés). Cliquez sur « Tous les profils » pour revenir à la liste."
+  },
+  "groups": {
+    "browsing": "Navigation",
+    "organization": "Organisation",
+    "services": "Services",
+    "advanced": "Avancé"
+  },
+  "sections": {
+    "general": {
+      "label": "Général",
+      "intro": "Configurez les fenêtres, la barre de commandes et le premier démarrage. Aucun compte n’est nécessaire."
+    },
+    "appearance": {
+      "label": "Apparence",
+      "intro": "Personnalisez l’apparence de la barre latérale et des pages internes de Magnetite. Les sites web conservent leur propre style ; seul votre choix de thème (clair ou sombre) s’y applique."
+    },
+    "shortcuts": {
+      "label": "Raccourcis",
+      "intro": "Personnalisez les raccourcis clavier qui déclenchent les commandes de Magnetite, ou supprimez ceux dont vous n’avez pas besoin."
+    },
+    "tabs": {
+      "label": "Onglets et archive",
+      "intro": "Tout onglet fermé rejoint l’archive, tout comme les onglets inactifs après le délai choisi. Vous pouvez les rouvrir à tout moment tant qu’ils sont conservés dans l’archive."
+    },
+    "links": {
+      "label": "Liens",
+      "intro": "Définissez comment s’ouvrent les liens cliqués depuis d’autres applications ou depuis une page web, et supprimez les traqueurs des liens que vous ouvrez ou copiez."
+    },
+    "search": {
+      "label": "Recherche",
+      "intro": "Choisissez le moteur utilisé lorsque vous saisissez une recherche plutôt qu’une adresse dans la barre de commandes. Vous pouvez aussi associer un mot-clé (suivi d’un espace) pour chercher directement sur un site précis."
+    },
+    "adblock": {
+      "label": "Blocage de contenu",
+      "intro": "Bloquez les publicités et les traqueurs avant leur chargement grâce aux listes de filtrage de votre choix. Cette fonction reste désactivée par défaut."
+    },
+    "video": {
+      "label": "Vidéo protégée",
+      "intro": "Certains services de streaming ne fonctionnent pas encore dans le moteur Chromium de Magnetite. Leurs pages s’ouvrent alors dans le moteur web de votre système."
+    },
+    "permissions": {
+      "label": "Autorisations",
+      "intro": "Choisissez la caméra et le micro utilisés par défaut, et gérez les autorisations accordées ou refusées aux sites web.",
+      "intro_help": "Les sites web doivent demander votre accord avant d’accéder à votre caméra, votre micro, votre position ou votre presse-papiers, d’envoyer des notifications ou d’ouvrir des fenêtres pop-up. Toutes vos décisions sont listées ici et peuvent être modifiées ou révoquées à tout moment."
+    },
+    "autofill": {
+      "label": "Mots de passe et remplissage",
+      "intro": "Enregistrez vos mots de passe, adresses et cartes bancaires pour les remplir automatiquement. Toutes ces données restent stockées localement sur cet ordinateur."
+    },
+    "code": {
+      "label": "Scripts et styles utilisateur",
+      "intro": "Personnalisez l’apparence ou le comportement de n’importe quel site grâce à vos propres règles CSS et scripts JavaScript.",
+      "intro_help": "Masquez des éléments d’une page, modifiez ses polices ou ses couleurs, ou exécutez un script personnalisé. Ce code s’applique uniquement aux sites web, jamais aux pages internes de Magnetite."
+    },
+    "spaces": {
+      "label": "Espaces",
+      "intro": "Organisez votre navigation en espaces dédiés (travail, perso, projets…), chacun avec ses propres onglets et signets. Chaque espace est placé dans un profil : plusieurs espaces d’un même profil partagent leurs comptes et données, tandis que des profils différents les gardent séparés. L’espace privé, lui, ne conserve rien : ses onglets, ses comptes connectés et son historique disparaissent dès sa fermeture.",
+      "intro_help": "Les espaces séparent vos activités en ensembles distincts d’onglets et de signets. Chaque espace appartient à un profil (et un même profil peut regrouper plusieurs espaces), ce qui vous permet de décider quels espaces partagent leurs comptes connectés, cookies et extensions, et lesquels restent totalement isolés. Pour naviguer sans laisser de traces locales, ouvrez l’espace privé : rien n’est enregistré ni synchronisé, et ses onglets, comptes connectés, cookies, données de site et historique sont effacés dès sa fermeture ou lorsque vous quittez Magnetite (les sites visités peuvent toutefois continuer d’enregistrer votre activité de leur côté)."
+    },
+    "profiles": {
+      "label": "Profils",
+      "intro": "Créez plusieurs profils pour cloisonner vos sessions, vos données de sites et vos extensions. Vous pouvez ainsi utiliser plusieurs comptes sur un même site sans qu’ils ne se croisent.",
+      "intro_help": "Chaque profil isole totalement son activité : comptes connectés, extensions, cookies et données stockées par les sites. En créant plusieurs profils, vous pouvez rester connecté à un même site avec différents comptes, limiter le pistage et n’activer certaines extensions que dans les espaces ou favoris concernés. Vous choisissez librement quels espaces et quels favoris placer dans chaque profil."
+    },
+    "favorites": {
+      "label": "Favoris",
+      "intro": "Épinglez vos sites les plus utilisés tout en haut de la barre latérale. Choisissez de les afficher dans tous vos espaces ou seulement dans certains, avec le profil de votre choix.",
+      "intro_help": "Les favoris sont des accès directs à vos sites essentiels, toujours disponibles en haut de la barre latérale. Chaque favori peut utiliser son propre profil ou partager celui d’un espace, afin d’y garder un compte connecté et une activité séparés du reste de votre navigation.\n\nVous décidez dans quels espaces chaque favori apparaît, indépendamment de son profil. Sa couleur reflète celle du profil associé et se modifie dans les réglages de ce profil."
+    },
+    "bookmarks": {
+      "label": "Signets",
+      "intro": "Conservez les sites et pages que vous souhaitez retrouver, classés automatiquement par espace. Sélectionnez un espace ci-dessous pour gérer ses signets, en importer ou exporter vos collections dans un fichier.",
+      "intro_help": "Chaque page ajoutée aux signets rejoint le panneau Signets de la barre latérale et est automatiquement rangée dans la collection de l’espace actif, que vous pouvez organiser avec des sous-dossiers. Vous pouvez aussi copier ou déplacer vos onglets épinglés (dossiers compris) vers les signets en conservant leur structure. Enfin, il est possible d’importer un fichier de signets issu d’un autre navigateur dans n’importe quelle collection, ou d’exporter tout ou partie de vos signets à tout moment.\n\nLa plupart de ces actions sont accessibles directement depuis la barre latérale ; cette page vous offre une vue d’ensemble pour gérer vos collections espace par espace."
+    },
+    "smart": {
+      "label": "Dossiers intelligents",
+      "intro": "Créez des dossiers qui se mettent à jour automatiquement avec vos pull requests, issues ou tickets. Magnetite interroge directement vos services depuis cet ordinateur ; vos jetons d’accès restent locaux et ne sont jamais synchronisés."
+    },
+    "sync": {
+      "label": "Synchronisation",
+      "intro": "Synchronisez vos appareils de manière facultative et chiffrée de bout en bout (zero-knowledge), via le serveur gratuit de Magnetite ou votre propre serveur. Aucun compte n’est requis : un code de 24 mots est votre unique clé."
+    },
+    "extensions": {
+      "label": "Extensions",
+      "intro": "Installez des extensions Chrome directement depuis le Chrome Web Store. Choisissez celles à afficher dans la barre latérale ; toutes restent accessibles depuis le menu Extensions de la barre des menus."
+    },
+    "developer": {
+      "label": "Outils de développement",
+      "intro": "Configurez les outils dédiés à la création et au débogage de sites web."
+    },
+    "data": {
+      "label": "Données et confidentialité",
+      "intro": "Aucune télémétrie et aucun compte Magnetite. Consultez ici ce que Magnetite conserve sur cet ordinateur ainsi que les rares serveurs qu’il peut contacter."
+    },
+    "network": {
+      "label": "Réseau",
+      "intro": "Réglez la manière dont Magnetite se connecte aux sites web et résout les adresses."
+    },
+    "about": {
+      "label": "À propos",
+      "title": "À propos de Magnetite",
+      "intro": "Un navigateur web libre et open source qui garde vos onglets dans une barre latérale, les range en espaces et archive ce que vous n’utilisez plus. Chromium à l’intérieur, Rust autour. Sans compte, sans télémétrie."
+    }
+  },
+  "not_saved": "Non enregistré : {reason}",
+  "general": {
+    "windows": {
+      "title": "Fenêtres",
+      "single": {
+        "label": "Mode fenêtre unique",
+        "hint": "Garde toute votre navigation dans une seule fenêtre. Le raccourci « Nouvelle fenêtre » ouvre un nouvel onglet à la place.",
+        "hint_help": "Si ce mode est désactivé, « Nouvelle fenêtre » ouvre une fenêtre supplémentaire partageant la même barre latérale : sélectionner un onglet dans une fenêtre l’y affiche, et toutes vos fenêtres sont restaurées au redémarrage. Les fenêtres déjà ouvertes le restent jusqu’à ce que vous les fermiez."
+      },
+      "private_window": {
+        "label": "Ouvrir l’espace privé dans une fenêtre dédiée",
+        "hint": "Affiche l’espace privé dans une fenêtre séparée plutôt que dans la barre latérale. Fermer cette fenêtre met fin à la session privée."
+      },
+      "panel_autoclose": {
+        "label": "Fermer automatiquement les panneaux web",
+        "hint": "Referme un panneau web (un favori configuré avec « Ouvrir comme panneau ») dès que vous cliquez sur la page en arrière-plan. Si l’option est désactivée, le panneau reste ouvert jusqu’à ce que vous le fermiez."
+      },
+      "auto_pip": {
+        "label": "Détacher les vidéos en cours de lecture",
+        "hint": "Lorsque vous quittez un onglet où une vidéo est en cours de lecture, elle se poursuit dans une fenêtre flottante (image dans l’image), puis reprend sa place dès votre retour sur l’onglet."
+      },
+      "ask_before_quitting": {
+        "label": "Confirmer avant de quitter",
+        "hint": "Un premier appui sur ⌘Q affiche un message de confirmation (« Appuyez à nouveau sur ⌘Q pour quitter ») ; un second appui ferme Magnetite. Si l’option est désactivée, ⌘Q quitte immédiatement."
+      }
+    },
+    "sidebar": {
+      "title": "Barre latérale",
+      "library": {
+        "label": "Un clic sur le bouton Bibliothèque ouvre",
+        "hint": "Définit l’action du bouton situé en bas à gauche de la barre latérale (son icône s’adapte à votre choix, et le survol donne toujours accès aux signets, à l’historique, aux téléchargements et à l’archive). Pendant un téléchargement en cours, un clic ouvre toujours les téléchargements. En mode barre latérale étroite, un clic ouvre le menu complet.",
+        "archive": "l’archive",
+        "downloads": "les téléchargements",
+        "bookmarks": "les signets",
+        "history": "l’historique"
+      }
+    },
+    "downloads": {
+      "title": "Téléchargements",
+      "folder": {
+        "label": "Enregistrer les téléchargements dans",
+        "system": "Dossier Téléchargements par défaut du système.",
+        "missing": "Ce dossier est introuvable pour le moment.",
+        "failed": "Impossible d’enregistrer ce choix. Le dossier affiché n’est peut-être plus à jour ; veuillez réessayer."
+      },
+      "ask": {
+        "label": "Demander où enregistrer chaque fichier",
+        "hint": "Ouvre une fenêtre à chaque téléchargement pour vous permettre de choisir le nom du fichier et son dossier de destination."
+      }
+    },
+    "languages": {
+      "title": "Texte et langues",
+      "spellcheck": {
+        "label": "Vérifier l’orthographe pendant la saisie",
+        "hint": "Souligne les mots non reconnus par le correcteur orthographique dans les champs de texte des pages web."
+      },
+      "web": {
+        "label": "Langues préférées pour les sites web",
+        "hint": "Indiquez les codes de langue par ordre de préférence (ex. : fr, en-US, en). Laissez vide pour utiliser les langues de votre système.",
+        "hint_help": "Un site multilingue peut s’appuyer sur cet ordre pour choisir sa langue d’affichage. Un changement prend effet au prochain démarrage de Magnetite.",
+        "not_codes_one": "Non enregistré : {codes} n’est pas un code de langue.",
+        "not_codes_many": "Non enregistré : {codes} ne sont pas des codes de langue.",
+        "not_codes_other": "Non enregistré : {codes} ne sont pas des codes de langue.",
+        "over_max": "Non enregistré : vous pouvez indiquer au maximum {max} langues.",
+        "refused": "Non enregistré : une erreur est survenue. Cliquez hors du champ pour réessayer."
+      }
+    },
+    "first_start": {
+      "title": "Premier démarrage",
+      "welcome": {
+        "label": "Page de bienvenue",
+        "hint": "Rouvrez l’assistant de configuration initiale. Vos réglages actuels restent intacts tant que vous ne les modifiez pas.",
+        "show": "Ouvrir la page"
+      }
+    }
+  },
+  "links": {
+    "other_apps": {
+      "title": "Depuis d’autres applications",
+      "default_browser": {
+        "label": "Navigateur par défaut",
+        "yes": "Magnetite ouvre les liens provenant d’autres applications.",
+        "no": "Les liens provenant d’autres applications s’ouvrent actuellement dans un autre navigateur.",
+        "waiting_mac": "En attente de macOS…",
+        "opening_settings": "Ouverture des Réglages…",
+        "make_default": "Définir par défaut"
+      },
+      "open_in": {
+        "label": "Ouvrir les liens d’autres applications dans",
+        "hint": "S’applique aux liens ouverts depuis Mail, Slack ou toute autre application lorsque Magnetite est votre navigateur par défaut. Les nouveaux onglets s’ouvrent dans l’espace actif, sauf si une règle ci-dessous en désigne un autre.",
+        "mini": "une mini-fenêtre",
+        "tab": "un nouvel onglet",
+        "peek": "une fenêtre d’aperçu (Peek)"
+      },
+      "rules": {
+        "label": "Ouvrir certains sites dans un espace dédié ou en mode isolé",
+        "hint": "Lorsqu’une autre application ouvre un lien vers un site de cette liste, il utilise le profil de l’espace choisi (ou un profil isolé) et s’ouvre selon le mode défini ci-dessus : dans l’espace indiqué pour un nouvel onglet, ou dans l’espace actif pour un onglet en mode isolé.",
+        "hint_help": "Une mini-fenêtre associée à un espace propose directement « Ouvrir dans » cet espace. Les règles « onglet en mode isolé » s’appliquent aussi aux liens cliqués dans vos pages web, sauf si vous êtes déjà sur ce site. Un domaine couvre aussi ses sous-domaines, tandis qu’un chemin comme github.com/acme ne cible que cette partie du site (la règle la plus précise l’emporte). Enfin, sans règle définie, un lien externe vers le site d’un favori doté de son propre profil s’ouvre automatiquement dans ce profil.",
+        "site": "Site",
+        "opens_in": "s’ouvre dans",
+        "choose_space": "un espace…",
+        "isolated": "un onglet en mode isolé",
+        "space_for": "Où s’ouvrent les liens vers {site}",
+        "this_site": "ce site",
+        "remove": "Supprimer la règle pour {site}",
+        "a_site": "un site",
+        "no_site": "Indiquez un site (par exemple github.com ou github.com/acme).",
+        "taken": "Une autre règle porte déjà sur ce site.",
+        "space_gone": "Choisissez un autre espace : celui de cette règle n’existe plus.",
+        "max": "Vous pouvez créer au maximum {max} règles.",
+        "add": "Ajouter une règle"
+      }
+    },
+    "pages": {
+      "title": "Depuis les pages web",
+      "new_tab": {
+        "label": "Liens ouverts dans un nouvel onglet",
+        "hint": "S’applique à « Ouvrir le lien dans un nouvel onglet », au {key}-clic et au clic du milieu. Ne charger la page qu’à l’ouverture permet d’économiser la mémoire tant que vous ne consultez pas l’onglet.",
+        "inactive": "ne charger qu’à l’ouverture",
+        "load": "charger en arrière-plan",
+        "switch": "passer au nouvel onglet"
+      },
+      "place": {
+        "label": "Emplacement du nouvel onglet",
+        "hint": "Choisissez si le lien s’ajoute avec vos autres nouveaux onglets ou juste sous la page d’origine.",
+        "hint_help": "Si vous ouvrez plusieurs liens depuis une même page, ils se placent les uns à la suite des autres dans leur ordre d’ouverture. Les onglets que vous créez manuellement suivent le réglage défini dans Onglets et archive.",
+        "top": "avec les autres nouveaux onglets",
+        "below": "juste sous l’onglet d’origine"
+      },
+      "tree": {
+        "label": "Organiser les liens en arborescence",
+        "hint": "Place les onglets ouverts depuis une page en retrait sous celle-ci, puis imbrique à leur tour les onglets qu’ils ouvrent.",
+        "hint_help": "Vous pouvez activer ou désactiver ce comportement pour un onglet précis via son menu contextuel. Fermer un onglet remonte d’un niveau ceux qui lui étaient imbriqués. Les onglets créés manuellement ne sont pas intégrés à une arborescence."
+      }
+    },
+    "trackers": {
+      "title": "Traqueurs dans les liens",
+      "opened": {
+        "label": "Retirer les traqueurs des liens ouverts",
+        "hint": "Supprime automatiquement les paramètres de pistage (comme utm_source ou fbclid) avant de charger la page.",
+        "hint_help": "Ne s’applique pas lorsque vous naviguez au sein d’un même site. Les liens signés et les pages locales ne sont pas modifiés."
+      },
+      "copied": {
+        "label": "Retirer les traqueurs des liens copiés",
+        "hint": "Nettoie automatiquement les paramètres de pistage (comme utm_source ou fbclid) lorsque vous utilisez « Copier le lien »."
+      }
+    }
+  },
+  "tabs": {
+    "tidying": {
+      "title": "Rangement",
+      "hint": "Définissez comment Magnetite gère les onglets que vous n’utilisez plus. Tout onglet archivé peut être rouvert tant qu’il reste dans l’archive.",
+      "archive_after": {
+        "label": "Archiver automatiquement les onglets après",
+        "hint": "Les onglets épinglés et les favoris ne sont jamais archivés. Vous pouvez définir un délai différent pour un espace précis dans ses réglages (section Espaces)."
+      },
+      "clear_keeps_current": {
+        "label": "« Effacer » conserve l’onglet actif",
+        "hint": "Le bouton « Effacer » (au-dessus de vos onglets) les archive tous, sauf l’onglet actif et les pages de sa vue partagée. Si l’option est désactivée, tous les onglets sont archivés, y compris l’onglet actif quand vous appuyez sur le bouton."
+      },
+      "keep_archived": {
+        "label": "Conserver les onglets archivés pendant",
+        "hint": "Passé ce délai, les onglets les plus anciens sont définitivement supprimés de l’archive (y compris sur vos autres appareils synchronisés). Vous pouvez aussi supprimer un onglet manuellement depuis la vue Archive.",
+        "forever": "Indéfiniment"
+      },
+      "unload_after": {
+        "label": "Décharger automatiquement les onglets inactifs après",
+        "hint": "Les onglets déchargés restent visibles dans la barre latérale et se rechargent dès que vous les ouvrez. Ce déchargement automatique permet de garder une multitude d’onglets sous la main sans saturer la mémoire."
+      },
+      "unload_first": {
+        "label": "Décharger les onglets avant de les archiver",
+        "hint": "Remplace le bouton d’archive d’un onglet chargé par un signe moins (comme sur un onglet épinglé) : un premier clic (ou un clic sur le bouton du milieu de la souris) décharge la page sans fermer l’onglet, et un second clic l’archive. Si l’option est désactivée, un seul clic archive directement l’onglet."
+      },
+      "load_pinned": {
+        "label": "Charger les onglets épinglés au démarrage",
+        "hint": "Charge tous vos favoris et onglets épinglés dès le lancement de Magnetite afin qu’ils soient prêts au premier clic. Si l’option est désactivée, chaque page ne se charge qu’au moment où vous l’ouvrez."
+      },
+      "archived": {
+        "label": "Onglets archivés",
+        "hint": "{number} actuellement. Retrouvez-les depuis la barre de commandes ou dans la vue Archive de la barre latérale.",
+        "reopen": "Rouvrir le dernier onglet archivé"
+      }
+    },
+    "getting_around": {
+      "title": "Navigation entre onglets",
+      "new_tab_opens": {
+        "label": "Un nouvel onglet ouvre",
+        "hint": "Ouvre la barre de commandes, ou la page de nouvel onglet de l’extension {name} dans vos onglets. L’espace privé et les espaces dont le profil ne dispose pas de {name} continuent d’ouvrir la barre de commandes.",
+        "hint_several": "Ouvre la barre de commandes, ou la page de nouvel onglet fournie par l’extension du profil actif ({names}) dans vos onglets. L’espace privé et les espaces sans extension dédiée continuent d’ouvrir la barre de commandes.",
+        "command_bar": "La barre de commandes",
+        "extension": "La page d’une extension",
+        "named_in": "{name} dans {profile}"
+      },
+      "new_tabs": {
+        "label": "Position des nouveaux onglets",
+        "hint": "Place les nouveaux onglets (et le bouton « Nouvel onglet ») en haut ou en bas de vos onglets. Les onglets restaurés ou désépinglés apparaissent toujours en haut.",
+        "top": "En haut",
+        "bottom": "En bas"
+      },
+      "ctrl_tab": {
+        "label": "Ordre de parcours de {ctrl}+Tab",
+        "hint": "En mode « Par dernière utilisation », vous jonglez entre vos deux onglets les plus récents, tandis que « Dans l’ordre de la barre latérale » parcourt tous vos onglets du haut vers le bas.",
+        "hint_help": "En mode « Par dernière utilisation », maintenez {ctrl} enfoncée et appuyez plusieurs fois sur Tab pour remonter plus loin dans les onglets récents.",
+        "recent": "Par dernière utilisation",
+        "sidebar": "Dans l’ordre de la barre latérale"
+      }
+    }
+  },
+  "times": {
+    "minutes_one": "{count} minute",
+    "minutes_many": "{count} minutes",
+    "minutes_other": "{count} minutes",
+    "hours_one": "{count} heure",
+    "hours_many": "{count} heures",
+    "hours_other": "{count} heures",
+    "days_one": "{count} jour",
+    "days_many": "{count} jours",
+    "days_other": "{count} jours",
+    "years_one": "{count} an",
+    "years_many": "{count} ans",
+    "years_other": "{count} ans",
+    "never": "Jamais"
+  },
+  "retention": {
+    "custom": "Personnalisé…",
+    "days": "Jours",
+    "days_unit": "jours",
+    "invalid": "Non enregistré : indiquez une durée entre 1 et {max} jours."
+  },
+  "search": {
+    "engine": {
+      "label": "Moteur de recherche",
+      "hint": "Aucune donnée n’est envoyée à votre moteur tant que vous ne lancez pas une recherche.",
+      "own": "Adresse personnalisée"
+    },
+    "custom": {
+      "label": "Adresse de recherche personnalisée",
+      "hint": "Indiquez <code>%s</code> à l’emplacement de votre recherche. Le réglage s’active dès que l’adresse commence par <code>https://</code> et contient <code>%s</code>.",
+      "invalid": "Non enregistré : l’adresse doit commencer par <code>https://</code> et contenir <code>%s</code>."
+    },
+    "sites": {
+      "label": "Recherche sur un site",
+      "hint": "Tapez un mot-clé suivi d’un espace (ou de Tab) dans la barre de commandes, puis votre recherche (par exemple « gh rust » pour chercher sur GitHub). Indiquez <code>%s</code> à l’emplacement de la recherche dans l’adresse.",
+      "keyword_placeholder": "mot-clé",
+      "keyword": "Mot-clé",
+      "name": "Nom",
+      "address": "Adresse de recherche",
+      "remove": "Supprimer {name}",
+      "site_search": "cette recherche de site",
+      "bad_keyword": "Le mot-clé doit être un seul mot (lettres, chiffres, tirets ou tirets bas, 20 caractères maximum).",
+      "keyword_taken": "Ce mot-clé est déjà utilisé par un autre site.",
+      "no_name": "Indiquez un nom pour ce site.",
+      "bad_address": "L’adresse doit commencer par https:// et contenir %s.",
+      "add": "Ajouter un site"
+    }
+  },
+  "extensions": {
+    "inside_pages": {
+      "title": "Dans les pages web",
+      "chrome_toolbar": {
+        "label": "Afficher la barre d’outils de Chrome dans les pages",
+        "hint": "Affiche la barre d’outils native de Chromium au-dessus de chaque page, avec les boutons de vos extensions. S’applique aux onglets chargés à partir de maintenant."
+      }
+    },
+    "unpacked": {
+      "title": "Extensions non empaquetées",
+      "keep": {
+        "label": "Laisser les extensions non empaquetées actives hors mode développeur",
+        "hint": "Maintient actives les extensions non empaquetées même lorsque le mode développeur est désactivé (y compris celles installées dans votre profil par un autre programme). Prend effet au prochain redémarrage de Magnetite.",
+        "hint_help": "Les extensions Manifest V2 ne peuvent être chargées qu’en mode non empaqueté, et Chromium les désactive automatiquement dès que le mode développeur est coupé."
+      }
+    }
+  },
+  "developer": {
+    "dock": {
+      "label": "Emplacement des outils de développement",
+      "hint": "S’applique lorsque vous les ouvrez avec F12 ou depuis le panneau du site. S’ils sont ancrés, ils s’affichent directement dans la même fenêtre que la page.",
+      "right": "À droite de la page",
+      "bottom": "Sous la page",
+      "window": "Dans une fenêtre séparée"
+    },
+    "bar": {
+      "label": "Barre de développement pour les pages locales",
+      "hint": "Affiche une barre d’outils dédiée sous l’adresse dès qu’une page est hébergée localement (localhost, 127.0.0.1).",
+      "hint_help": "Cette barre indique le nom du projet et les erreurs éventuelles, avec un accès direct à la console, au sélecteur d’élément, au panneau réseau et à la réinitialisation de la page."
+    },
+    "hosts": {
+      "label": "Autres hôtes considérés comme locaux",
+      "hint": "Saisissez un nom d’hôte par ligne pour afficher aussi la barre de développement sur ces adresses (par exemple staging.example.org, ou *.test pour tous ses sous-domaines). Par sécurité, le raccourci clavier de réinitialisation n’efface jamais leurs données."
+    }
+  },
+  "data": {
+    "browsing": {
+      "title": "Données de navigation",
+      "history": {
+        "label": "Conserver l’historique pendant",
+        "hint": "Enregistre les pages visitées (titre et date) pour vous aider à les retrouver. L’historique reste uniquement sur cet ordinateur et n’est jamais synchronisé.",
+        "hint_help": "Magnetite conserve au maximum les {limit} pages les plus récentes. Les profils privés n’enregistrent aucun historique.",
+        "none": "Ne pas conserver d’historique"
+      },
+      "visited": {
+        "label": "Pages visitées",
+        "hint": "{number} actuellement, tous profils confondus. La vue Historique affiche celles du profil actif et vous permet de supprimer des pages une par une.",
+        "clear": "Effacer l’historique…",
+        "clear_all": "Effacer tout l’historique",
+        "show": "Afficher l’historique"
+      },
+      "site_data": {
+        "label": "Cookies, données de sites et cache",
+        "hint": "Supprimez les données enregistrées par les sites web sur cet ordinateur. Effacer les cookies vous déconnecte de vos comptes.",
+        "hint_help": "Vous pouvez choisir la période à effacer (dernière heure, depuis toujours…). Cette fenêtre provient de Chromium : l’historique qu’elle mentionne est distinct de l’historique Magnetite ci-dessus.",
+        "delete": "Supprimer…",
+        "failed": "Impossible d’ouvrir la fenêtre pour ce profil. Veuillez réessayer."
+      }
+    },
+    "import": {
+      "title": "Importation",
+      "bookmarks": {
+        "label": "Fichier de signets",
+        "hint": "L’importation et l’exportation de fichiers de signets se gèrent dans la section Signets.",
+        "open": "Ouvrir Signets"
+      }
+    },
+    "tracking": {
+      "title": "Pistage entre sites",
+      "hint": "Toujours actif : le cache, les connexions réseau et les données stockées par les contenus intégrés (hors cookies) sont cloisonnés séparément pour chaque site visité.",
+      "third_party_cookies": {
+        "label": "Bloquer les cookies tiers",
+        "hint": "Empêche les éléments intégrés provenant d’autres sites (publicités, boutons de partage…) d’utiliser des cookies partagés d’un site à l’autre.",
+        "hint_help": "Ces éléments ne peuvent plus vous reconnaître d’un site à l’autre (les cookies limités au site que vous visitez restent autorisés). Les sites intermédiaires utilisés uniquement pour vous rediriger perdent leurs données stockées. Certains modules intégrés (connexion, commentaires) peuvent nécessiter d’autoriser leurs cookies. Ce réglage s’applique à tous les profils, sauf aux pages ouvertes dans le moteur web du système.",
+        "refused": "Chromium a refusé cette modification (elle est gérée par une extension ou une stratégie système) ; le réglage reste inchangé."
+      },
+      "direct": {
+        "label": "Masquer mes adresses réseau pendant les appels",
+        "hint": "Force les appels (WebRTC) et autres connexions directes à emprunter la même route réseau que le reste du navigateur, empêchant les sites de découvrir votre véritable adresse IP derrière un VPN.",
+        "hint_help": "Masque également les adresses de votre réseau local aux sites web. Attention : un VPN en tunnel fractionné (qui ne couvre qu’une partie de votre trafic) ne suffit pas, car la connexion peut le contourner. Les appels entre deux appareils sur un même réseau local peuvent passer par un serveur relais, parfois légèrement plus lent. S’applique à tous les profils et aux nouvelles connexions, mais pas aux pages ouvertes dans le moteur web du système."
+      }
+    },
+    "cookie_sites": {
+      "title": "Sites autorisés à utiliser des cookies tiers",
+      "hint": "Ces sites peuvent charger des cookies provenant d’autres domaines ; les cookies tiers restent bloqués partout ailleurs. Vous pouvez accorder cette exception depuis le panneau du site ou via la barre qui s’affiche lorsqu’une page semble en avoir besoin.",
+      "none": "Aucun.",
+      "block_again": "Bloquer à nouveau"
+    },
+    "told": {
+      "title": "Préférences envoyées aux sites web",
+      "gpc": {
+        "label": "Demander aux sites web de ne pas vendre ni partager mes données",
+        "hint": "Ajoute le signal Global Privacy Control (GPC) à chaque requête envoyée aux sites web.",
+        "hint_help": "Les pages peuvent aussi détecter ce signal via leurs scripts. Bien que certaines législations imposent de le respecter, son application dépend de chaque site."
+      }
+    },
+    "talks": {
+      "title": "Serveurs contactés par Magnetite",
+      "hint": "Aucune autre donnée ne quitte cet ordinateur : pas de télémétrie, pas de suivi d’utilisation et aucun compte.",
+      "sites": {
+        "name": "Les sites que vous ouvrez",
+        "what": "ainsi que les ressources chargées par leurs pages (à l’exception de ce que le blocage de contenu arrête)."
+      },
+      "services": {
+        "name": "Les services que vous connectez",
+        "what": "votre serveur de synchronisation et les serveurs de vos dossiers intelligents."
+      },
+      "filter_lists": {
+        "name": "Les éditeurs de listes de filtrage",
+        "what": "pour mettre à jour les listes de filtrage que vous avez choisies, tous les quatre jours."
+      },
+      "github": {
+        "what": "pour rechercher les mises à jour au démarrage puis toutes les cinq heures (sauf si vous avez désactivé cette vérification dans À propos, ou si les mises à jour sont gérées par votre système)."
+      },
+      "components": {
+        "name": "Le serveur de composants de Google",
+        "what": "utilisé par Chromium pour télécharger le module Widevine (vidéos protégées) et les listes de certificats."
+      },
+      "password_check": {
+        "name": "La vérification des mots de passe de Google",
+        "what": "uniquement si l’option « Recevoir une notification si les mots de passe sont présents dans une fuite de données » est activée : seul un fragment chiffré du mot de passe saisi à la connexion est envoyé."
+      }
+    },
+    "computer": {
+      "title": "Sur cet ordinateur",
+      "where": {
+        "label": "Emplacement de vos données",
+        "hint": "La barre latérale, l’archive et les réglages sont enregistrés dans state.json, l’historique dans history.json, et les données des profils Chromium (cookies, cache, extensions) dans le dossier cef voisin.",
+        "copy_failed": "Impossible de copier",
+        "open_failed": "Impossible d’ouvrir",
+        "open_hint": "Ouvrir le dossier dans le gestionnaire de fichiers"
+      },
+      "mock_keychain": {
+        "label": "Mode développement : les cookies utilisent une clé fixe",
+        "hint": "Ce dossier de données utilise l’option --mock-keychain : Chromium chiffre les cookies et mots de passe enregistrés avec une clé de test fixe plutôt qu’avec votre trousseau macOS, ce qui permet à tout programme ayant accès à ce dossier de les lire. Cela convient au développement ; les versions officielles signées utilisent le trousseau."
+      }
+    }
+  },
+  "network": {
+    "dns": {
+      "title": "DNS",
+      "system": {
+        "label": "Utiliser le DNS du système",
+        "hint": "Confie toute résolution d’adresse au résolveur DNS de votre système, comme pour vos autres applications (le cache système, votre VPN, votre fichier hosts et vos profils DNS sont alors pris en compte).",
+        "hint_help": "Par défaut, Magnetite résout les adresses via le client DNS de Chromium et bascule automatiquement sur le DNS chiffré lorsque votre serveur le prend en charge. Si vous activez cette option, Magnetite conserve chaque réponse en cache jusqu’à une minute et désactive Encrypted Client Hello (ECH), qui dépend du résolveur de Chromium.",
+        "refused": "Chromium a refusé le changement, le réglage reste donc inchangé."
+      },
+      "clear": {
+        "label": "Vider le cache DNS",
+        "hint": "Efface les adresses mémorisées par Magnetite afin que chaque site fasse l’objet d’une nouvelle résolution DNS à la prochaine connexion.",
+        "hint_help": "Les connexions déjà en cours (comme un téléchargement) conservent leur adresse actuelle jusqu’à leur fermeture.",
+        "button": "Vider maintenant",
+        "cleared": "Vidé",
+        "failed": "Impossible de vider"
+      }
+    }
+  },
+  "appearance": {
+    "colours": {
+      "indigo": "Indigo",
+      "blue": "Bleu",
+      "teal": "Turquoise",
+      "green": "Vert",
+      "lime": "Vert citron",
+      "yellow": "Jaune",
+      "orange": "Orange",
+      "red": "Rouge",
+      "pink": "Rose",
+      "purple": "Violet",
+      "graphite": "Graphite",
+      "any": "Toute couleur",
+      "none": "Aucune couleur"
+    },
+    "effects": {
+      "none": "Aucun",
+      "grain": "Grain",
+      "glow": "Halo",
+      "aurora": "Aurore",
+      "fade": "Fondu"
+    },
+    "picture": {
+      "choose": "Choisir une image…",
+      "change": "Changer…",
+      "unreadable": "Impossible de lire cette image",
+      "too_detailed": "Cette image est trop détaillée pour une icône"
+    },
+    "space": {
+      "colour": {
+        "label": "Couleur",
+        "hint": "Teinte la barre latérale et met en évidence la page active en vue partagée. Ce réglage est synchronisé avec l’espace."
+      },
+      "strength": {
+        "label": "Intensité de la couleur",
+        "hint": "Ajuste l’intensité de la couleur de l’espace dans la fenêtre."
+      },
+      "background": {
+        "label": "Arrière-plan",
+        "hint": "Applique un effet visuel aux couleurs de l’espace sur toute la fenêtre, ou affiche votre propre image en fond de la barre latérale.",
+        "yours": "Votre image"
+      },
+      "empty": {
+        "label": "Fenêtre vide",
+        "hint": "Affiche une image en fond de fenêtre lorsqu’aucun onglet n’est ouvert dans cet espace. Par défaut, le logo Magnetite s’affiche."
+      }
+    },
+    "text_sample": {
+      "text": "Texte à cette taille",
+      "now": "Actuel",
+      "new": "Nouveau"
+    },
+    "window": {
+      "title": "Fenêtre",
+      "hint": "Ces réglages s’appliquent à l’ensemble de vos espaces."
+    },
+    "color_mode": {
+      "label": "Thème",
+      "hint": "Choisissez un thème clair ou sombre pour Magnetite ainsi que pour les sites web compatibles. « Système » suit automatiquement le réglage de votre ordinateur.",
+      "system": "Système",
+      "light": "Clair",
+      "dark": "Sombre"
+    },
+    "layout": {
+      "label": "Disposition",
+      "hint": "Choisissez où afficher les boutons de navigation (Précédent, Suivant), la barre d’adresse et les extensions : en haut de la barre latérale ou dans une barre supérieure. Avec la barre supérieure, la barre latérale peut aussi être placée à droite.",
+      "sidebar": "Barre latérale",
+      "top_bar": "Barre supérieure",
+      "top_bar_right": "Barre supérieure, barre latérale à droite"
+    },
+    "slim_icons": {
+      "label": "Taille des icônes",
+      "hint": "Définit la taille des icônes en mode barre latérale étroite ; sa largeur s’adapte automatiquement.",
+      "very_small": "Très petite",
+      "small": "Petite",
+      "medium": "Moyenne",
+      "large": "Grande"
+    },
+    "top_bar_auto_hide": {
+      "label": "Masquer automatiquement la barre supérieure",
+      "hint": "Libère l’espace au-dessus des pages en masquant la barre supérieure. Elle apparaît par-dessus la page lorsque le pointeur atteint le bord supérieur de la fenêtre et se rétracte dès qu’il s’en éloigne (selon le délai de survol défini ci-dessous)."
+    },
+    "top_bar_hover_distance": {
+      "label": "Distance de survol de la barre supérieure",
+      "hint": "Distance par rapport au bord supérieur de la fenêtre à partir de laquelle le pointeur fait apparaître la barre masquée. En mode Auto : 16 points (ou 10 points lorsque la page touche le bord de la fenêtre)."
+    },
+    "animations": {
+      "label": "Animations",
+      "hint": "Active les transitions fluides de la barre latérale, de la barre supérieure, des boutons, des menus et des panneaux. Si l’option est désactivée, les changements sont instantanés (comme avec l’option système de réduction des animations)."
+    },
+    "slim_sidebar": {
+      "label": "Barre latérale étroite",
+      "hint": "N’affiche que les icônes de vos favoris, onglets et dossiers afin de libérer de l’espace pour les pages. Survolez une icône pour voir son titre, ou faites un clic droit pour ouvrir son menu."
+    },
+    "space_switcher": {
+      "label": "Sélecteur d’espaces",
+      "hint": "Définit l’affichage de vos espaces en bas de la barre latérale : sous forme d’icônes (avec des flèches s’ils ne tiennent pas tous), de points (cliquez à gauche ou à droite du point actif pour changer d’espace) ou uniquement avec deux flèches.",
+      "icons": "Icônes",
+      "dots": "Points",
+      "arrows": "Flèches seules"
+    },
+    "extension_bar": {
+      "label": "Barre d’extensions",
+      "hint": "Affiche vos extensions épinglées sur une rangée dédiée sous la barre d’adresse, accompagnée d’un bouton listant les autres (elles n’apparaissent alors plus sur la ligne du dessus)."
+    },
+    "frame": {
+      "label": "Cadre autour de la page",
+      "hint": "Ajoute une bordure et des coins arrondis autour de la page. Sans cadre, la page occupe la fenêtre bord à bord.",
+      "always": "Toujours",
+      "windowed": "Sauf en plein écran",
+      "never": "Jamais"
+    },
+    "notifications": {
+      "label": "Position des notifications",
+      "hint": "Choisissez le coin de la page où s’affichent les messages, les téléchargements et les demandes d’autorisation.",
+      "top_left": "En haut à gauche",
+      "top_right": "En haut à droite",
+      "bottom_left": "En bas à gauche",
+      "bottom_right": "En bas à droite"
+    },
+    "text_size": {
+      "label": "Taille du texte de l’interface",
+      "hint": "S’applique à la barre latérale, à la barre de commandes et aux pages de réglages. Pour agrandir ou réduire une page web, utilisez {zoom_in} et {zoom_out}."
+    },
+    "page_zoom": {
+      "label": "Zoom par défaut des pages",
+      "hint": "Niveau de zoom appliqué aux sites web tant que vous ne le modifiez pas manuellement. Ce changement prend effet au prochain démarrage de Magnetite."
+    },
+    "density": {
+      "label": "Densité",
+      "hint": "Ajuste la hauteur et l’espacement des éléments dans la barre latérale.",
+      "compact": "Compacte",
+      "comfortable": "Confortable",
+      "spacious": "Aérée"
+    },
+    "sidebar_width": {
+      "label": "Largeur de la barre latérale",
+      "hint": "Définit la largeur de la barre latérale ; les pages web occupent le reste de la fenêtre."
+    },
+    "hover_delay": {
+      "label": "Délai de survol",
+      "hint": "Durée pendant laquelle le pointeur doit rester au bord de la fenêtre avant de faire apparaître une barre masquée. Un léger délai évite de l’ouvrir par erreur lorsque vous déplacez la souris vers une autre fenêtre ou un autre écran."
+    },
+    "hover_distance": {
+      "label": "Distance de survol de la barre latérale",
+      "hint": "Distance par rapport au bord de la fenêtre à partir de laquelle le pointeur fait apparaître la barre latérale masquée.",
+      "hint_help": "En mode Auto : 8 points (ou 3 points lorsque la page touche le bord de la fenêtre, afin que les bords de la page restent cliquables). Sous Linux avec Wayland, les pages ne reçoivent pas le pointeur dans cette zone et, lorsque le cadre est actif, les 4 points extérieurs servent au redimensionnement de la fenêtre : la zone mesure donc au moins 5 points.",
+      "automatic": "Auto",
+      "sample": "Aperçu de la zone en taille réelle"
+    },
+    "colours_link": {
+      "label": "Couleurs et arrière-plans",
+      "hint": "Chaque espace dispose de sa propre couleur et de son propre arrière-plan. Vous pouvez les personnaliser depuis Réglages → Espaces.",
+      "open": "Ouvrir Espaces"
+    }
+  },
+  "shortcuts": {
+    "groups": {
+      "tabs": "Onglets",
+      "windows": "Fenêtres et espaces",
+      "page": "Page web",
+      "magnetite": "Magnetite",
+      "developer": "Développement"
+    },
+    "actions": {
+      "new_tab": "Nouvel onglet, recherche, commandes",
+      "new_isolated_tab": "Nouvel onglet en mode isolé",
+      "focus_address": "Modifier l’adresse",
+      "close_tab": "Fermer l’onglet (vers l’archive)",
+      "reopen_closed": "Rouvrir le dernier onglet fermé",
+      "next_tab": "Onglet suivant",
+      "prev_tab": "Onglet précédent",
+      "toggle_pin": "Épingler ou désépingler l’onglet",
+      "toggle_tree": "Activer ou désactiver les liens en arborescence",
+      "new_split": "Vue partagée",
+      "new_window": "Nouvelle fenêtre",
+      "close_window": "Fermer la fenêtre",
+      "new_space": "Nouvel espace",
+      "private_space": "Espace privé",
+      "close_private_space": "Fermer l’espace privé",
+      "hide_private_space": "Masquer l’espace privé",
+      "next_space": "Espace suivant",
+      "prev_space": "Espace précédent",
+      "space_picker": "Afficher tous les espaces pour en choisir un",
+      "toggle_sidebar": "Afficher ou masquer la barre latérale",
+      "web_panel": "Ouvrir ou fermer le panneau web",
+      "site_panel": "Contrôles du site",
+      "copy_link": "Copier le lien",
+      "bookmark_page": "Ajouter la page aux signets",
+      "capture": "Capturer la page",
+      "find": "Rechercher dans la page",
+      "find_next": "Résultat suivant",
+      "find_previous": "Résultat précédent",
+      "print": "Imprimer la page",
+      "quick_search": "Recherche rapide (nouvelle mini-fenêtre)",
+      "bookmarks": "Signets",
+      "history": "Historique",
+      "downloads": "Téléchargements",
+      "archive": "Archive",
+      "settings": "Réglages",
+      "toggle_dev_tools": "Outils de développement",
+      "dev_console": "Console",
+      "dev_picker": "Sélectionner un élément",
+      "dev_network": "Réseau",
+      "dev_reset": "Réinitialiser la page (recharger sans le cache)"
+    },
+    "conflict": {
+      "label": "Quand un site utilise le même raccourci",
+      "hint": "Pour chaque raccourci, définissez si le navigateur ou la page web active est prioritaire pour recevoir le raccourci.",
+      "hint_help": "« Magnetite d’abord » : le navigateur intercepte toujours le raccourci (la page ne le reçoit jamais). « La page d’abord » : la page ou l’application web peut utiliser ce raccourci, et Magnetite ne prend le relais que si elle l’ignore."
+    },
+    "first": {
+      "label": "Priorité pour « {action} »",
+      "magnetite": "Magnetite d’abord",
+      "page": "La page d’abord",
+      "magnetite_hint": "La page ne reçoit jamais ce raccourci",
+      "page_hint": "La page peut utiliser ce raccourci , sinon Magnetite l’exécute"
+    },
+    "reset": {
+      "title": "Rétablir {keys} ({first})",
+      "title_keys": "Rétablir {keys}",
+      "no_keys": "aucun raccourci",
+      "page_first": "la page d’abord"
+    },
+    "go_to_space": "Aller à {space}",
+    "the_space": "l’espace",
+    "recording": "Appuyez sur la combinaison souhaitée · Échap pour annuler",
+    "system_wide": "Dans toutes les applications",
+    "system_wide_hint": "Le système transmet ce raccourci à Magnetite depuis n’importe quelle application, y compris Magnetite. Seule cette combinaison est transmise, jamais le reste de votre saisie. Ce raccourci est propre à cet appareil et n’est pas synchronisé.",
+    "unused": "{keys} (indisponible ici)",
+    "unused_hint": "Ce raccourci est réservé par le système ou déjà utilisé par une autre application sur cet appareil",
+    "no_keys": "Aucun raccourci",
+    "remove_hint": "Supprimer le raccourci",
+    "taken": "{keys} est déjà attribué à « {name} », qui n’aura plus de raccourci.",
+    "use_here": "Utiliser ici",
+    "commands_one": "{count} commande",
+    "commands_many": "{count} commandes",
+    "commands_other": "{count} commandes",
+    "sites": {
+      "title": "Sites prioritaires pour tous les raccourcis",
+      "hint": "Utile pour les applications web riches en raccourcis clavier (comme un éditeur) : tous les raccourcis y sont transmis à la page en priorité, indépendamment des réglages ci-dessus.",
+      "hint_help": "Ajoutez un site ici, ou activez directement l’option pour la page en cours depuis le panneau du site (bouton à gauche de la barre d’adresse).",
+      "add_label": "Site à ajouter",
+      "add": "Ajouter un site",
+      "remove_hint": "Rétablir la priorité individuelle de chaque raccourci sur ce site"
+    },
+    "spaces": {
+      "title": "Espaces",
+      "hint": "Attribuez un raccourci pour accéder directement à un espace. Les neuf premiers espaces disposent aussi d’un raccourci basé sur leur numéro.",
+      "count_one": "{count} espace",
+      "count_many": "{count} espaces",
+      "count_other": "{count} espaces"
+    },
+    "reset_all": {
+      "label": "Réinitialiser tous les raccourcis",
+      "hint": "Vos raccourcis personnalisés sont synchronisés avec vos autres appareils, et les raccourcis d’espace le sont avec chaque espace.",
+      "hint_help": "Les raccourcis de base (recharger, précédent, suivant, zoom et sélection numérotée d’un onglet ou d’un espace) conservent toujours leur affectation d’origine.",
+      "title": "Rétablit les raccourcis et priorités par défaut sur tous les sites, et supprime les raccourcis personnalisés des espaces",
+      "button": "Tout réinitialiser"
+    }
+  },
+  "keys": {
+    "ctrl": "Ctrl",
+    "alt": "Alt",
+    "shift": "Maj",
+    "space": "Espace",
+    "tab": "Tab",
+    "enter": "Entrée",
+    "backspace": "Retour arrière",
+    "delete": "Suppr",
+    "left": "Gauche",
+    "right": "Droite",
+    "up": "Haut",
+    "down": "Bas",
+    "page_up": "Pg préc.",
+    "page_down": "Pg suiv.",
+    "home": "Origine",
+    "end": "Fin"
+  },
+  "pick": {
+    "nothing": "aucune sélection"
+  }
+}

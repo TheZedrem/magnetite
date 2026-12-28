@@ -1,0 +1,19 @@
+{
+  "problem": {
+    "host": "Indiquez le nom d’hôte du site (par exemple example.org).",
+    "listed": "Ce site figure déjà dans la liste.",
+    "too_much": "Limite de code dépassée pour un seul site (256 Kio de CSS et de JavaScript au maximum)."
+  },
+  "site": "Site",
+  "code_for": "{kind} pour {site}",
+  "code_for_this": "{kind} pour ce site",
+  "use_on": "Utiliser sur {site}",
+  "use_on_this": "Utiliser sur ce site",
+  "remove": "Retirer le code pour {site}",
+  "remove_this": "Retirer le code pour ce site",
+  "not_saved": "Non enregistré : {reason}",
+  "intro": "Ajoutez vos propres règles CSS et scripts JavaScript sur les pages d’un site. Ce code pouvant lire et modifier tout le contenu de la page, n’ajoutez que du code dont vous comprenez le fonctionnement.",
+  "intro_help": "Le CSS s’applique immédiatement aux pages ouvertes du site dès l’enregistrement ; le JavaScript s’exécute à chaque chargement de page. Les règles définies pour un domaine couvrent aussi ses sous-domaines. Votre code reste stocké uniquement sur cet ordinateur.",
+  "full": "Vous pouvez enregistrer jusqu’à {max} sites.",
+  "add": "Ajouter un site"
+}

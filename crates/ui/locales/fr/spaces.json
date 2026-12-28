@@ -1,0 +1,201 @@
+{
+  "profile_name": {
+    "gone": "Profil supprimé",
+    "main": "Principal",
+    "private": "{name} (privé)"
+  },
+  "profile_choice": {
+    "new": "Un nouveau profil",
+    "new_named": "nommé « {name} »",
+    "new_after_space": "au nom de l’espace",
+    "private": "Privé",
+    "private_hint": "ni enregistré ni synchronisé ; disparaît lorsque vous quittez Magnetite",
+    "new_after_site": "au nom du site"
+  },
+  "profile_label": "Profil",
+  "profile_of": "Profil de {name}",
+  "everything_about": "Détails de {name}",
+  "delete_named": "Supprimer {name}",
+  "not_deleted": "{name} : {reason}",
+  "sort": {
+    "title": "Faites glisser pour réorganiser, ou utilisez les flèches Haut et Bas",
+    "space": "Réorganiser {name} : espace {position} sur {total}. Utilisez les flèches Haut et Bas pour le déplacer.",
+    "favorite": "Réorganiser {name} : favori {position} sur {total}. Utilisez les flèches Haut et Bas pour le déplacer.",
+    "favorite_alone": "Un seul favori : rien à réorganiser",
+    "profile": "Réorganiser {name} : profil {position} sur {total}. Utilisez les flèches Haut et Bas pour le déplacer.",
+    "profile_alone": "Un seul profil : rien à réorganiser"
+  },
+  "page": {
+    "name_icon": {
+      "title": "Nom et icône",
+      "name": "Nom",
+      "name_label": "Nom de l’espace",
+      "icon": "Icône",
+      "icon_hint": "S’affiche sur le bouton de l’espace dans la barre latérale.",
+      "icons": "Icônes",
+      "own_icon": "Icône personnalisée",
+      "own_icon_hint": "Importez une image (PNG, SVG…) à la place des icônes proposées ci-dessus. Elle est redimensionnée en petit format afin d’être synchronisée avec l’espace."
+    },
+    "look": "Apparence",
+    "profile": {
+      "title": "Profil",
+      "hint": "Un profil regroupe et isole vos données de navigation : comptes connectés, cookies, données de sites et extensions. Tous les espaces placés dans un même profil partagent les mêmes comptes.",
+      "uses": "Placé dans",
+      "shared": "Ce profil regroupe aussi {spaces}. Changer de profil recharge les pages de cet espace avec les comptes et données du nouveau profil.",
+      "change": "Changer de profil recharge les pages de cet espace avec les comptes et données du nouveau profil."
+    },
+    "tidying": {
+      "title": "Rangement",
+      "archive_after": "Archiver les onglets du jour après",
+      "same": "Par défaut ({time})",
+      "same_hint": "Utilise le délai par défaut défini dans <setting:archive_after>Onglets et archive</setting>.",
+      "own_hint": "Délai propre à cet espace, remplaçant le réglage global de <setting:archive_after>Onglets et archive</setting>."
+    },
+    "bookmarks": {
+      "title": "Signets",
+      "none": "Aucun signet",
+      "count_one": "{count} signet",
+      "count_many": "{count} signets",
+      "count_other": "{count} signets",
+      "hint": "Gérez les signets de cet espace (ajout depuis vos onglets épinglés, suppression, importation ou exportation) dans la section Signets.",
+      "open": "Ouvrir Signets"
+    },
+    "device": {
+      "title": "Sur cet appareil",
+      "only": "Uniquement sur cet appareil",
+      "only_hint": "Non synchronisé : cet espace reste uniquement sur cet appareil et disparaîtra de vos autres appareils lors de leur prochaine synchronisation.",
+      "only_switch": "Garder {name} uniquement sur cet appareil",
+      "keys": "Raccourci",
+      "keys_set": "{keys} ouvre directement cet espace.",
+      "keys_none": "Aucun raccourci n’est attribué à cet espace.",
+      "keys_change": "Modifier dans Raccourcis",
+      "links": "Liens d’autres applications",
+      "links_set": "Les liens vers {sites} s’ouvrent dans cet espace.",
+      "links_none": "Aucune règle n’ouvre de liens externes dans cet espace.",
+      "links_change": "Modifier dans Liens"
+    },
+    "delete": {
+      "label": "Supprimer cet espace",
+      "last": "Vous ne pouvez pas supprimer le dernier espace restant.",
+      "hint": "Ses onglets épinglés et ses onglets du jour seront déplacés dans l’archive.",
+      "confirm": "Cliquez à nouveau pour supprimer",
+      "button": "Supprimer l’espace…"
+    },
+    "current": "Espace actuellement actif dans la fenêtre."
+  },
+  "list": {
+    "title": "Gérer vos espaces",
+    "hint": "Faites glisser vos espaces pour les réorganiser, renommez-les ou cliquez sur un espace pour le personnaliser ({more}). Pour naviguer sans laisser de traces locales, ouvrez l’espace privé.",
+    "hint_help": "L’ordre de cette liste définit celui de vos espaces dans la barre latérale, la barre de commandes et les menus de déplacement d’onglets ou de signets. Vous pouvez les renommer à tout moment.\n\nCliquez sur un espace pour modifier son icône, sa couleur, son apparence, le profil dans lequel il est placé ou sa synchronisation. Vous pouvez aussi le supprimer depuis ses réglages : ses onglets seront déplacés dans l’archive et ses signets supprimés.",
+    "only_device": "uniquement sur cet appareil",
+    "current": "actuel",
+    "new": {
+      "label": "Créer un nouvel espace",
+      "hint": "Choisissez un nom et le profil dans lequel placer cet espace.",
+      "hint_help": "Tout nouvel espace est ajouté en fin de liste (vous pourrez le déplacer ensuite). Le profil choisi détermine les données de navigation (comptes connectés, cookies, identifiants enregistrés et extensions) partagées par les sites ouverts dans cet espace.",
+      "name": "Nom",
+      "name_label": "Nom du nouvel espace",
+      "profile_label": "Profil du nouvel espace",
+      "add": "Créer l’espace"
+    },
+    "name_label": "Nom de l’espace {name}"
+  },
+  "profiles": {
+    "title": "Gérer vos profils",
+    "hint": "Faites glisser vos profils pour les réorganiser, renommez-les ou cliquez sur un profil pour le personnaliser.",
+    "hint_help": "L’ordre de cette liste définit celui de vos profils dans les menus. Vous pouvez les renommer à tout moment.\n\nSupprimer un profil efface définitivement toutes les données de sites web enregistrées pour les espaces et favoris qu’il contenait, ainsi que toutes ses extensions. Cette suppression prend effet au prochain démarrage de Magnetite et est irréversible. Un profil ne peut être supprimé que s’il est vide : il ne doit contenir aucun espace ni favori.\n\nVous pouvez attribuer une couleur à chaque profil pour le distinguer facilement : cliquez sur un profil pour modifier ses réglages.",
+    "used_by_spaces": "Contient des espaces",
+    "used_by_favorites": "Contient des favoris",
+    "search_name": "profil {name}",
+    "name_label": "Nom du profil",
+    "delete_title": "Toutes les données de sites web et toutes les extensions de ce profil seront définitivement effacées.",
+    "delete_confirm": "Confirmer la suppression",
+    "undeleted": "Le profil n’a pas été supprimé : {reason}.",
+    "new": {
+      "label": "Créer un nouveau profil",
+      "hint": "Choisissez un nom. Le profil restera vide tant que vous n’y placerez aucun espace ni favori.",
+      "hint_help": "Tout nouveau profil est ajouté en fin de liste (vous pourrez le déplacer ensuite). Il est créé vide et le reste tant que vous n’y placez aucun espace ni favori. Le profil « Principal » ne peut être ni renommé ni supprimé.",
+      "name": "Nom",
+      "name_label": "Nom du nouveau profil",
+      "add": "Créer le profil"
+    },
+    "for_favorites": {
+      "title": "Profils réservés aux favoris",
+      "hint": "Un profil n’a pas besoin de contenir d’espace : un favori peut fonctionner dans son propre profil, quel que soit l’espace actif.",
+      "hint_help": "Le favori reste connecté aux comptes de ce profil, avec ses cookies et données de site séparés de ceux de l’espace actif. Chaque profil conserve son propre historique (visible dans la vue Historique des espaces placés dans ce profil) ; un profil privé n’en enregistre aucun.",
+      "label": "Choisir le profil d’un favori",
+      "label_hint": "Dans la section Favoris, chaque favori dispose d’un menu déroulant pour choisir son profil.",
+      "open": "Ouvrir Favoris"
+    },
+    "colour_label": "Couleur du profil {name}",
+    "spaces_one": "{count} espace",
+    "spaces_many": "{count} espaces",
+    "spaces_other": "{count} espaces",
+    "favorites_one": "{count} favori",
+    "favorites_many": "{count} favoris",
+    "favorites_other": "{count} favoris",
+    "page": {
+      "name_colour": "Identification",
+      "name": "Nom",
+      "name_main_hint": "C’est votre profil par défaut. Il ne peut pas être renommé.",
+      "colour": "Couleur",
+      "colour_hint": "Choisissez une couleur pour identifier ce profil.",
+      "colour_hint_help": "Cette couleur teinte le fond des favoris placés dans ce profil, ainsi que l’étiquette du nom du profil lorsqu’il apparaît.",
+      "colour_main_hint": "Choisissez une couleur pour identifier ce profil, ou aucune pour le laisser neutre.",
+      "used_by": "Contenu du profil",
+      "used_by_help": "Liste des espaces et favoris placés dans ce profil. Pour déplacer l’un d’eux vers un autre profil, sélectionnez-le dans la liste.",
+      "history": "Historique",
+      "history_hint": "Affiche dans la barre latérale les pages visitées avec ce profil.",
+      "show_history": "Afficher l’historique",
+      "delete": "Supprimer ce profil",
+      "delete_help": "Supprimer ce profil efface définitivement toutes les données de sites web enregistrées pour les espaces et favoris qu’il contenait, ainsi que toutes ses extensions. Cette suppression prend effet au prochain démarrage de Magnetite et est irréversible.\n\nSeul un profil vide peut être supprimé. S’il contient encore des espaces ou des favoris, déplacez-les vers un autre profil ou supprimez-les d’abord.",
+      "delete_used": "Seul un profil vide (sans espace ni favori) peut être supprimé."
+    }
+  },
+  "favorites": {
+    "title": "Gérer vos favoris",
+    "hint": "Faites glisser vos favoris pour les réorganiser, renommez-les, supprimez-les ou cliquez sur un favori pour le personnaliser.",
+    "hint_help": "L’ordre de cette liste définit celui de vos favoris dans la barre latérale. Vous pouvez les renommer à tout moment.\n\nSupprimer un favori le déplace dans l’archive ; pour effacer ses données, supprimez le profil dans lequel il était placé. Pour revenir sur une suppression, recréez simplement le favori.\n\nLa couleur d’un favori reflète celle de son profil. Pour la modifier, ouvrez les réglages du profil concerné.",
+    "name_label": "Nom du favori {name}",
+    "every_space": "Tous les espaces",
+    "shows_label": "Espaces où {name} s’affiche",
+    "remove_title_private": "Aucune donnée d’un favori privé n’est conservée : il ne sera pas ajouté à l’archive.",
+    "remove_title": "Le site ou la page sera ajouté à l’archive.",
+    "remove_confirm": "Confirmer la suppression",
+    "new": {
+      "label": "Créer un nouveau favori",
+      "hint": "Indiquez l’adresse (URL) du site ou de la page, un nom facultatif et le profil dans lequel le placer (ou « Privé » pour qu’il disparaisse avec toutes ses données lorsque vous quittez Magnetite).",
+      "hint_help": "Tout nouveau favori est ajouté en fin de liste, ce qui détermine sa position dans la barre latérale (vous pourrez le déplacer ensuite). Par défaut, il prend le nom de domaine du site et s’affiche dans tous les espaces ; vous pourrez modifier ces deux réglages après sa création. Le profil choisi détermine les données de navigation (comptes connectés, cookies, identifiants enregistrés et extensions) auxquelles le site a accès. Avec le profil « Privé », son historique n’est pas enregistré, il reste uniquement sur cet appareil et disparaît avec ses sessions, cookies et données de site dès que vous quittez Magnetite.",
+      "name": "Nom (facultatif)",
+      "name_label": "Nom du nouveau favori (par défaut, le nom du site)",
+      "address_label": "Adresse du nouveau favori",
+      "add": "Créer le favori",
+      "profile_label": "Profil du nouveau favori"
+    },
+    "only_in": "uniquement dans {spaces}",
+    "page": {
+      "name_address": "Nom et adresse",
+      "name": "Nom",
+      "name_hint": "Sans nom personnalisé, le nom de domaine du site est affiché.",
+      "address": "Adresse",
+      "where": "Affichage dans les espaces",
+      "shows": "Affiché dans",
+      "shows_hint": "Affichez ce favori dans tous vos espaces ou uniquement dans ceux sélectionnés ci-dessous.",
+      "profile_hint": "Ce favori utilise les comptes connectés et données de ce profil, quel que soit l’espace actif.",
+      "remove": "Supprimer ce favori",
+      "address_hint": "Adresse chargée à l’ouverture du favori et lorsque vous revenez à sa page d’origine après avoir navigué ailleurs.",
+      "address_label": "Adresse du favori {name}",
+      "address_discard": "Abandonner",
+      "address_discard_title": "Rétablit l’adresse enregistrée (Échap)",
+      "address_save_title": "Enregistre la nouvelle adresse (Entrée)",
+      "only_hint": "Non synchronisé : ce favori reste uniquement sur cet appareil et disparaîtra de vos autres appareils à leur prochaine synchronisation. S’il utilise son propre profil, il restera toutefois présent sur vos autres appareils jusqu’à ce que vous l’y supprimiez.",
+      "only_hint_profile": "Non synchronisé : son profil reste uniquement sur cet appareil, car il contient un espace non synchronisé.",
+      "only_hint_private": "Non synchronisé : un favori privé n’est conservé que jusqu’à la fermeture de Magnetite."
+    },
+    "columns": {
+      "name": "Nom",
+      "address": "Adresse",
+      "profile": "Profil"
+    }
+  }
+}

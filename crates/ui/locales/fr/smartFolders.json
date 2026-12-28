@@ -1,0 +1,25 @@
+{
+  "show": {
+    "pull_requests": "Les miennes et les relectures demandées",
+    "review_requests": "Relectures demandées",
+    "my_pull_requests": "Les miennes",
+    "assigned_issues": "Issues qui me sont assignées"
+  },
+  "folders": {
+    "label": "Dossiers",
+    "hint": "Faites un clic droit sur un dossier de la barre latérale pour le transformer en dossier intelligent.",
+    "empty": "Aucun dossier intelligent pour l’instant.",
+    "updated": "mis à jour : {when}",
+    "refresh": "Actualiser maintenant",
+    "new": "Nouveau dossier intelligent"
+  },
+  "accounts": {
+    "label": "Comptes",
+    "hint": "Chaque compte correspond à un jeton d’accès vers un serveur. Le déconnecter supprime le jeton sur cet ordinateur ; pensez aussi à le révoquer sur le serveur concerné si vous ne l’utilisez plus.",
+    "empty": "Aucun compte connecté.",
+    "disconnect": "Déconnecter",
+    "disconnect_confirm": "Cliquez à nouveau pour déconnecter",
+    "connect": "Connecter un compte",
+    "service": "Service"
+  }
+}

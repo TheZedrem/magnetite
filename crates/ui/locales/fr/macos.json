@@ -1,0 +1,10 @@
+{
+  "info_plist": {
+    "copyright": "© les contributeurs de Magnetite",
+    "camera": "Les sites web que vous autorisez peuvent utiliser votre caméra.",
+    "microphone": "Les sites web que vous autorisez peuvent utiliser votre micro.",
+    "bluetooth": "Les sites web que vous autorisez peuvent se connecter à des appareils Bluetooth.",
+    "passkeys": "Les sites web peuvent utiliser vos clés d’accès (passkeys) avec votre accord.",
+    "app_data": "Magnetite lit les onglets et les signets d’un autre navigateur quand vous les importez. Rien ne quitte cet ordinateur."
+  }
+}

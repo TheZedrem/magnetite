@@ -1,0 +1,30 @@
+{
+  "profile": {
+    "label": "Profil",
+    "hint": "Chaque profil dispose de ses propres extensions et de leurs données. Tous les réglages ci-dessous s’appliquent au profil sélectionné :"
+  },
+  "list": {
+    "label": "Vos extensions",
+    "label_of": "Extensions de {profile}",
+    "hint": "Activez un interrupteur pour afficher l’extension dans la barre latérale, au-dessus de vos onglets. L’option « Épingler » sur la page des extensions de Chromium produit le même effet.",
+    "hint_of": "Activez un interrupteur pour afficher l’extension dans la barre latérale (au-dessus de vos onglets) pour les espaces placés dans {profile}. L’option « Épingler » sur la page des extensions de Chromium produit le même effet.",
+    "empty": "Aucune extension installée pour l’instant.",
+    "empty_of": "Aucune extension installée dans {profile} pour l’instant.",
+    "in_sidebar": "{extension} dans la barre latérale"
+  },
+  "elsewhere": {
+    "label": "Dans vos autres profils",
+    "hint": "Extensions absentes de {profile}. Cliquer sur « Ajouter » ouvre leur fiche dans le Chrome Web Store.",
+    "hint_help": "Les extensions s’installent profil par profil. La fiche s’ouvrira dans un onglet utilisant {profile} pour que vous puissiez confirmer l’installation.",
+    "in": "Dans {profiles}",
+    "add": "Ajouter à {profile}",
+    "not_from_store": "En dehors du Chrome Web Store"
+  },
+  "manage": {
+    "label": "Installer et gérer",
+    "hint_of": "L’installation, la suppression, la désactivation et les autorisations par site se gèrent sur les pages d’extensions de Chromium, ouvertes dans un onglet utilisant {profile}.",
+    "hint_shared": "La suppression, la désactivation et les autorisations par site se gèrent sur la page des extensions de Chromium. Tous vos espaces étant placés dans le profil principal, ils partagent ces extensions.",
+    "hint": "La suppression, la désactivation et les autorisations par site se gèrent sur la page des extensions de Chromium.",
+    "button": "Gérer les extensions"
+  }
+}

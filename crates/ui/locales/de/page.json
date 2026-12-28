@@ -13,6 +13,13 @@
     "minimize": "Minimieren",
     "maximize": "Maximieren"
   },
+  "history_menu": {
+    "show_all": "Gesamten Verlauf anzeigen"
+  },
+  "window_buttons": {
+    "minimize": "Minimieren",
+    "maximize": "Maximieren oder wiederherstellen"
+  },
   "site_state": {
     "camera_and_microphone": "Verwendet Kamera und Mikrofon",
     "camera": "Verwendet die Kamera",

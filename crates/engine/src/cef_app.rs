@@ -100,7 +100,7 @@ const WAYLAND_PATCH: &str = "wayland-child-windows.patch";
 
 /// The patch to CEF that gives a window another parent when it is shown
 /// (Magnetite's CEF): a page moves to another window with it.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 const REPARENT_PATCH: &str = "window-reparent.patch";
 
 /// The patch to CEF that rounds a window's corners (Magnetite's CEF).
@@ -235,6 +235,19 @@ pub(crate) fn can_order_tabs() -> bool {
         .get_or_init(|| cef_patches().is_some_and(|patches| lists_patch(&patches, TAB_ORDER_PATCH)))
 }
 
+/// The patch to CEF that lets the client go to any entry of a page's
+/// history in one step (Magnetite's CEF).
+const HISTORY_OFFSET_PATCH: &str = "history-offset.patch";
+
+/// Whether the CEF in use goes several entries through a page's history at
+/// once (`HISTORY_OFFSET_PATCH`, `Engine::content_go_to`).
+pub(crate) fn can_go_to_offset() -> bool {
+    static PATCHED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PATCHED.get_or_init(|| {
+        cef_patches().is_some_and(|patches| lists_patch(&patches, HISTORY_OFFSET_PATCH))
+    })
+}
+
 /// The platform Chromium runs on when the command line names none: Wayland
 /// in a Wayland session if the CEF in use can do child windows there, else
 /// X11 wherever an X server is (in a Wayland session: `XWayland`). `None`
@@ -284,6 +297,23 @@ fn choose_platform(cmd: &mut CommandLine) {
     }
 }
 
+/// Chromium's switch against its own window animations
+/// (`ui/wm/core/wm_core_switches.cc`).
+#[cfg(target_os = "linux")]
+const NO_WINDOW_ANIMATIONS: &str = "wm-window-animations-disabled";
+
+/// Under Wayland a page shows at once. Its window is a see-through bubble
+/// to Chromium there (`WAYLAND_PATCH`), which it would fade in and grow each
+/// time it is shown: on every tab switch. The switch is for all its windows,
+/// so menus do not fade either.
+#[cfg(target_os = "linux")]
+fn no_window_animations(cmd: &mut CommandLine) {
+    let platform = cmd.switch_value(Some(&CefString::from("ozone-platform")));
+    if CefString::from(&platform).to_string() == "wayland" {
+        cmd.append_switch(Some(&CefString::from(NO_WINDOW_ANIMATIONS)));
+    }
+}
+
 /// Whether Chromium runs as an X11 client here, not as a Wayland one.
 #[cfg(target_os = "linux")]
 pub(crate) fn runs_on_x11() -> bool {
@@ -296,17 +326,22 @@ pub(crate) fn runs_on_x11() -> bool {
     })
 }
 
+/// Whether CEF itself gives a page window another parent when it is shown.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn moves_windows() -> bool {
+    static PATCHED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PATCHED
+        .get_or_init(|| cef_patches().is_some_and(|patches| lists_patch(&patches, REPARENT_PATCH)))
+}
+
 /// Whether a page window can get another window's frame as its parent
 /// (`Engine::can_move_pages`). macOS does it natively (`mac::attach_child`);
 /// Linux needs `REPARENT_PATCH` in the CEF in use; Windows is not built yet.
 pub(crate) fn can_reparent() -> bool {
-    // TODO(macos): untested, written without a Mac (not even compiled):
-    // check that a page moves between windows (`mac::attach_child`), and the
-    // New Window / Close Window menu items.
     #[cfg(target_os = "macos")]
     return true;
     #[cfg(target_os = "linux")]
-    return cef_patches().is_some_and(|patches| lists_patch(&patches, REPARENT_PATCH));
+    return moves_windows();
     // TODO(windows): untested, no Windows machine yet. `window-reparent.patch`
     // reparents on every platform; once Windows builds, check that a page
     // moves between windows there and return true.
@@ -349,7 +384,10 @@ wrap_app! {
             #[cfg(target_os = "macos")]
             enable_feature(cmd, PIP_WITHOUT_ADDRESS);
             #[cfg(target_os = "linux")]
-            choose_platform(cmd);
+            {
+                choose_platform(cmd);
+                no_window_animations(cmd);
+            }
             // Release builds take no remote debugging from the command
             // line (development builds get their port from
             // `MAGNETITE_DEVTOOLS_PORT`, `bootstrap.rs`, as this switch).
@@ -421,6 +459,8 @@ wrap_browser_process_handler! {
             #[cfg(target_os = "macos")]
             crate::mac::watch_covered_pages();
             #[cfg(target_os = "macos")]
+            crate::mac::keep_page_fullscreen_in_window();
+            #[cfg(target_os = "macos")]
             crate::mac::watch_memory_pressure();
             engine.emit(EngineEvent::Ready);
         }
@@ -479,6 +519,7 @@ wrap_render_process_handler! {
         fn on_context_released(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
             if let (Some(b), Some(c)) = (browser.as_deref(), context.as_deref()) {
                 crate::media::release(b, c);
+                crate::json_viewer::release(c);
             }
             self.router.on_context_released(browser.cloned(), frame.cloned(), context.cloned());
         }
@@ -491,6 +532,11 @@ wrap_render_process_handler! {
         ) -> ::std::os::raw::c_int {
             if let (Some(b), Some(m)) = (browser.as_deref(), message.as_deref())
                 && crate::media::on_message(b, m)
+            {
+                return 1;
+            }
+            if let (Some(f), Some(m)) = (frame.as_deref(), message.as_deref())
+                && crate::json_viewer::on_message(f, m)
             {
                 return 1;
             }

@@ -155,6 +155,18 @@ pub enum DownloadState {
     Canceled,
 }
 
+/// One entry of a page's history (`Engine::content_history`), as back's and
+/// forward's menus list it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct HistoryEntry {
+    /// How many entries it is from the current one: negative back, `0` the
+    /// current one, positive forward.
+    pub step: i32,
+    pub url: String,
+    /// The page's title, empty if it had none.
+    pub title: String,
+}
+
 /// One download as Chromium reports it (`EngineEvent::Download`).
 #[derive(Debug, Clone)]
 pub struct DownloadReport {
@@ -336,6 +348,12 @@ pub enum EngineEvent {
     FramePlaced {
         win: crate::WindowId,
         placement: crate::WindowPlacement,
+    },
+    /// Window `win` is in full screen from now on, or no longer. On its way
+    /// in or out it is.
+    FrameFullscreen {
+        win: crate::WindowId,
+        fullscreen: bool,
     },
     ContentCreated {
         id: ContentId,
@@ -560,6 +578,7 @@ impl EngineEvent {
             Self::WindowClosed { .. } => "WindowClosed",
             Self::SidebarLoaded => "SidebarLoaded",
             Self::FramePlaced { .. } => "FramePlaced",
+            Self::FrameFullscreen { .. } => "FrameFullscreen",
             Self::ContentCreated { .. } => "ContentCreated",
             Self::ContentClosed { .. } => "ContentClosed",
             Self::TitleChanged { .. } => "TitleChanged",

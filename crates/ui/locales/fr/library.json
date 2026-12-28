@@ -1,0 +1,63 @@
+{
+  "archive": {
+    "title": "Archive",
+    "search": "Rechercher dans les onglets archivés",
+    "remove": "Retirer de l’archive",
+    "no_match": "Aucun onglet archivé correspondant.",
+    "empty": "Rien d’archivé pour l’instant."
+  },
+  "history": {
+    "title": "Historique",
+    "clear": "Effacer",
+    "clear_confirm": "Effacer pour ce profil ?",
+    "search": "Rechercher dans l’historique",
+    "remove": "Retirer de l’historique",
+    "no_match": "Aucune page correspondante.",
+    "empty": "Aucun historique pour l’instant.",
+    "private": "Les pages d’un profil privé ne laissent aucun historique.",
+    "pick_profile": "Afficher l’historique d’un autre profil",
+    "profile_tip": "Historique de {name}"
+  },
+  "bookmarks": {
+    "title": "Signets",
+    "add": "Ajouter la page active aux signets",
+    "search": "Rechercher dans les signets",
+    "empty": "Aucun signet pour l’instant. Faites un clic droit sur un onglet et choisissez « {item} », ou importez-les depuis un autre navigateur dans les Réglages.",
+    "no_match": "Aucun signet correspondant.",
+    "new_folder": "Nouveau dossier",
+    "open_in": "Ouvrir dans {space}",
+    "open_in_background": "Ouvrir en arrière-plan",
+    "remove": "Retirer le signet",
+    "new_folder_inside": "Nouveau sous-dossier",
+    "rename_folder": "Renommer le dossier",
+    "remove_folder": "Supprimer le dossier",
+    "remove_folder_with_one": "Supprimer le dossier et son signet",
+    "remove_folder_with_many": "Supprimer le dossier et ses {count} signets",
+    "remove_folder_with_other": "Supprimer le dossier et ses {count} signets",
+    "remove_folder_confirm": "Cliquez à nouveau pour les supprimer"
+  },
+  "downloads": {
+    "title": "Téléchargements",
+    "clear_title": "Retirer de la liste les téléchargements terminés ou ayant échoué (les fichiers sont conservés)",
+    "all": "Tous les téléchargements…",
+    "all_title": "Affiche la liste complète des téléchargements sur une page dédiée, avec recherche",
+    "search": "Rechercher dans les téléchargements",
+    "empty": "Aucun téléchargement pour l’instant.",
+    "no_match": "Aucun téléchargement correspondant.",
+    "open_file": "Ouvrir {name}",
+    "canceled": "Annulé",
+    "failed": "Échec",
+    "paused": "En pause · {progress}",
+    "deleted": "Supprimé",
+    "reveal_finder": "Afficher dans le Finder",
+    "reveal_folder": "Afficher dans le dossier",
+    "trash": "Placer dans la corbeille",
+    "recycle_bin": "Placer dans la Corbeille",
+    "copy_link": "Copier le lien de téléchargement",
+    "copy_file": "Copier le fichier",
+    "copy_path": "Copier le chemin du fichier",
+    "remove": "Retirer de la liste",
+    "pause": "Mettre en pause",
+    "resume": "Reprendre"
+  }
+}

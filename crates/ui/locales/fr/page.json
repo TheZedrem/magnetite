@@ -1,0 +1,209 @@
+{
+  "top_bar": {
+    "hide_sidebar": "Masquer la barre latérale",
+    "show_sidebar": "Afficher la barre latérale",
+    "back": "Précédent ({keys})",
+    "forward": "Suivant ({keys})",
+    "reload": "Recharger ({keys})",
+    "peek": "<muted>Aperçu (Peek) · </muted>{title}",
+    "keep": "Garder",
+    "keep_title": "Garder comme onglet ({keys})",
+    "open_split": "Ouvrir en vue partagée",
+    "close_peek": "Fermer (Échap)",
+    "minimize": "Réduire",
+    "maximize": "Agrandir"
+  },
+  "history_menu": {
+    "show_all": "Afficher tout l’historique"
+  },
+  "window_buttons": {
+    "minimize": "Réduire",
+    "maximize": "Agrandir ou restaurer"
+  },
+  "site_state": {
+    "camera_and_microphone": "Caméra et micro utilisés",
+    "camera": "Caméra utilisée",
+    "microphone": "Micro utilisé",
+    "shared": "Cet onglet est partagé",
+    "cert_problem": "Problème de certificat",
+    "not_encrypted": "Non chiffré",
+    "zoom": "Zoom {percent} %",
+    "muted": "Son coupé"
+  },
+  "address": {
+    "empty": "Rechercher ou saisir une adresse",
+    "site_controls": "Contrôles du site",
+    "site_controls_with": "Contrôles du site : {states}",
+    "label": "Adresse : {url}. Modifier{keys}",
+    "copy_link_label": "Copier le lien{keys}. Clic droit pour plus d’options.",
+    "copy_original_short": "Copier l’original"
+  },
+  "copy_menu": {
+    "link": "Copier le lien",
+    "original": "Copier le lien d’origine",
+    "markdown": "Copier en Markdown"
+  },
+  "copy_status": {
+    "failed": "Impossible de copier",
+    "original": "Lien d’origine copié",
+    "markdown": "Copié en Markdown",
+    "removed_one": "Copié · {count} traqueur retiré",
+    "removed_many": "Copié · {count} traqueurs retirés",
+    "removed_other": "Copié · {count} traqueurs retirés"
+  },
+  "site_panel": {
+    "label": "Contrôles du site {host}",
+    "profile": "Profil : {name}",
+    "connection": {
+      "magnetite_page": "Page Magnetite",
+      "local_file": "Fichier local",
+      "encrypted": "Connexion chiffrée",
+      "unavailable": "Indisponible"
+    },
+    "tools": {
+      "capture": "Capturer",
+      "share": "Partager",
+      "user_code": "Scripts et styles utilisateur",
+      "user_code_hint": "Vos propres règles CSS et scripts JavaScript pour {host}",
+      "devtools": "Outils de développement"
+    },
+    "system_engine": {
+      "note": "Cette page est affichée par le moteur web du système. Les extensions ne peuvent ni la lire ni la remplir ; le blocage de contenu, Global Privacy Control et les outils de développement y sont désactivés, et ce site ne partage pas vos comptes déjà connectés dans Magnetite (vous devrez vous reconnecter).",
+      "note_named": "Cette page est affichée par {engine}, {about}. Les extensions ne peuvent ni la lire ni la remplir ; le blocage de contenu, Global Privacy Control et les outils de développement y sont désactivés, et ce site ne partage pas vos comptes déjà connectés dans Magnetite (vous devrez vous reconnecter).",
+      "open_in": "Ouvrir dans {engine}",
+      "open_switch": "Ouvrir ce site dans {engine}",
+      "open_hint": "S’applique à l’ensemble de {site} : ses pages s’ouvrent dans {engine}, {about}, qui permet de lire les vidéos protégées. Les extensions ne peuvent ni lire ni remplir ces pages, le blocage de contenu est désactivé et vous devrez vous reconnecter. La page sera rechargée.",
+      "always": "Toujours, pour ses vidéos"
+    },
+    "permissions": {
+      "title": "Autorisations",
+      "none": "Ce site n’a demandé aucune autorisation.",
+      "via": "via {host}",
+      "allow": "Autoriser",
+      "ask": "Demander",
+      "block": "Bloquer",
+      "kinds": {
+        "camera": "Caméra",
+        "microphone": "Micro",
+        "location": "Position",
+        "notifications": "Notifications",
+        "popups": "Fenêtres pop-up et redirections",
+        "clipboard": "Presse-papiers"
+      }
+    },
+    "this_site": "Ce site",
+    "zoom": "Zoom",
+    "zoom_out": "Zoom arrière",
+    "zoom_in": "Zoom avant",
+    "zoom_reset_label": "Rétablir le zoom à {percent} %",
+    "zoom_reset_title": "Rétablir à {percent} %",
+    "mute": "Couper le son de l’onglet",
+    "unmute": "Réactiver le son de l’onglet",
+    "block_ads": {
+      "label": "Bloquer les publicités",
+      "switch": "Bloquer les publicités sur ce site",
+      "hint": "S’applique à l’ensemble de {site}. La page sera rechargée."
+    },
+    "third_party_cookies": {
+      "label": "Autoriser les cookies tiers",
+      "switch": "Autoriser les cookies tiers sur ce site",
+      "hint": "S’applique à l’ensemble de {site} : ses pages pourront utiliser les cookies d’autres sites, ce dont certaines applications web ont besoin. La page sera rechargée."
+    },
+    "site_shortcuts": {
+      "label": "Raccourcis du site prioritaires",
+      "switch": "Donner la priorité aux raccourcis de ce site",
+      "hint": "S’applique à l’ensemble de {site} : le site utilise les raccourcis clavier en priorité, et Magnetite ne les exécute que si le site les ignore. Les raccourcis numérotés permettant d’accéder à un onglet ou un espace restent toutefois réservés à Magnetite."
+    },
+    "dev_mode": {
+      "label": "Mode développeur",
+      "hint": "Affiche la barre de développement, une bordure d’avertissement sur l’onglet et le compteur d’erreurs de console pour ce site",
+      "always_local": "Toujours, sur cet ordinateur",
+      "on_for_domain": "Activé pour son domaine"
+    },
+    "clear_data": {
+      "button": "Effacer les cookies et les données du site…",
+      "working": "Effacement…",
+      "confirm": "Supprimer les cookies de <b>{domain}</b> et de ses sous-domaines, ainsi que les données stockées de :",
+      "confirm_profile": "Supprimer les cookies de <b>{domain}</b> et de ses sous-domaines dans le profil <b>{profile}</b>, ainsi que les données stockées de :",
+      "signed_out": "Vous serez déconnecté. Les données des parties du site que vous n’avez pas ouvertes pendant cette session peuvent subsister.",
+      "clear": "Effacer",
+      "nothing": "Rien à effacer : cette action s’applique uniquement aux sites web.",
+      "moved": "Rien n’a été supprimé : la page n’est plus sur {domain}.",
+      "cookies": "Cookies supprimés : {removed}",
+      "cookies_failed": "Impossible de supprimer les cookies",
+      "storage_one": "Stockage : {done} sur {count} origine",
+      "storage_many": "Stockage : {done} sur {count} origines",
+      "storage_other": "Stockage : {done} sur {count} origines",
+      "retry": "Réessayer"
+    }
+  },
+  "capture": {
+    "window_title": "Capture",
+    "click_element": "Cliquer sur un élément",
+    "element_off": "Sélection d’élément indisponible",
+    "element_off_hint": "La page a bougé au moment de la figer ; la sélection d’élément est désactivée pour cette capture",
+    "drag_region": "Sélectionner une zone",
+    "visible": "Partie visible",
+    "full_page": "Page entière",
+    "padding_on": "Marge activée",
+    "padding_off": "Marge désactivée",
+    "context_on": "Contexte activé",
+    "context_off": "Contexte désactivé",
+    "context_hint": "Copie aussi au format texte le sélecteur, le balisage HTML et les styles de l’élément, en plus de l’image : utile pour signaler un bug ou alimenter un agent de code IA"
+  },
+  "capture_toast": {
+    "busy": "Capture : {what}…",
+    "failed": "Échec de la capture : {error}",
+    "dismiss": "Ignorer",
+    "dismiss_capture": "Ignorer la capture",
+    "label": "Capture, {width} × {height} pixels",
+    "cut_at": "Page coupée à {px} px (taille limite)",
+    "save": "Enregistrer…",
+    "share": "Partager…",
+    "retake": "Recommencer",
+    "context_copied": "Élément copié en texte, avec le fichier de l’image",
+    "copy_failed": "Impossible de copier",
+    "saved_as": "Enregistré sous {name}",
+    "recording_saved": "Vidéo enregistrée dans les téléchargements",
+    "copy_file": "Copier le fichier"
+  },
+  "empty": {
+    "hint": "Appuyez sur {keys} pour ouvrir un onglet",
+    "close_panel": "Fermer le panneau"
+  },
+  "shared": {
+    "title": "Dossier partagé",
+    "add": "Ajouter à la barre latérale",
+    "added": "Ajouté",
+    "summary_one": "{count} onglet. Rien n’est chargé tant que vous ne l’ouvrez pas.",
+    "summary_many": "{count} onglets. Rien n’est chargé tant que vous ne l’ouvrez pas.",
+    "summary_other": "{count} onglets. Rien n’est chargé tant que vous ne l’ouvrez pas.",
+    "unreadable": "Impossible de lire ce lien",
+    "unreadable_hint": "Le lien a peut-être été tronqué lors du partage. Demandez à ce qu’on vous le renvoie."
+  },
+  "licenses": {
+    "title": "Licences",
+    "notices": "Licences open source",
+    "chromium": "Licences de Chromium"
+  },
+  "find": {
+    "title": "Rechercher dans la page",
+    "placeholder": "Rechercher dans la page",
+    "matches": "{active}/{total}",
+    "matches_capped": "{active}/{total}+",
+    "invalid": "Motif non valide",
+    "match_case": "Respecter la casse",
+    "whole_word": "Mot entier",
+    "diacritics": "Respecter les accents (é, ü, ñ)",
+    "regex": "Utiliser une expression régulière",
+    "previous": "Résultat précédent ({keys})",
+    "next": "Résultat suivant ({keys})",
+    "close": "Fermer (Échap)"
+  },
+  "cookie_bar": {
+    "text": "{site} risque de ne pas fonctionner tant que les cookies tiers sont bloqués.",
+    "allow": "Autoriser sur ce site",
+    "hint": "Ses pages pourront alors utiliser les cookies d’autres sites, ce dont certaines applications web ont besoin pour la connexion ou les appels. Vous pouvez revenir sur ce choix dans le panneau du site ou dans Réglages → Données et confidentialité.",
+    "close": "Fermer (Magnetite reposera la question pour ce site après le prochain redémarrage)."
+  }
+}

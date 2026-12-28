@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { pageZoom, send } from "./bridge";
+import { IS_MAC, pageZoom, send } from "./bridge";
 import { byName } from "./byName";
+import { Favicon } from "./Favicon";
 import { Back, Check, Forward } from "./Icons";
 
 /** What every row shows. */
@@ -8,6 +9,8 @@ interface Row {
   label: string;
   /** A small picture before the label, 16 px. */
   icon?: ReactNode;
+  /** In place of `icon`: the icon of the page at this address, as a tab row shows it. */
+  favicon?: string;
   /** A colour as a dot before the label (a profile's), as CSS. */
   dot?: string;
   /** Shown on hover in place of the label (which may end in "…"). */
@@ -26,6 +29,8 @@ type Action = Row & {
   /** One of several to choose from: a dot on the one chosen. */
   selected?: boolean;
   onClick: () => void;
+  /** What a middle click or Cmd+click (Ctrl+click outside macOS) does, where it does something of its own (opens the row's page in a new tab). */
+  onMiddleClick?: () => void;
   /** Has nothing to do right now: greyed out, not picked, and `title` says why. */
   disabled?: boolean;
   danger?: boolean;
@@ -174,6 +179,13 @@ export function ContextMenu({ x, y, items, onClose, takeFocus = false }: { x: nu
     it.onClick();
     onClose();
   };
+  /** A middle click or Cmd+click on row `p`: what it does for one, if anything. */
+  const pickMiddle = (p: Place) => {
+    const it = itemAt(p);
+    if (!it || it.separator || "items" in it || it.disabled || !it.onMiddleClick) return;
+    it.onMiddleClick();
+    onClose();
+  };
 
   // The newest of what the keys act on: the listener stays the same one.
   const filtering = !!filter;
@@ -273,10 +285,11 @@ export function ContextMenu({ x, y, items, onClose, takeFocus = false }: { x: nu
       "data-at": (same(at, p) && live(it)) || undefined,
       onMouseMove: () => live(it) && !same(at, p) && setAt(p),
     };
+    const icon = it.favicon ? <Favicon url={it.favicon} /> : it.icon;
     const lead = (
       <>
         {marks && <span className="mark" aria-hidden />}
-        {it.icon && <span className="icon">{it.icon}</span>}
+        {icon && <span className="icon">{icon}</span>}
         {it.dot !== undefined && <span className="dot" style={{ background: it.dot || undefined }} data-plain={!it.dot || undefined} />}
       </>
     );
@@ -300,10 +313,13 @@ export function ContextMenu({ x, y, items, onClose, takeFocus = false }: { x: nu
         title={it.title ?? (it.tag ? `${it.label} · ${it.tag}` : it.label)}
         data-danger={it.danger || undefined}
         aria-disabled={it.disabled || undefined}
-        onClick={() => pick(p)}
+        onClick={(e) => ((IS_MAC ? e.metaKey : e.ctrlKey) && it.onMiddleClick ? pickMiddle(p) : pick(p))}
+        // A middle press does nothing else: on Windows it would start Chromium's autoscroll in a menu that scrolls, which swallows the click.
+        onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+        onAuxClick={(e) => e.button === 1 && pickMiddle(p)}
       >
         {marks && <span className="mark" aria-hidden>{it.checked ? <Check width={13} height={13} /> : it.selected ? <span className="chosen" /> : null}</span>}
-        {it.icon && <span className="icon">{it.icon}</span>}
+        {icon && <span className="icon">{icon}</span>}
         {it.dot !== undefined && <span className="dot" style={{ background: it.dot || undefined }} data-plain={!it.dot || undefined} />}
         <span>{armed === key ? it.confirm : it.label}</span>
         {it.tag && <span className="tag">{it.tag}</span>}

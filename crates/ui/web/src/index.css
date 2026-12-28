@@ -666,14 +666,19 @@ button:disabled, select:disabled, [aria-disabled="true"] { cursor: default; }
 .sf-source { display: flex; align-items: center; gap: 8px; }
 .sf-source select { flex: 1; }
 
-/* The floating sidebar's window buttons on macOS: the system's three
-   colours, their signs showing while the pointer is over the group. */
+/* The window buttons Magnetite draws on macOS (floating sidebar and top bar,
+   full screen): the system's three colours, their signs showing while the
+   pointer is over the group; grey for one that does nothing now. */
 .window-buttons { display: flex; align-items: center; gap: 8px; padding: 0 12px 0 6px; }
+/* docked: over the place of the system's, in window points whatever the text size */
+.window-buttons[data-docked] { position: absolute; left: 21px; top: 15px; padding: 0; zoom: calc(1 / var(--zoom, 1)); }
 .window-buttons button { width: 12px; height: 12px; border-radius: 50%; cursor: default; box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2); }
 .window-buttons button[data-kind="close"] { background: #ff5f57; }
 .window-buttons button[data-kind="minimize"] { background: #febc2e; }
 .window-buttons button[data-kind="fullscreen"] { background: #28c840; }
-.window-buttons button:active { filter: brightness(0.8); }
+.window-buttons button:disabled { background: rgb(var(--ink) / 0.2); }
+.window-buttons button:disabled svg { visibility: hidden; }
+.window-buttons button:active:not(:disabled) { filter: brightness(0.8); }
 .window-buttons svg { display: block; width: 12px; height: 12px; opacity: 0; fill: none; stroke: rgba(0, 0, 0, 0.6); stroke-width: 1.2; stroke-linecap: round; }
 .window-buttons svg .fill { fill: rgba(0, 0, 0, 0.6); stroke: none; }
 .window-buttons:hover svg { opacity: 1; }
@@ -909,6 +914,16 @@ textarea.field.code { display: block; width: 100%; height: auto; min-height: 96p
 /* The docked sidebar's edge towards the pages: drag to resize. */
 .sidebar-resizer { position: fixed; top: 0; right: 0; bottom: 0; width: 6px; z-index: 60; cursor: col-resize; }
 .sidebar-resizer[data-side="right"] { right: auto; left: 0; }
+/* The window's buttons on Windows (CaptionButtons.tsx): at the top right of
+   the page they are on, 46 window points wide each, as Windows' own. They
+   take clicks where the rest drags the window: on the strip the engine
+   keeps that much clear (`CAPTION_BUTTONS_WIDTH` in frame.rs), on a bar
+   `no-drag` does. */
+.caption-buttons { position: fixed; top: 0; right: 0; z-index: 70; display: flex; }
+.caption-buttons button { width: calc(46px / var(--zoom, 1)); height: 100%; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: default; transition: background-color 100ms, color 100ms; }
+.caption-buttons button:hover { background: rgb(var(--ink) / 0.1); color: var(--fg); }
+.caption-buttons button.close:hover { background: #c42b1c; color: #fff; }
+
 /* The shadows under the pages (Empty.tsx): one box per page. One wide
    blur and no outline: the plain dark frame hardly shows them,
    a space with a brighter look (tint, an effect) does. */
@@ -979,6 +994,7 @@ textarea.field.code { display: block; width: 100%; height: auto; min-height: 96p
    developer bar, while the tab in front seems to need third-party cookies */
 .cookiebar { height: 100%; padding: 6px 8px 0; }
 .cookiebar[data-buttons] { padding-left: 86px; }
+.cookiebar[data-caption] { padding-right: calc(138px / var(--zoom, 1) + 8px); }
 .cookie-row { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 3px 0 12px; border-radius: 9px; background: color-mix(in srgb, var(--warn) 16%, transparent); font-size: 12px; color: var(--fg); }
 .cookie-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cookie-row .btn.sm { flex: none; height: 24px; }
@@ -986,6 +1002,7 @@ textarea.field.code { display: block; width: 100%; height: auto; min-height: 96p
 /* developer bar (DevBar.tsx): across the top of the page area, for local pages */
 .devbar { height: 100%; padding: 6px 8px 0; }
 .devbar[data-buttons] { padding-left: 86px; }
+.devbar[data-caption] { padding-right: calc(138px / var(--zoom, 1) + 8px); }
 .dev-row { display: flex; align-items: center; gap: 1px; height: 30px; padding: 0 3px 0 12px; border-radius: 9px; background: rgb(var(--ink) / 0.045); font-size: 12px; color: var(--muted); }
 .dev-row .dev-name { flex: 0 1 auto; }
 .dev-sep { flex: none; width: 1px; height: 14px; margin: 0 4px; background: var(--line); }

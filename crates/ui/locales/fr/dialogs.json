@@ -1,0 +1,123 @@
+{
+  "space": {
+    "title": "Réglages de l’espace",
+    "intro": "Les changements s’appliquent immédiatement.",
+    "name": "Nom",
+    "icon": {
+      "label": "Icône",
+      "hint": "Ou importez votre propre image (PNG, SVG…). Elle est redimensionnée en petit format afin d’être synchronisée avec l’espace."
+    },
+    "colour": "Couleur",
+    "strength": {
+      "label": "Intensité",
+      "hint": "Ajuste l’intensité de la couleur de l’espace dans la fenêtre."
+    },
+    "background": {
+      "label": "Arrière-plan",
+      "hint": "Appliquez un effet visuel aux couleurs de l’espace sur la fenêtre, ou choisissez une image en fond de la barre latérale.",
+      "picture": "Image"
+    },
+    "empty_window": {
+      "label": "Fenêtre vide",
+      "hint": "Affiche une image en fond de fenêtre lorsqu’aucun onglet n’est ouvert dans cet espace."
+    },
+    "all_settings": "Tous les réglages…"
+  },
+  "smart_folder": {
+    "title": {
+      "smart": "Dossier intelligent",
+      "turn_into": "Transformer en dossier intelligent",
+      "new": "Nouveau dossier intelligent"
+    },
+    "updated": "Dernière mise à jour : {when}",
+    "intro": "Se remplit automatiquement depuis {service} et reste à jour.",
+    "default_name": {
+      "github": "Pull requests",
+      "gitlab": "Merge requests",
+      "jira": "Issues",
+      "youtrack": "Issues"
+    },
+    "name": "Nom",
+    "source": "Source",
+    "server": {
+      "label": "Serveur",
+      "github_hint": "github.com, ou l’adresse de votre instance GitHub Enterprise.",
+      "gitlab_hint": "gitlab.com, ou l’adresse de votre instance GitLab."
+    },
+    "only": {
+      "label": "Uniquement",
+      "hint": "Filtres de recherche GitHub facultatifs (ex. : org:acme ou -label:wip)."
+    },
+    "group": {
+      "label": "Groupe",
+      "hint": "Facultatif : limite au groupe indiqué et à ses sous-groupes (ex. : acme/platform)."
+    },
+    "address": {
+      "label": "Adresse",
+      "jira_hint": "Jira Cloud (….atlassian.net) ou votre instance Jira Data Center."
+    },
+    "query": {
+      "label": "Requête",
+      "jira_hint": "N’importe quelle requête JQL ; le dossier affiche les résultats correspondants.",
+      "youtrack_hint": "N’importe quelle recherche YouTrack ; le dossier affiche les résultats correspondants.",
+      "assigned_to_me": "Qui me sont assignés",
+      "reported_by_me": "Que j’ai signalés",
+      "watching": "Que je suis",
+      "starred": "Favoris"
+    },
+    "show": {
+      "label": "Afficher",
+      "github": {
+        "pull_requests": "Mes pull requests + les relectures demandées",
+        "review_requests": "Relectures demandées",
+        "my_pull_requests": "Mes pull requests",
+        "assigned_issues": "Issues qui me sont assignées"
+      },
+      "gitlab": {
+        "pull_requests": "Mes merge requests + les relectures demandées",
+        "review_requests": "Relectures demandées",
+        "my_pull_requests": "Mes merge requests",
+        "assigned_issues": "Issues qui me sont assignées"
+      }
+    },
+    "account": {
+      "label": "Compte",
+      "add_another": "Ajouter un autre compte"
+    },
+    "preview": {
+      "label": "Aperçu",
+      "no_account": "Connectez un compte pour voir ce que ce dossier affichera.",
+      "empty": "Aucun résultat pour l’instant. Le dossier se remplira dès qu’il y en aura."
+    },
+    "refresh": {
+      "label": "Actualisation",
+      "minutes": "{minutes} min",
+      "hour": "1 h",
+      "up_to": "Jusqu’à",
+      "items_one": "{count} élément",
+      "items_many": "{count} éléments",
+      "items_other": "{count} éléments"
+    },
+    "token_note": "Magnetite interroge {service} directement depuis cet ordinateur. Votre jeton reste sur cet appareil et n’est jamais synchronisé.",
+    "stop": {
+      "label": "Arrêter la mise à jour",
+      "title": "Le dossier et ses onglets restent en l’état"
+    },
+    "create": "Créer",
+    "token": {
+      "email": "E-mail du compte Atlassian",
+      "api_token": "Jeton d’API",
+      "paste": "Collez un jeton d’accès {service}",
+      "checking": "Vérification…",
+      "connect": "Connecter",
+      "cloud_hint": "Saisissez votre adresse e-mail Atlassian et un jeton d’API.",
+      "create": "Créer un jeton",
+      "hint": {
+        "github": "Un accès en lecture aux pull requests et aux issues suffit.",
+        "gitlab": "Un jeton d’accès personnel avec le scope read_api.",
+        "jira": "Un jeton d’accès personnel (Profil → Jetons d’accès personnels).",
+        "youtrack": "Profil → Sécurité du compte → Nouveau jeton, scope YouTrack."
+      }
+    }
+  }
+}

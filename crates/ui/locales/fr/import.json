@@ -1,0 +1,52 @@
+{
+  "browsers": {
+    "label": "Importer depuis un autre navigateur",
+    "hint": "Crée un espace dans Magnetite pour chaque espace, espace de travail ou profil du navigateur choisi, en récupérant ses onglets, groupes d’onglets et signets. Rien ne quitte cet ordinateur.",
+    "hint_help": "Un profil n’est converti en espace que s’il ne contient ni espaces ni espaces de travail. Votre barre latérale actuelle reste intacte. Les mots de passe, cookies et extensions ne sont pas importés.",
+    "none_found": "Aucun autre navigateur trouvé sur cet ordinateur.",
+    "importing": "Importation de {browser}…",
+    "added": "{browser} : ajout de {spaces} avec {tabs}.",
+    "added_bookmarks": "{browser} : ajout de {spaces} avec {tabs} et {bookmarks}.",
+    "spaces_one": "{count} espace",
+    "spaces_many": "{count} espaces",
+    "spaces_other": "{count} espaces",
+    "tabs_one": "{count} onglet",
+    "tabs_many": "{count} onglets",
+    "tabs_other": "{count} onglets",
+    "bookmarks_one": "{count} signet",
+    "bookmarks_many": "{count} signets",
+    "bookmarks_other": "{count} signets",
+    "failed": "{browser} : {error}"
+  },
+  "blocked": {
+    "text": "<b>macOS empêche les autres applications d’accéder aux données de {browser}.</b> Pour les importer, ouvrez Réglages Système → Confidentialité et sécurité → Fichiers et dossiers, puis activez {browser} sous Magnetite.",
+    "reason": "macOS empêche les autres applications d’accéder à ses données (Réglages Système → Confidentialité et sécurité → Fichiers et dossiers).",
+    "open_settings": "Ouvrir Réglages Système",
+    "waiting": "Magnetite relira automatiquement les données de {browser} dès votre retour dans cette fenêtre."
+  },
+  "file": {
+    "label": "Importer un fichier de signets",
+    "hint": "Importez un fichier HTML issu d’un autre navigateur, ou un fichier JSON ou CSV de Magnetite. Les signets seront ajoutés dans {space}.",
+    "hint_help": "Les autres navigateurs génèrent ce fichier via leur option « Exporter les signets » (dans Safari : Fichier → Exporter → Signets…). Les adresses déjà présentes dans {space} sont ignorées.",
+    "importing": "Importation…",
+    "choose": "Choisir un fichier…",
+    "added_one": "{count} signet ajouté à {space}.",
+    "added_many": "{count} signets ajoutés à {space}.",
+    "added_other": "{count} signets ajoutés à {space}.",
+    "none_added": "Tous les signets de ce fichier sont déjà dans {space}."
+  },
+  "export": {
+    "label": "Exporter les signets",
+    "hint": "Exportez tous vos signets, ou uniquement ceux des espaces sélectionnés, dans un seul fichier.",
+    "hint_help": "Le format HTML est compatible avec tous les navigateurs ; les formats JSON et CSV sont destinés à votre usage personnel. Les onglets et les favoris ne sont pas des signets et ne sont donc pas inclus dans le fichier.",
+    "all_spaces": "Tous les espaces",
+    "spaces_label": "Espaces à exporter",
+    "format": "Format",
+    "html": "HTML, pour un autre navigateur",
+    "csv": "CSV, pour un tableur",
+    "button": "Exporter…",
+    "done_one": "{count} signet enregistré dans {file}, dans votre dossier de téléchargements.",
+    "done_many": "{count} signets enregistrés dans {file}, dans votre dossier de téléchargements.",
+    "done_other": "{count} signets enregistrés dans {file}, dans votre dossier de téléchargements."
+  }
+}

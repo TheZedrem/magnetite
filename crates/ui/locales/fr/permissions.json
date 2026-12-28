@@ -1,0 +1,51 @@
+{
+  "devices": {
+    "cameras": {
+      "title": "Caméras",
+      "hint": "Un site web qui ne demande pas de caméra précise utilise par défaut la première caméra connectée de cette liste. Faites glisser une caméra pour changer l’ordre.",
+      "none": "Aucune caméra connectée."
+    },
+    "microphones": {
+      "title": "Micros",
+      "hint": "Un site web qui ne demande pas de micro précis utilise par défaut le premier micro connecté de cette liste.",
+      "hint_help": "« Par défaut du système » correspond au micro réglé dans votre système : un micro placé en dessous ne sera utilisé que si votre système le sélectionne ou si un site le demande explicitement.",
+      "none": "Aucun micro connecté."
+    },
+    "system_default": "Par défaut du système",
+    "not_connected": "Non connecté",
+    "remove_title": "Retirer de la liste",
+    "sort": "Réorganiser {name} : {position} sur {total}. Utilisez les flèches Haut et Bas pour le déplacer."
+  },
+  "kind": {
+    "camera": "Caméra",
+    "microphone": "Micro",
+    "location": "Position",
+    "notifications": "Notifications",
+    "popups": "Fenêtres pop-up et redirections",
+    "clipboard": "Presse-papiers"
+  },
+  "profile": {
+    "label": "Profil",
+    "hint": "Chaque profil conserve ses propres autorisations."
+  },
+  "unread": {
+    "label": "Impossible de lire les autorisations",
+    "hint": "Les informations ci-dessous ne sont peut-être plus à jour."
+  },
+  "unchanged": {
+    "label": "Impossible de modifier l’autorisation « {permission} » pour {site}",
+    "hint": "Rien n’a été modifié."
+  },
+  "empty": {
+    "label": "Aucun site n’a d’autorisation personnalisée",
+    "hint": "Les sites web doivent vous demander l’autorisation avant d’utiliser votre caméra, votre micro, votre position ou les notifications. Vos choix apparaîtront ici et pourront être modifiés ou révoqués à tout moment."
+  },
+  "for_site": "{permission} pour {site}",
+  "allow": "Autoriser",
+  "block": "Bloquer",
+  "reset": {
+    "popups": "Rétablir le blocage par défaut",
+    "ask": "Le site demandera à nouveau l’autorisation",
+    "label": "Réinitialiser l’autorisation « {permission} » pour {site}"
+  }
+}

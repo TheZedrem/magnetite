@@ -15,6 +15,7 @@ import { record } from "./recorder";
 import { MediaBar, type MediaEntry } from "./MediaBar";
 import { NewMenu } from "./NewMenu";
 import { openMenuWindow } from "./menuWindow";
+import { openHistoryMenu } from "./historyMenu";
 import { ExtensionBar, PinnedExtensions } from "./PinnedExtensions";
 import { DeviceTabRow, FavoriteLists, NodeList, RenameInput, SplitRow, TabRow, countFolders, countTabs, dropAmongPinned, movedUnder, otherProfile, ProfileBadge, type RowContext } from "./Rows";
 import { windowBackground } from "./backgrounds";
@@ -277,14 +278,14 @@ export function App() {
 
   // At its real size: the page grows with the text size, a window point does not.
   const edgeBox = edge.points > 0 && <div className="edge-shown" data-side={dockedSide(state.settings.appearance)} data-on={edge.on || undefined} style={{ width: edge.points / pageZoom() }} aria-hidden />;
-  // The pages cover the window's own buttons while the sidebar is hidden; the top bar keeps them.
-  const windowButtons = FLOAT && IS_MAC && !state.settings.appearance.top_bar && <WindowButtons />;
+  // The pages cover the window's own buttons while the sidebar is hidden, and macOS takes them away in full screen; the top bar has them while it is on.
+  const windowButtons = IS_MAC && (FLOAT || state.fullscreen) && !state.settings.appearance.top_bar && <WindowButtons fullscreen={state.fullscreen} hide={FLOAT ? undefined : null} />;
   // A library view leaves its top band empty: the window buttons lie over it, where the sidebar's own band has them.
   // Floating, it slides like the sidebar it stands in for.
   const library = (view: ReactNode) => (
     <div className="relative h-full" style={spaceVars} ref={libraryRoot} data-float={FLOAT || undefined} data-leaving={leaving || undefined} data-side={side}>
       {view}
-      {windowButtons && <div className="absolute left-2 top-[15px]">{windowButtons}</div>}
+      {windowButtons && (FLOAT ? <div className="absolute left-2 top-[15px]">{windowButtons}</div> : windowButtons)}
       {edgeBox}
     </div>
   );
@@ -373,8 +374,8 @@ export function App() {
         <button className="ib no-drag" onClick={() => send({ cmd: "toggle_sidebar" })} title={`${FLOAT ? t("sidebar.header.keep_open") : t("sidebar.header.hide")}${keysHint(state.keys, "toggle_sidebar")}`}><SidebarIcon /></button>
         {!extensionBar && <PinnedExtensions state={state} openMenu={openMenu} />}
         <span className="flex-1" />
-        <button className="ib nav no-drag" disabled={!frontRt?.can_go_back} onClick={() => send({ cmd: "go_back" })} onAuxClick={(e) => e.button === 1 && send({ cmd: "open_history_tab", step: -1 })} title={`${t("common.back")} (${keyLabel("⌘[", "Alt+←")})`}><Back /></button>
-        <button className="ib nav no-drag" disabled={!frontRt?.can_go_forward} onClick={() => send({ cmd: "go_forward" })} onAuxClick={(e) => e.button === 1 && send({ cmd: "open_history_tab", step: 1 })} title={`${t("sidebar.header.forward")} (${keyLabel("⌘]", "Alt+→")})`}><Forward /></button>
+        <button className="ib nav no-drag" disabled={!frontRt?.can_go_back} onClick={() => send({ cmd: "go_back" })} onAuxClick={(e) => e.button === 1 && send({ cmd: "open_history_tab", step: -1 })} onContextMenu={(e) => openHistoryMenu(e, false, openMenu)} title={`${t("common.back")} (${keyLabel("⌘[", "Alt+←")})`}><Back /></button>
+        <button className="ib nav no-drag" disabled={!frontRt?.can_go_forward} onClick={() => send({ cmd: "go_forward" })} onAuxClick={(e) => e.button === 1 && send({ cmd: "open_history_tab", step: 1 })} onContextMenu={(e) => openHistoryMenu(e, true, openMenu)} title={`${t("sidebar.header.forward")} (${keyLabel("⌘]", "Alt+→")})`}><Forward /></button>
         <button className="ib no-drag" disabled={!activeItem && !state.peek} onClick={() => send({ cmd: "reload" })} onAuxClick={(e) => e.button === 1 && send({ cmd: "open_history_tab", step: 0 })} title={`${t("sidebar.header.reload")} (${keyLabel("⌘R")})`}><Reload /></button>
       </div>
 
@@ -510,26 +511,31 @@ export function PeekProfile({ state }: { state: UiState }) {
 }
 
 /**
- * Close, minimize and full screen for the floating sidebar on macOS, drawn
- * like the window's own buttons, which the pages cover while it is out; and
- * for the floating top bar, whose window has none (`TopBar.tsx`).
+ * Close, minimize and full screen on macOS, drawn like the window's own
+ * buttons where those are out of reach: in the floating sidebar, as the pages
+ * cover them while it is out; in the floating top bar, whose window has none
+ * (`TopBar.tsx`); and docked in full screen, where macOS keeps them in the
+ * menu bar's strip (`hide` is null: nothing to hide). Docked they stand
+ * exactly where the system's do, which take turns with them. A window in
+ * full screen does not minimize.
  */
-export function WindowButtons({ hide = () => send({ cmd: "float_sidebar", show: false }) }: { hide?: () => void }) {
+export function WindowButtons({ fullscreen, hide = () => send({ cmd: "float_sidebar", show: false }) }: { fullscreen: boolean; hide?: (() => void) | null }) {
   // The floating sidebar (or top bar, `hide`) must not stay out over a window that left or changed size.
   const act = (cmd: "window_minimize" | "window_fullscreen") => {
-    hide();
+    hide?.();
     send({ cmd });
   };
+  const fullScreen = fullscreen ? t("sidebar.window.exit_full_screen") : t("sidebar.window.full_screen");
   return (
-    <div className="window-buttons no-drag">
+    <div className="window-buttons no-drag" data-docked={hide === null || undefined}>
       <button data-kind="close" onClick={() => send({ cmd: "window_close" })} title={t("common.close")} aria-label={t("common.close")}>
         <svg viewBox="0 0 12 12"><path d="M3.6 3.6l4.8 4.8M8.4 3.6l-4.8 4.8" /></svg>
       </button>
-      <button data-kind="minimize" onClick={() => act("window_minimize")} title={t("sidebar.window.minimize")} aria-label={t("sidebar.window.minimize")}>
+      <button data-kind="minimize" disabled={fullscreen} onClick={() => act("window_minimize")} title={t("sidebar.window.minimize")} aria-label={t("sidebar.window.minimize")}>
         <svg viewBox="0 0 12 12"><path d="M2.8 6h6.4" /></svg>
       </button>
-      <button data-kind="fullscreen" onClick={() => act("window_fullscreen")} title={t("sidebar.window.full_screen")} aria-label={t("sidebar.window.full_screen")}>
-        <svg viewBox="0 0 12 12"><path className="fill" d="M3.4 3.4h3.6L3.4 7zM8.6 8.6H5L8.6 5z" /></svg>
+      <button data-kind="fullscreen" onClick={() => act("window_fullscreen")} title={fullScreen} aria-label={fullScreen}>
+        <svg viewBox="0 0 12 12"><path className="fill" d={fullscreen ? "M5.6 5.6H2L5.6 2zM6.4 6.4H10L6.4 10z" : "M3.4 3.4h3.6L3.4 7zM8.6 8.6H5L8.6 5z"} /></svg>
       </button>
     </div>
   );

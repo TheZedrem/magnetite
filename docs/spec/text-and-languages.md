@@ -12,8 +12,9 @@ of them is synced: each device keeps its own.
 
 ## Magnetite's language
 
-- Magnetite's texts are in English and German. Each language is named in
-  itself in the list ("Deutsch", "English").
+- Magnetite's texts are in English, French, German and Japanese. Each
+  language is named in itself in the list ("Deutsch", "English",
+  "Français", "日本語").
 - "Same as the system" takes the first of the system's preferred languages
   Magnetite has, else English. A regional variant counts as its language:
   `de-AT` or `de_CH.UTF-8` is German. On macOS the language chosen for

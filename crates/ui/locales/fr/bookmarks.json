@@ -1,0 +1,42 @@
+{
+  "space": {
+    "label": "Gérer les signets de l’espace",
+    "hint_help": "Chaque espace possède ses propres signets. Dans la vue Signets de la barre latérale, ils sont classés par espace.",
+    "pick_label": "Espace dont les signets sont affichés"
+  },
+  "none": "Aucun signet",
+  "count_one": "{count} signet",
+  "count_many": "{count} signets",
+  "count_other": "{count} signets",
+  "pinned": {
+    "label": "Ajouter les onglets épinglés aux signets",
+    "hint_one": "{count} onglet épinglé dans {space}. « Copier » le garde épinglé ; « Déplacer » le ferme.",
+    "hint_many": "{count} onglets épinglés dans {space}. « Copier » les garde épinglés ; « Déplacer » les ferme.",
+    "hint_other": "{count} onglets épinglés dans {space}. « Copier » les garde épinglés ; « Déplacer » les ferme.",
+    "hint_help": "Un onglet déplacé devient un signet et rejoint l’archive. Les dossiers d’onglets épinglés sont convertis en dossiers de signets, tandis que les dossiers intelligents sont ignorés. Les onglets déjà présents dans les signets ne sont pas ajoutés en double.",
+    "none": "{space} n’a aucun onglet épinglé.",
+    "move": "Déplacer…",
+    "move_confirm": "Cliquez à nouveau pour déplacer",
+    "added_one": "{count} signet ajouté",
+    "added_many": "{count} signets ajoutés",
+    "added_other": "{count} signets ajoutés",
+    "none_added": "Tous les onglets épinglés sont déjà dans les signets",
+    "closed_one": "{count} onglet épinglé fermé",
+    "closed_many": "{count} onglets épinglés fermés",
+    "closed_other": "{count} onglets épinglés fermés",
+    "copied": "{added}.",
+    "moved": "{added} ; {closed}."
+  },
+  "delete": {
+    "label": "Supprimer les signets",
+    "hint_one": "{count} signet dans {space} (dossiers compris) sera supprimé. Cette action est irréversible.",
+    "hint_many": "Les {count} signets de {space} (dossiers compris) seront supprimés. Cette action est irréversible.",
+    "hint_other": "Les {count} signets de {space} (dossiers compris) seront supprimés. Cette action est irréversible.",
+    "none": "{space} n’a aucun signet.",
+    "confirm": "Cliquez à nouveau pour supprimer",
+    "button": "Supprimer…",
+    "done_one": "{count} signet supprimé.",
+    "done_many": "{count} signets supprimés.",
+    "done_other": "{count} signets supprimés."
+  }
+}

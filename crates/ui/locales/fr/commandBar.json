@@ -1,0 +1,326 @@
+{
+  "window_title": "Commandes",
+  "input": {
+    "label": "Barre de commandes",
+    "default": "Rechercher ou saisir une URL",
+    "quick": "Rechercher ou saisir une URL à ouvrir dans une mini-fenêtre",
+    "isolated": "Rechercher ou saisir une URL à ouvrir dans un onglet en mode isolé",
+    "name_space": "Nommez le nouvel espace",
+    "name_profile": "Nommez le nouveau profil",
+    "split_left": "Ouvrir à gauche de cet onglet…",
+    "split_top": "Ouvrir au-dessus de cet onglet…",
+    "split_bottom": "Ouvrir en dessous de cet onglet…",
+    "split_beside": "Ouvrir à côté de cet onglet…"
+  },
+  "site_search": {
+    "search": "Rechercher sur {site}",
+    "chip_title": "Recherche sur {site} ; Retour arrière pour annuler",
+    "result": "Rechercher « {query} » sur {site}",
+    "idle": "Saisissez votre recherche sur {site}",
+    "example": "{keyword} suivi d’un espace pour rechercher sur {site}"
+  },
+  "results": {
+    "open_address": "Ouvrir {address}",
+    "search_for": "Rechercher « {query} »",
+    "create_space": "Créer l’espace « {name} »",
+    "create_space_unnamed": "Créer un espace",
+    "create_profile_favorite": "Créer le profil « {name} » et y placer ce favori",
+    "create_profile_space": "Créer le profil « {name} » et y placer cet espace",
+    "name_profile": "Nommez le profil",
+    "archived": "Archivé · {address}"
+  },
+  "groups": {
+    "tabs": "Onglets",
+    "commands": "Commandes",
+    "bookmarks": "Signets",
+    "history": "Historique",
+    "archive": "Archive",
+    "local_servers": "Serveurs locaux"
+  },
+  "local_servers_keywords": "localhost, serveurs, ports",
+  "hints": {
+    "idle": "Cherchez parmi les onglets, les signets, les pages visitées et les commandes",
+    "idle_quick": "Cherchez parmi les signets et les pages visitées",
+    "open_mini": "Ouvrir dans une mini-fenêtre",
+    "open_isolated": "Ouvrir dans un onglet en mode isolé",
+    "open_here": "Ouvrir dans cet onglet",
+    "open_split": "Ouvrir dans la vue partagée",
+    "open_new_tab": "Ouvrir dans un nouvel onglet",
+    "create": "Créer",
+    "run": "Exécuter",
+    "add_to_split": "Ajouter à la vue partagée",
+    "go_to_tab": "Aller à l’onglet",
+    "peek": "Aperçu (Peek)",
+    "new_tab": "Nouvel onglet",
+    "all_results": "Tous les résultats"
+  },
+  "commands": {
+    "new_space": {
+      "title": "Nouvel espace",
+      "keywords": "espace, space"
+    },
+    "spaces": {
+      "title": "Afficher tous les espaces…",
+      "keywords": "espace, changer, aller, liste"
+    },
+    "private_space": {
+      "title": "Ouvrir l’espace privé",
+      "keywords": "privé, incognito, anonyme, espace"
+    },
+    "isolated_tab": {
+      "title": "Nouvel onglet en mode isolé",
+      "keywords": "isolé, isolation, conteneur, séparé, cookies, compte, onglet"
+    },
+    "new_folder": {
+      "title": "Nouveau dossier",
+      "keywords": "dossier"
+    },
+    "archive_today": {
+      "title": "Archiver tous les onglets du jour",
+      "keywords": "effacer, archiver"
+    },
+    "reopen": {
+      "title": "Rouvrir le dernier onglet archivé",
+      "keywords": "restaurer, fermé"
+    },
+    "downloads": {
+      "title": "Ouvrir les téléchargements",
+      "keywords": "téléchargements, fichiers"
+    },
+    "bookmarks": {
+      "title": "Ouvrir les signets",
+      "keywords": "signets, marque-pages, enregistrés, favoris"
+    },
+    "bookmark_page": {
+      "title": "Ajouter cette page aux signets",
+      "keywords": "signet, marque-page, enregistrer, garder, favoris"
+    },
+    "toggle_sidebar": {
+      "title": "Afficher ou masquer la barre latérale",
+      "keywords": "masquer, afficher"
+    },
+    "web_panel": {
+      "title": "Ouvrir ou fermer le panneau web",
+      "keywords": "panneau, côté, web, contrôles"
+    },
+    "toggle_top_bar": {
+      "title": "Afficher ou masquer la barre supérieure",
+      "keywords": "haut, barre, adresse, disposition, outils"
+    },
+    "import": {
+      "title": "Importer depuis un autre navigateur…",
+      "keywords": "importer, chrome, firefox, zen, arc, brave, edge"
+    },
+    "welcome": {
+      "title": "Ouvrir la page de bienvenue",
+      "keywords": "bienvenue, configuration, assistant, premier, démarrage, onboarding"
+    },
+    "copy_link": {
+      "title": "Copier le lien sans traqueurs",
+      "keywords": "copier, lien, url, nettoyer"
+    },
+    "copy_original": {
+      "title": "Copier le lien d’origine",
+      "keywords": "copier, lien, url, brut"
+    },
+    "copy_markdown": {
+      "title": "Copier le lien en Markdown",
+      "keywords": "copier, markdown, md"
+    },
+    "zoom_reset": {
+      "title": "Réinitialiser le zoom",
+      "keywords": "zoom, 100"
+    },
+    "split_right": {
+      "title": "Ajouter une vue à droite…",
+      "keywords": "partager, vue, droite, côté, split"
+    },
+    "split_left": {
+      "title": "Ajouter une vue à gauche…",
+      "keywords": "partager, vue, gauche, côté, split"
+    },
+    "split_top": {
+      "title": "Ajouter une vue en haut…",
+      "keywords": "partager, vue, haut, dessus, split"
+    },
+    "split_bottom": {
+      "title": "Ajouter une vue en bas…",
+      "keywords": "partager, vue, bas, dessous, split"
+    },
+    "split_even": {
+      "title": "Égaliser la taille des vues",
+      "keywords": "vue, égaliser, taille, réinitialiser, split, côté, équitable, équitablement"
+    },
+    "split_grid": {
+      "title": "Disposer les vues en grille",
+      "keywords": "vue, grille, mosaïque, 2x2, quarts, split"
+    },
+    "separate": {
+      "title": "Séparer les onglets de la vue partagée",
+      "keywords": "vue, séparer, annuler, split"
+    },
+    "devtools": {
+      "title": "Afficher ou masquer les outils de développement",
+      "keywords": "devtools, développeur, console, inspecter, f12"
+    },
+    "dev_console": {
+      "title": "Ouvrir la console",
+      "keywords": "console, devtools, développeur, erreurs, journal"
+    },
+    "dev_picker": {
+      "title": "Sélectionner un élément",
+      "keywords": "inspecter, élément, sélecteur, devtools, choisir"
+    },
+    "dev_network": {
+      "title": "Ouvrir le panneau réseau",
+      "keywords": "réseau, requêtes, devtools, xhr, fetch"
+    },
+    "dev_application": {
+      "title": "Ouvrir le stockage et les service workers",
+      "keywords": "application, stockage, cookies, service, worker, devtools"
+    },
+    "dev_reset": {
+      "title": "Réinitialiser la page (recharger sans le cache)",
+      "keywords": "réinitialiser, forcer, recharger, cache, effacer, stockage"
+    },
+    "emu_dark": {
+      "title": "Afficher la page en mode sombre",
+      "keywords": "sombre, émuler, couleur, thème"
+    },
+    "emu_light": {
+      "title": "Afficher la page en mode clair",
+      "keywords": "clair, émuler, couleur, thème"
+    },
+    "emu_motion": {
+      "title": "Afficher la page avec les animations réduites",
+      "keywords": "réduire, mouvement, animation, émuler"
+    },
+    "emu_print": {
+      "title": "Afficher la page telle qu’elle sera imprimée",
+      "keywords": "impression, média, émuler, styles, pdf"
+    },
+    "emu_offline": {
+      "title": "Mettre la page hors ligne",
+      "keywords": "hors ligne, réseau, émuler"
+    },
+    "emu_slow": {
+      "title": "Ralentir le réseau de la page",
+      "keywords": "lent, réseau, limiter, 3g, 4g, émuler, débit"
+    },
+    "emu_cpu": {
+      "title": "Ralentir le processeur de la page",
+      "keywords": "cpu, lent, limiter, processeur, émuler, vitesse"
+    },
+    "emu_cache": {
+      "title": "Désactiver le cache pour la page",
+      "keywords": "cache, désactiver, émuler"
+    },
+    "dev_responsive": {
+      "title": "Vue responsive partagée (version mobile à côté de la version bureau)",
+      "keywords": "adaptatif, responsive, téléphone, mobile, côté, viewport, breakpoint"
+    },
+    "dev_capture_set": {
+      "title": "Série de captures (clair et sombre en trois formats)",
+      "keywords": "capture, écran, série, clair, sombre, tailles, largeurs, responsive, adaptatif"
+    },
+    "dev_record": {
+      "title": "Enregistrer la page en vidéo (ou arrêter l’enregistrement)",
+      "keywords": "enregistrer, enregistrement, vidéo, screencast, gif, arrêter"
+    },
+    "emu_zone_off": {
+      "title": "Afficher la page dans le fuseau horaire de cet ordinateur",
+      "keywords": "heure, fuseau, émuler, système, local"
+    },
+    "emu_off": {
+      "title": "Afficher la page telle quelle",
+      "keywords": "émuler, réinitialiser, en ligne, système, normal"
+    },
+    "capture": {
+      "title": "Capturer la page…",
+      "keywords": "capture, écran, screenshot"
+    },
+    "capture_copy": {
+      "title": "Copier la dernière capture",
+      "keywords": "capture, écran, copier"
+    },
+    "find": {
+      "title": "Rechercher dans la page…",
+      "keywords": "rechercher, chercher, texte"
+    },
+    "print": {
+      "title": "Imprimer la page",
+      "keywords": "imprimer, pdf"
+    },
+    "history": {
+      "title": "Ouvrir l’historique",
+      "keywords": "historique, visité"
+    },
+    "open_archive": {
+      "title": "Ouvrir l’archive",
+      "keywords": "archive"
+    },
+    "open_settings": {
+      "title": "Ouvrir les réglages",
+      "keywords": "réglages, paramètres, préférences"
+    }
+  },
+  "time_zone": {
+    "title": "Afficher la page dans le fuseau horaire de {place}",
+    "keywords": "heure, fuseau, émuler"
+  },
+  "tab_commands": {
+    "switch_space": {
+      "title": "Passer à {space}",
+      "keywords": "espace, changer, aller"
+    },
+    "close_private_space": {
+      "title": "Fermer l’espace privé",
+      "keywords": "privé, incognito, fermer, espace"
+    },
+    "hide_private_space": {
+      "title": "Masquer l’espace privé",
+      "keywords": "privé, incognito, masquer, espace"
+    },
+    "split_as": {
+      "title": "Ouvrir à côté dans le profil {profile}",
+      "keywords": "vue, côté, utilisateur, profil, second, connexion, compte"
+    },
+    "duplicate": {
+      "title": "Dupliquer l’onglet",
+      "keywords": "dupliquer, copier, cloner"
+    },
+    "pin": {
+      "title": "Épingler l’onglet",
+      "keywords": "épingler"
+    },
+    "unpin": {
+      "title": "Désépingler l’onglet",
+      "keywords": "désépingler, épingler"
+    },
+    "reset": {
+      "title": "Revenir à la page épinglée ({host})",
+      "keywords": "réinitialiser, accueil, épinglé"
+    },
+    "favorite": {
+      "title": "Ajouter l’onglet aux favoris",
+      "keywords": "favori"
+    },
+    "unfavorite": {
+      "title": "Retirer l’onglet des favoris",
+      "keywords": "favori, retirer"
+    },
+    "keep_active": {
+      "title": "Garder l’onglet actif",
+      "stop": "Ne plus garder l’onglet actif",
+      "keywords": "garder, actif, éveillé"
+    },
+    "move": {
+      "title": "Déplacer l’onglet vers {space}",
+      "keywords": "déplacer, espace"
+    },
+    "close_others": {
+      "title": "Fermer les autres onglets du jour",
+      "keywords": "fermer, autres, archiver"
+    }
+  }
+}

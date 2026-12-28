@@ -1,0 +1,102 @@
+{
+  "app": {
+    "about": "À propos de Magnetite",
+    "settings": "Réglages…",
+    "services": "Services",
+    "hide": "Masquer Magnetite",
+    "hide_others": "Masquer les autres",
+    "show_all": "Tout afficher",
+    "quit": "Quitter Magnetite"
+  },
+  "file": {
+    "title": "Fichier",
+    "new_tab": "Nouvel onglet",
+    "new_isolated_tab": "Nouvel onglet en mode isolé",
+    "new_window": "Nouvelle fenêtre",
+    "new_space": "Nouvel espace…",
+    "private_space": "Espace privé",
+    "hide_private_space": "Masquer l’espace privé",
+    "close_private_space": "Fermer l’espace privé",
+    "new_split": "Nouvelle vue partagée…",
+    "new_mini": "Nouvelle mini-fenêtre",
+    "open_location": "Ouvrir une adresse…",
+    "screenshot": "Faire une capture d’écran…",
+    "print": "Imprimer…",
+    "close_tab": "Fermer l’onglet",
+    "close_window": "Fermer la fenêtre"
+  },
+  "edit": {
+    "title": "Édition",
+    "undo": "Annuler",
+    "redo": "Rétablir",
+    "cut": "Couper",
+    "copy": "Copier",
+    "paste": "Coller",
+    "paste_match_style": "Coller et adapter le style",
+    "delete": "Supprimer",
+    "select_all": "Tout sélectionner",
+    "copy_link": "Copier le lien",
+    "find": "Rechercher…",
+    "find_next": "Résultat suivant",
+    "find_previous": "Résultat précédent"
+  },
+  "view": {
+    "title": "Présentation",
+    "toggle_sidebar": "Afficher ou masquer la barre latérale",
+    "toggle_web_panel": "Afficher ou masquer le panneau web",
+    "reload": "Recharger la page",
+    "reload_without_cache": "Recharger sans le cache",
+    "zoom_in": "Zoom avant",
+    "zoom_out": "Zoom arrière",
+    "actual_size": "Taille réelle",
+    "developer_tools": "Outils de développement",
+    "console": "Console",
+    "pick_element": "Sélectionner un élément",
+    "network": "Réseau",
+    "reset_page": "Réinitialiser la page"
+  },
+  "history": {
+    "title": "Historique",
+    "back": "Précédent",
+    "forward": "Suivant",
+    "show_history": "Afficher l’historique",
+    "show_archive": "Afficher l’archive",
+    "reopen_closed_tab": "Rouvrir le dernier onglet fermé"
+  },
+  "bookmarks": {
+    "title": "Signets",
+    "show_bookmarks": "Afficher les signets",
+    "bookmark_page": "Ajouter cette page aux signets"
+  },
+  "tabs": {
+    "title": "Onglets",
+    "next_tab": "Onglet suivant",
+    "previous_tab": "Onglet précédent",
+    "toggle_pin": "Épingler ou désépingler l’onglet",
+    "toggle_tree": "Ouvrir les liens en arborescence",
+    "site_controls": "Contrôles du site…"
+  },
+  "spaces": {
+    "title": "Espaces",
+    "next_space": "Espace suivant",
+    "previous_space": "Espace précédent",
+    "show_all": "Afficher tous les espaces…"
+  },
+  "extensions": {
+    "title": "Extensions",
+    "none": "Aucune extension installée",
+    "show_in_sidebar": "Afficher dans la barre latérale",
+    "manage": "Gérer les extensions…",
+    "store": "Chrome Web Store…"
+  },
+  "window": {
+    "title": "Fenêtre",
+    "minimize": "Placer dans le Dock",
+    "zoom": "Réduire/agrandir",
+    "bring_all_to_front": "Tout ramener au premier plan",
+    "downloads": "Téléchargements"
+  },
+  "help": {
+    "title": "Aide"
+  }
+}
