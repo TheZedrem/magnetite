@@ -1,11 +1,13 @@
 // What the Settings page works with.
-import type { Color, DefaultBrowser, ExtensionInfo, MediaDevice, Settings } from "../bridge";
+import type { Color, DefaultBrowser, ExtensionInfo, ExtensionOffer, MediaDevice, Settings } from "../bridge";
 import type { ShortcutAction, ShortcutFirst } from "./shortcutKeys";
 
 /** Everything the Settings page shows (`get_settings`). */
 export interface Info {
   settings: Settings;
   sync_signed_in: boolean;
+  /** Extensions of other devices to install or remove here; empty while extensions do not sync. */
+  extension_offers: ExtensionOffer[];
   /** `synced` false: stays on this device, because only spaces kept here use it. */
   /** `isolated`: a kept isolated tab's profile, named after its tab; for its passwords, permissions and site data only. */
   profiles: { id: string; name: string; is_default: boolean; ephemeral?: boolean; isolated?: boolean; color?: Color; synced: boolean }[];

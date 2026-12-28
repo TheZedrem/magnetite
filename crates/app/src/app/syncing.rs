@@ -8,7 +8,7 @@ use magnetite_engine::Engine;
 use crate::devices::{DEVICES, Me, RemoteTab};
 use crate::lock;
 use crate::state::{SyncSettings, now};
-use crate::sync::{self, Job, Outcome, SyncClient};
+use crate::sync::{self, ExtensionKey, Job, Outcome, SyncClient, SyncedExtension};
 
 use super::{MagnetiteApp, global};
 
@@ -70,6 +70,7 @@ impl MagnetiteApp {
         if sync::deletion_pending(&self.data_dir) {
             self.sync_client();
         }
+        let extensions = self.synced_extensions(Engine::global());
         let job = self.with_state(|s| {
             if !s.settings.sync.enabled || !sync::signed_in(s.data_dir()) {
                 return None;
@@ -100,6 +101,7 @@ impl MagnetiteApp {
                 archive_unchanged: s.synced_archive.as_ref()
                     == Some(&magnetite_core::archive::keys(&archive)),
                 archive,
+                extensions,
             })
         });
         if let Some(job) = job {
@@ -254,6 +256,13 @@ impl MagnetiteApp {
                     // Phones' changes, each once (a round that ran before
                     // this device made one hands it over again).
                     let (mut closed, mut edited, mut noted) = (Vec::new(), false, false);
+                    // With "Tabs" off they wait for a device that syncs the
+                    // sidebar: made here, they would reach no other device.
+                    let edits = if s.settings.sync.choices.tabs {
+                        edits
+                    } else {
+                        Vec::new()
+                    };
                     for edit in edits {
                         if s.settings.sync.applied.contains(&edit.id) {
                             continue;
@@ -285,13 +294,49 @@ impl MagnetiteApp {
                     self.sync_now();
                 }
             }
+            Outcome::Optional {
+                name,
+                data,
+                version,
+                pulled,
+            } => {
+                self.remember_version(name, version);
+                // Laid over this device's settings as a Settings page's
+                // change is, with the same checks and effects.
+                let patch = pulled.then(|| sync::settings_patch(name, &data)).flatten();
+                if let Some(patch) = patch {
+                    if let Err(e) = self.apply_settings_patch(engine, patch) {
+                        self.with_state(|s| s.settings.sync.last_error = Some(e));
+                    }
+                    self.tell_settings_pages(engine);
+                }
+                self.push_state(engine);
+            }
+            Outcome::Extensions {
+                list,
+                version,
+                installed,
+            } => {
+                self.remember_version(sync::EXTENSIONS, version);
+                if let Some(installed) = installed {
+                    self.with_state(|s| s.settings.sync.extensions_seen = installed);
+                }
+                *lock(&self.sync_extensions) = Some(list);
+                self.tell_settings_pages(engine);
+            }
             Outcome::Error(msg) | Outcome::ConnectFailed(msg) => {
                 self.with_state(|s| s.settings.sync.last_error = Some(msg));
                 self.push_state(engine);
             }
             Outcome::Disconnected => {
+                *lock(&self.sync_extensions) = None;
                 self.with_state(|s| {
-                    s.settings.sync = SyncSettings::default();
+                    // What this device syncs stays its choice for the next chain.
+                    let choices = s.settings.sync.choices;
+                    s.settings.sync = SyncSettings {
+                        choices,
+                        ..SyncSettings::default()
+                    };
                     s.synced_sidebar = None;
                     s.synced_archive = None;
                     s.device_tabs.clear();
@@ -299,6 +344,81 @@ impl MagnetiteApp {
                 self.push_state(engine);
             }
         }
+    }
+
+    /// Store `version` of collection `name` as the one this device holds. A
+    /// stored version never goes down (rollback protection).
+    fn remember_version(&self, name: &str, version: u64) {
+        self.with_state(|s| {
+            let known = s.settings.sync.versions.entry(name.into()).or_insert(0);
+            *known = (*known).max(version);
+        });
+    }
+
+    /// The Web Store extensions of the profiles that sync (not private
+    /// ones), when this device syncs extensions (`SyncChoices::extensions`).
+    fn synced_extensions(&self, engine: &Engine) -> Vec<SyncedExtension> {
+        let profiles = self.with_state(|s| {
+            if !s.settings.sync.choices.extensions {
+                return Vec::new();
+            }
+            let synced = s.sidebar_for_sync().profiles;
+            (synced.into_iter())
+                .filter(|p| !p.ephemeral)
+                .map(|p| {
+                    let context = s.context(Some(&p.id));
+                    (p.id, context)
+                })
+                .collect()
+        });
+        (profiles.into_iter())
+            .flat_map(|(profile, context)| {
+                (engine.store_extensions(context.as_ref()).into_iter()).map(move |e| {
+                    SyncedExtension {
+                        key: ExtensionKey {
+                            profile: profile.clone(),
+                            id: e.id,
+                        },
+                        name: e.name,
+                        removed: false,
+                    }
+                })
+            })
+            .collect()
+    }
+
+    /// What Settings → Sync asks about: extensions of other devices to
+    /// install here, and those removed there to remove here
+    /// (`sync::extension_offers`). None while extensions do not sync.
+    pub(super) fn extension_offers(&self, engine: &Engine) -> Vec<SyncedExtension> {
+        let Some(list) = lock(&self.sync_extensions).clone() else {
+            return Vec::new();
+        };
+        let (profiles, seen, declined) = self.with_state(|s| {
+            let sy = &s.settings.sync;
+            if !sy.choices.extensions {
+                return Default::default();
+            }
+            let profiles: Vec<String> = (s.sidebar.profiles.iter())
+                .filter(|p| !p.ephemeral)
+                .map(|p| p.id.clone())
+                .collect();
+            (
+                profiles,
+                sy.extensions_seen.clone(),
+                sy.extensions_declined.clone(),
+            )
+        });
+        let installed: Vec<ExtensionKey> = (profiles.iter())
+            .flat_map(|profile| {
+                let context = self.with_state(|s| s.context(Some(profile)));
+                (engine.store_extensions(context.as_ref()).into_iter()).map(|e| ExtensionKey {
+                    profile: profile.clone(),
+                    id: e.id,
+                })
+            })
+            .collect();
+        sync::extension_offers(&list, &installed, &seen, &declined, &profiles)
     }
 
     /// Take the tab with `id` over from the device it is open on (a click

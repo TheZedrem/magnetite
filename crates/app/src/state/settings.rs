@@ -44,29 +44,32 @@ pub struct Settings {
     /// settings saved before defaults were counted. Not synced.
     #[serde(default)]
     pub defaults: u32,
-    /// Search URL template with `%s` for the query.
+    /// Search URL template with `%s` for the query. Synced only with "Search
+    /// engine" on (`sync::optional`).
     pub search_template: String,
-    /// Keywords that search one site from the command bar (`gh rust`).
+    /// Keywords that search one site from the command bar (`gh rust`). Synced
+    /// only with "Search engine" on (`sync::optional`).
     pub site_searches: Vec<SiteSearch>,
-    /// What a link a page opens in a new tab (Open Link in New Tab,
-    /// ⌘-click, middle click) does. This device's own choice, never synced.
+    /// What a link a page opens in a new tab (Open Link in New Tab, ⌘-click,
+    /// middle click) does. Synced only with "All other settings" on
+    /// (`sync::optional`).
     pub new_tab_links: NewTabLinks,
     /// Where the tab of such a link goes in Today: with the other new tabs
-    /// (`new_tabs_at`), or below the tab whose page opened it. This
-    /// device's own choice, never synced.
+    /// (`new_tabs_at`), or below the tab whose page opened it. Synced only with
+    /// "All other settings" on (`sync::optional`).
     pub new_tab_place: NewTabPlace,
-    /// Such a link's tab grows a tree: it goes indented below the Today
-    /// tab whose page opened it, and the links it opens go below it in turn
-    /// (`AppState::grows_tree`). A tab's menu turns this off or on for that
-    /// tab alone. This device's own choice, never synced.
+    /// Such a link's tab grows a tree: it goes indented below the Today tab
+    /// whose page opened it, and the links it opens go below it in turn
+    /// (`AppState::grows_tree`). A tab's menu turns this off or on for that tab
+    /// alone. Synced only with "All other settings" on (`sync::optional`).
     pub link_trees: bool,
     /// Links from other apps: "mini" (a mini window, the default), "tab" or
     /// "peek". Synced: a version that does not know a value takes the
     /// default (`sanitised`).
     pub external_links: String,
-    /// Where a link opens, by its site (`LinkRule`): one from another app
-    /// in a space, or one from another app or a page as an isolated tab.
-    /// This device's own, never synced.
+    /// Where a link opens, by its site (`LinkRule`): one from another app in a
+    /// space, or one from another app or a page as an isolated tab. Synced only
+    /// with "All other settings" on (`sync::optional`).
     pub link_rules: Vec<LinkRule>,
     /// The user's own CSS and JavaScript per site (Settings → User scripts
     /// and styles). This device's own, never synced.
@@ -95,14 +98,15 @@ pub struct Settings {
     /// (`EngineConfig::keep_unpacked_extensions`). This device's own choice,
     /// never synced.
     pub keep_unpacked_extensions: bool,
-    /// How the sidebar and Magnetite's own pages look.
+    /// How the sidebar and Magnetite's own pages look. Synced only with "All
+    /// other settings" on (`sync::optional`).
     pub appearance: Appearance,
     /// Pop a playing video out (picture-in-picture) when leaving its tab.
     pub auto_pip: bool,
-    /// One window only: New Window is not in the menu bar, its key opens a
-    /// new tab, and the other windows of the last run do not open again.
-    /// Off: several windows on one sidebar (`state/windows.rs`). This
-    /// device's own choice, never synced.
+    /// One window only: New Window is not in the menu bar, its key opens a new
+    /// tab, and the other windows of the last run do not open again. Off:
+    /// several windows on one sidebar (`state/windows.rs`). Synced only with
+    /// "All other settings" on (`sync::optional`).
     pub single_window: bool,
     /// The same the other way round, as versions before `single_window`
     /// saved it: read once (`with_current_defaults`), never written.
@@ -114,9 +118,9 @@ pub struct Settings {
     pub private_window: bool,
     /// Remove tracking parameters (utm_*, fbclid, …) when copying links.
     pub strip_trackers: bool,
-    /// Remove them from the address of a page before it loads, unless the
-    /// user came from the page's own site (`tracking-protection.md`). Not
-    /// synced, as the other settings of this kind.
+    /// Remove them from the address of a page before it loads, unless the user
+    /// came from the page's own site (`tracking-protection.md`). Synced only
+    /// with "All other settings" on (`sync::optional`).
     pub strip_trackers_on_open: bool,
     /// A web panel closes by itself when a page behind it is used
     /// (`web-panels.md`); off: it stays until it is closed.
@@ -125,6 +129,7 @@ pub struct Settings {
     /// background, rather than on their first click.
     pub load_pinned_at_start: bool,
     /// Where DevTools open: right of or below the page, or a separate window.
+    /// Synced only with "All other settings" on (`sync::optional`).
     pub devtools_dock: magnetite_engine::DevToolsDock,
     /// The size docked DevTools were dragged to, per side. This device's
     /// own: screens differ.
@@ -145,45 +150,48 @@ pub struct Settings {
     pub chromium_pins_seen: HashMap<String, Vec<String>>,
     /// Look for a new release at start and every five hours (`update.rs`).
     pub check_updates: bool,
-    /// `Cmd+Q` quits on the second press only, the first showing a hint
-    /// (macOS, `closing-and-quitting.md`); off, the first press quits. On
-    /// unless turned off. This device's own choice, never synced.
+    /// `Cmd+Q` quits on the second press only, the first showing a hint (macOS,
+    /// `closing-and-quitting.md`); off, the first press quits. On unless turned
+    /// off. Synced only with "All other settings" on (`sync::optional`).
     pub ask_before_quitting: bool,
     /// What a click on the sidebar's library button opens; the button shows
     /// that view's icon.
     pub library_opens: LibraryView,
     /// What New Tab opens (⌘T, the New Tab row, "+" → New Tab): the command
-    /// bar, or the page an extension shows in place of Chromium's new tab
-    /// page (`MagnetiteApp::new_tab`). This device's own choice, never synced.
+    /// bar, or the page an extension shows in place of Chromium's new tab page
+    /// (`MagnetiteApp::new_tab`). Synced only with "All other settings" on
+    /// (`sync::optional`).
     pub new_tab_opens: NewTabOpens,
-    /// Which end of Today new tabs go to, and the New Tab row with them.
-    /// Tabs that come back (restored, unpinned, moved) go to the top
-    /// either way. This device's own choice, never synced.
+    /// Which end of Today new tabs go to, and the New Tab row with them. Tabs
+    /// that come back (restored, unpinned, moved) go to the top either way.
+    /// Synced only with "All other settings" on (`sync::optional`).
     pub new_tabs_at: TodayEnd,
-    /// Clear, on the divider above Today, leaves the tab in front and the
-    /// other pages of its split; off: it archives every Today tab. This
-    /// device's own choice, never synced.
+    /// Clear, on the divider above Today, leaves the tab in front and the other
+    /// pages of its split; off: it archives every Today tab. Synced only with
+    /// "All other settings" on (`sync::optional`).
     pub clear_keeps_current: bool,
     /// The hover button of a loaded Today tab unloads its page first, as a
     /// pinned tab's minus does; once unloaded, its archive box archives it.
-    /// Off: one click archives. This device's own choice, never synced.
+    /// Off: one click archives. Synced only with "All other settings" on
+    /// (`sync::optional`).
     pub unload_before_archive: bool,
-    /// The order `Ctrl+Tab` goes through the tabs in. This device's own
-    /// choice, never synced.
+    /// The order `Ctrl+Tab` goes through the tabs in. Synced only with "All
+    /// other settings" on (`sync::optional`).
     pub tab_order: TabOrder,
-    /// Chromium's password manager and autofill: which parts are on. Not
-    /// synced: what a device saves is that device's.
+    /// Chromium's password manager and autofill: which parts are on. What a
+    /// device saves stays that device's. Synced only with "All other settings"
+    /// on (`sync::optional`).
     pub autofill: magnetite_engine::AutofillPrefs,
     /// Tell websites not to sell or share the user's data (Global Privacy
-    /// Control). Not synced, as the other settings of this kind.
+    /// Control). Synced only with "All other settings" on (`sync::optional`).
     pub global_privacy_control: bool,
     /// Block the cookies of sites embedded in other sites' pages, in every
-    /// profile (`tracking-protection.md`). On unless turned off. Not synced,
-    /// as the other settings of this kind.
+    /// profile (`tracking-protection.md`). On unless turned off. Synced only
+    /// with "Cookie settings" on (`sync::optional`).
     pub block_third_party_cookies: bool,
-    /// The sites (registrable domains) whose pages may use third-party
-    /// cookies all the same: the web apps that need them. Not synced, as
-    /// the block itself.
+    /// The sites (registrable domains) whose pages may use third-party cookies
+    /// all the same: the web apps that need them. Synced only with "Cookie
+    /// settings" on (`sync::optional`).
     pub cross_site_cookie_sites: Vec<String>,
     /// Direct connections (calls) take the browser's own route only and
     /// name no local address (`tracking-protection.md`). Not synced:
@@ -215,7 +223,8 @@ pub struct Settings {
     /// query. Never synced. `None` before the first start that knew this.
     #[serde(default)]
     pub smart_allowed: Option<Vec<String>>,
-    /// The ad blocker. Not synced: each device downloads its own lists.
+    /// The ad blocker. Each device downloads its own lists. Synced only with
+    /// "All other settings" on (`sync::optional`).
     pub adblock: AdblockSettings,
     /// Developer features: the row for local pages, the hosts that count
     /// as local. Not synced.
@@ -1041,6 +1050,54 @@ pub struct SyncSettings {
     /// Phones' changes to the sidebar made here that their phones may still
     /// list (`devices` module).
     pub applied: Vec<String>,
+    /// What this device syncs (Settings → Sync → "What syncs"). This
+    /// device's own choice, never synced, and kept when it leaves its chain.
+    pub choices: SyncChoices,
+    /// The Web Store extensions installed here when the chain's list last
+    /// had them all (`sync::optional::merged`): one gone from here since was
+    /// removed here.
+    pub extensions_seen: Vec<crate::sync::ExtensionKey>,
+    /// Offers of extensions from other devices that were turned down here,
+    /// each with the state the chain had then: asked again when it changes.
+    pub extensions_declined: Vec<crate::sync::Declined>,
+}
+
+/// Which collections this device syncs. What always synced (the sidebar,
+/// the archive and the basic settings) is on unless turned off; the rest
+/// is off until turned on. Cookies are in none of them, and never will be:
+/// `cookies` is about the cookie settings only.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SyncChoices {
+    /// The `sidebar` and `archive` collections: profiles, favorites,
+    /// spaces with their tabs, and the archived tabs.
+    pub tabs: bool,
+    /// The `settings` collection (archiving, shortcuts, …).
+    pub settings: bool,
+    /// The `preferences` collection: the other settings that are not bound
+    /// to this computer (`sync::optional::PREFERENCE_KEYS`).
+    pub preferences: bool,
+    /// The `search` collection: the search engine and site searches.
+    pub search: bool,
+    /// The `cookie_settings` collection: blocking third-party cookies and
+    /// the sites allowed them anyway. Never the cookies themselves.
+    pub cookies: bool,
+    /// The `extensions` collection: which Web Store extensions each
+    /// profile has. Arriving ones are offered, never installed unasked.
+    pub extensions: bool,
+}
+
+impl Default for SyncChoices {
+    fn default() -> Self {
+        Self {
+            tabs: true,
+            settings: true,
+            preferences: false,
+            search: false,
+            cookies: false,
+            extensions: false,
+        }
+    }
 }
 
 impl Settings {

@@ -40,8 +40,8 @@ pub use profiles::ChosenProfile;
 pub(crate) use profiles::profile_name;
 pub use settings::{
     AdblockSettings, Appearance, LibraryView, NewTabLinks, NewTabOpens, NewTabPlace,
-    PROTECTED_VIDEO_SITES, Settings, SidebarEffect, SiteSearch, SyncSettings, SystemEngine,
-    TabOrder, TodayEnd, typed_site,
+    PROTECTED_VIDEO_SITES, Settings, SidebarEffect, SiteSearch, SyncChoices, SyncSettings,
+    SystemEngine, TabOrder, TodayEnd, typed_site,
 };
 pub use share::read_link as read_shared;
 pub use tabs::TabSwitch;

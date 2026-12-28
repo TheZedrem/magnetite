@@ -1,4 +1,31 @@
 {
+  "what": {
+    "label": "What syncs",
+    "hint": "Choose what this device sends and takes; each device chooses for itself.",
+    "hint_help": "Cookies and logins never sync. Settings bound to this computer stay here: downloads, zoom, languages, cameras and microphones, network, history period, your own scripts and styles.",
+    "tabs": "Tabs",
+    "tabs_hint": "Profiles, favorites, spaces with their tabs, and the archive",
+    "settings": "Basic settings",
+    "settings_hint": "Archiving, suspending tabs, shortcuts, links from other apps",
+    "preferences": "All other settings",
+    "preferences_hint": "Appearance, ad blocking, new tabs and links, privacy and autofill switches",
+    "search": "Search engine",
+    "search_hint": "And site searches. Whoever has your sync code could change where you search.",
+    "cookies": "Cookie settings",
+    "cookies_hint": "Blocking third-party cookies and the sites allowed them. Never the cookies themselves.",
+    "extensions": "Extensions",
+    "extensions_hint": "Web Store extensions of each profile. Nothing is installed or removed without asking you."
+  },
+  "offers": {
+    "label": "Extensions from your other devices",
+    "hint": "Install opens the extension's Web Store page, Remove Chromium's extensions page: you decide there.",
+    "added": "On another device",
+    "removed": "Removed on another device",
+    "install": "Install…",
+    "not_here": "Not here",
+    "remove": "Remove…",
+    "keep": "Keep"
+  },
   "spaces": {
     "label": "Spaces",
     "hint": "A space that is only on this device is not synced: devices that still sync it lose it with their next sync.",

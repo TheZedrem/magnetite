@@ -32,11 +32,31 @@ use serde::{Deserialize, Serialize};
 
 use crate::devices::{self, DEVICES, Devices, Edit, Me, RemoteTab};
 use crate::lock;
-use crate::state::{Settings, SyncSettings};
+use crate::state::{Settings, SyncChoices, SyncSettings};
+
+mod optional;
+pub use optional::{
+    COOKIES, Declined, EXTENSIONS, ExtensionKey, ExtensionList, PREFERENCES, SEARCH,
+    SyncedExtension, offers as extension_offers, settings_patch,
+};
 
 pub const SIDEBAR: &str = "sidebar";
 pub const SETTINGS: &str = "settings";
 pub const ARCHIVE: &str = "archive";
+
+/// Each collection a switch of "What syncs" covers, with whether it is on.
+/// The devices list is in none: it is the chain itself.
+pub fn collections(choices: SyncChoices) -> [(&'static str, bool); 7] {
+    [
+        (SIDEBAR, choices.tabs),
+        (ARCHIVE, choices.tabs),
+        (SETTINGS, choices.settings),
+        (PREFERENCES, choices.preferences),
+        (SEARCH, choices.search),
+        (COOKIES, choices.cookies),
+        (EXTENSIONS, choices.extensions),
+    ]
+}
 
 /// Time to set up a connection (TLS included), and for a whole request.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -280,6 +300,9 @@ pub enum Job {
         /// whether that is what the device and the chain last agreed on.
         archive: Vec<ArchivedTab>,
         archive_unchanged: bool,
+        /// The Web Store extensions of the profiles that sync, for the
+        /// `extensions` collection when this device syncs it.
+        extensions: Vec<SyncedExtension>,
     },
     /// Stop syncing on this device; the chain stays on the server.
     Leave,
@@ -339,6 +362,24 @@ pub enum Outcome {
         unlisted: Vec<String>,
         version: u64,
     },
+    /// An opt-in settings collection (`PREFERENCES`, `SEARCH`, `COOKIES`) as the chain
+    /// now holds it (`data`, plain bytes) at `version`. `pulled`: another
+    /// device wrote it, to be taken (`settings_patch`).
+    Optional {
+        name: &'static str,
+        data: Vec<u8>,
+        version: u64,
+        pulled: bool,
+    },
+    /// The chain's extension list at `version`, to offer from
+    /// (`extension_offers`). `installed`: the extensions of this round, when
+    /// the list now has them all (written, or there already): what the
+    /// device remembers as seen.
+    Extensions {
+        list: ExtensionList,
+        version: u64,
+        installed: Option<Vec<ExtensionKey>>,
+    },
     Error(String),
     Disconnected,
 }
@@ -384,6 +425,7 @@ struct SyncRequest {
     me: Me,
     archive: Vec<ArchivedTab>,
     archive_unchanged: bool,
+    extensions: Vec<SyncedExtension>,
 }
 
 /// Shared by the UI thread and the sync thread.
@@ -456,6 +498,7 @@ impl SyncClient {
                 me,
                 archive,
                 archive_unchanged,
+                extensions,
             } => {
                 let request = SyncRequest {
                     snapshot,
@@ -464,6 +507,7 @@ impl SyncClient {
                     me,
                     archive,
                     archive_unchanged,
+                    extensions,
                 };
                 if lock(&self.shared.pending).replace(request).is_some() {
                     return; // the wake-up queued for the older one runs this
@@ -517,9 +561,13 @@ fn run(mut w: Worker, rx: &Receiver<Msg>, shared: &Shared, notify: &Notify) {
                 // Not inside the `match`: its lock would last the whole sync.
                 let request = lock(&shared.pending).take();
                 request.map_or_else(Vec::new, |r| {
+                    w.forget_unchosen(r.settings.sync.choices);
                     let mut outcomes = w.sync(&r.snapshot, &r.settings, r.sidebar_unchanged);
-                    outcomes.extend(w.archive(&r.archive, r.archive_unchanged));
+                    if r.settings.sync.choices.tabs {
+                        outcomes.extend(w.archive(&r.archive, r.archive_unchanged));
+                    }
                     outcomes.extend(w.devices(&r.me));
+                    outcomes.extend(w.optional_rounds(&r.settings, &r.extensions));
                     outcomes
                 })
             }
@@ -580,6 +628,18 @@ impl Worker {
         }
     }
 
+    /// Forget the versions seen of the collections turned off: turned on
+    /// again, the device takes the chain's copy first (the UI thread forgot
+    /// the applied ones, `SetSyncChoices`) instead of waiting for a pull
+    /// that never comes.
+    fn forget_unchosen(&mut self, choices: SyncChoices) {
+        for (name, on) in collections(choices) {
+            if !on {
+                self.known.remove(name);
+            }
+        }
+    }
+
     /// Switch to `code`'s chain (or none): versions start over.
     fn use_code(&mut self, code: Option<SyncCode>) {
         self.code = code;
@@ -592,6 +652,14 @@ fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(0))
+}
+
+/// How an opt-in collection's round went (`Worker::optional`): what the
+/// chain holds now, at which version, and whether it was taken from there.
+struct Round {
+    data: Vec<u8>,
+    version: u64,
+    pulled: bool,
 }
 
 /// Why a write did not go through.
@@ -787,13 +855,17 @@ impl Worker {
         // The server holds exactly this round's sidebar.
         let mut held = false;
         let mut behind = false;
-        let mut plain: [(&str, Vec<u8>); 2] = [
-            (SIDEBAR, serde_json::to_vec(snapshot).unwrap_or_default()),
-            (
+        // Turned off, a collection is neither taken nor written.
+        let mut plain: Vec<(&str, Vec<u8>)> = Vec::new();
+        if settings.sync.choices.tabs {
+            plain.push((SIDEBAR, serde_json::to_vec(snapshot).unwrap_or_default()));
+        }
+        if settings.sync.choices.settings {
+            plain.push((
                 SETTINGS,
                 serde_json::to_vec(&SyncedSettings::from(settings)).unwrap_or_default(),
-            ),
-        ];
+            ));
+        }
         for (name, bytes) in &mut plain {
             let id = keys.collection_id(name);
             let path = format!("/collections/{id}");
@@ -1099,6 +1171,163 @@ impl Worker {
                 Outcome::Behind,
             ],
             Err(Unwritten::Failed(e)) => vec![Outcome::Error(e)],
+        }
+    }
+
+    /// The rounds of the opt-in collections this device syncs
+    /// (`SyncChoices`), after `sync` has taken this round's versions.
+    fn optional_rounds(
+        &mut self,
+        settings: &Settings,
+        installed: &[SyncedExtension],
+    ) -> Vec<Outcome> {
+        let choices = settings.sync.choices;
+        let mut outcomes = Vec::new();
+        let chosen = [
+            (PREFERENCES, choices.preferences),
+            (SEARCH, choices.search),
+            (COOKIES, choices.cookies),
+        ];
+        for (name, _) in chosen.into_iter().filter(|(_, on)| *on) {
+            let write = |chain: Option<&[u8]>| optional::settings_to_write(name, settings, chain);
+            match self.optional(name, write) {
+                Ok(Some(r)) => outcomes.push(Outcome::Optional {
+                    name,
+                    data: r.data,
+                    version: r.version,
+                    pulled: r.pulled,
+                }),
+                Ok(None) => {}
+                Err(e) => outcomes.extend(e),
+            }
+        }
+        if choices.extensions {
+            let seen = &settings.sync.extensions_seen;
+            let read = |bytes: &[u8]| serde_json::from_slice::<ExtensionList>(bytes).ok();
+            let write = |chain: Option<&[u8]>| {
+                let chain = match chain {
+                    Some(bytes) => Some(read(bytes)?),
+                    None => None,
+                };
+                serde_json::to_vec(&optional::merged(chain, installed, seen)).ok()
+            };
+            match self.optional(EXTENSIONS, write) {
+                Ok(Some(r)) => {
+                    if let Some(list) = read(&r.data) {
+                        let keys = || installed.iter().map(|e| e.key.clone()).collect();
+                        outcomes.push(Outcome::Extensions {
+                            list,
+                            version: r.version,
+                            installed: (!r.pulled).then(keys),
+                        });
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => outcomes.extend(e),
+            }
+        }
+        outcomes
+    }
+
+    /// One round of opt-in collection `name`: take the chain's copy when it
+    /// is newer than what this device has seen, else write `to_write` of it
+    /// (None when there is none yet) when that differs. Any device may write
+    /// first: a device turns a collection on because it wants it synced.
+    /// `to_write` answers None for a copy this version cannot read, which
+    /// is then neither taken nor written over. Versions only go up, as in
+    /// `sync`. `Ok(None)`: nothing to tell.
+    fn optional(
+        &mut self,
+        name: &'static str,
+        to_write: impl Fn(Option<&[u8]>) -> Option<Vec<u8>>,
+    ) -> Result<Option<Round>, Vec<Outcome>> {
+        let Some(code) = self.code.clone() else {
+            return Ok(None);
+        };
+        let keys = code.keys();
+        let id = keys.collection_id(name);
+        let path = format!("/collections/{id}");
+        let applied = self.settings.versions.get(name).copied().unwrap_or(0);
+        let seen = applied.max(self.known.get(name).copied().unwrap_or(0));
+        let error = |e: String| Err(vec![Outcome::Error(e)]);
+        let going_back = |remote: u64| {
+            error(t!(
+                "app.sync.going_back",
+                name = name,
+                remote = remote,
+                seen = seen
+            ))
+        };
+        let failed = |e: String, version: u64| {
+            error(t!(
+                "app.sync.version_failed",
+                name = name,
+                version = version,
+                error = e
+            ))
+        };
+        let (chain, version) = match self.request(&keys, "GET", &path, None) {
+            Ok(r) if r.status == 200 => {
+                let remote: CollectionResponse = match r.json() {
+                    Ok(c) => c,
+                    Err(e) => return error(e),
+                };
+                if remote.version < seen {
+                    return going_back(remote.version);
+                }
+                let data = match keys.open(&id, remote.version, &remote.sealed()) {
+                    Ok(d) => d,
+                    Err(e) => return failed(e.to_string(), remote.version),
+                };
+                // Not counted as seen when it cannot be read: this device
+                // then never writes over it.
+                if to_write(Some(&data)).is_none() {
+                    return failed(t!("app.sync.unreadable").into(), remote.version);
+                }
+                if remote.version > seen {
+                    self.known.insert(name.into(), remote.version);
+                    return Ok(Some(Round {
+                        data,
+                        version: remote.version,
+                        pulled: true,
+                    }));
+                }
+                (Some(data), remote.version)
+            }
+            Ok(r) if r.status == 404 && seen == 0 => (None, 0),
+            Ok(r) if r.status == 404 => return going_back(0),
+            Ok(r) => return error(r.error()),
+            Err(e) => return error(e),
+        };
+        let Some(bytes) = to_write(chain.as_deref()) else {
+            return Ok(None);
+        };
+        if chain.as_deref() == Some(bytes.as_slice()) {
+            return Ok(Some(Round {
+                data: bytes,
+                version,
+                pulled: false,
+            }));
+        }
+        // What this round would write predates a pull the UI thread is
+        // applying; writing it would undo that.
+        if seen > applied {
+            return Ok(None);
+        }
+        match self.push(&keys, name, applied, &bytes) {
+            Ok(version) => {
+                self.known.insert(name.into(), version);
+                Ok(Some(Round {
+                    data: bytes,
+                    version,
+                    pulled: false,
+                }))
+            }
+            Err(Unwritten::Behind) => Err(vec![
+                Outcome::Error(t!("app.sync.wrote_first", name = name)),
+                Outcome::Behind,
+            ]),
+            Err(Unwritten::Failed(e)) => error(e),
         }
     }
 
@@ -1583,6 +1812,8 @@ mod tests {
             Outcome::Behind => "Behind".into(),
             Outcome::Archive { .. } => "Archive".into(),
             Outcome::Devices { .. } => "Devices".into(),
+            Outcome::Optional { name, .. } => format!("Optional({name})"),
+            Outcome::Extensions { .. } => "Extensions".into(),
             Outcome::Error(e) => format!("Error({e})"),
             Outcome::Disconnected => "Disconnected".into(),
         }
@@ -1598,6 +1829,13 @@ mod tests {
     /// A misbehaving server: `answer(method, path)` gives status and JSON
     /// body for every request. Returns its `http://127.0.0.1:<port>` address.
     fn fake_server(answer: impl Fn(&str, &str) -> (u16, String) + Send + 'static) -> String {
+        fake_server_with_body(move |method, path, _| answer(method, path))
+    }
+
+    /// `fake_server` whose `answer` also gets each request's body.
+    fn fake_server_with_body(
+        answer: impl Fn(&str, &str, &[u8]) -> (u16, String) + Send + 'static,
+    ) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         thread::spawn(move || {
@@ -1619,8 +1857,9 @@ mod tests {
                         length = v.trim().parse().unwrap();
                     }
                 }
-                reader.read_exact(&mut vec![0; length]).unwrap();
-                let (status, body) = answer(method, path);
+                let mut request = vec![0; length];
+                reader.read_exact(&mut request).unwrap();
+                let (status, body) = answer(method, path, &request);
                 let _ = write!(
                     stream,
                     "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
@@ -2541,6 +2780,7 @@ mod tests {
             me: Me::default(),
             archive: Vec::new(),
             archive_unchanged: true,
+            extensions: Vec::new(),
         };
         client.submit(sync());
         let _connection = stalled.accept().unwrap(); // the worker is now stuck
@@ -2562,6 +2802,513 @@ mod tests {
             "queued sync dropped"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A server that keeps what is written per collection, as the real one
+    /// does: a write must build on the version it holds. Every request is
+    /// logged as (method, collection id).
+    struct Store {
+        url: String,
+        code: SyncCode,
+        held: Arc<Mutex<std::collections::HashMap<String, CollectionResponse>>>,
+        log: Arc<Mutex<Vec<(String, String)>>>,
+    }
+
+    impl Store {
+        fn new() -> Self {
+            let held = Arc::new(Mutex::new(std::collections::HashMap::new()));
+            let log = Arc::new(Mutex::new(Vec::new()));
+            let url = {
+                let (held, log) = (held.clone(), log.clone());
+                fake_server_with_body(move |method, path, body| {
+                    let id = path.rsplit('/').next().unwrap_or_default().to_string();
+                    lock(&log).push((method.to_string(), id.clone()));
+                    let mut held = lock(&held);
+                    let version = held.get(&id).map_or(0, |c: &CollectionResponse| c.version);
+                    if method == "PUT" {
+                        let put: PutCollectionRequest = serde_json::from_slice(body).unwrap();
+                        if put.base_version != version {
+                            return (409, r#"{"error":"version conflict"}"#.into());
+                        }
+                        held.insert(id, CollectionResponse::new(version + 1, put.sealed()));
+                        return (200, format!(r#"{{"version":{}}}"#, version + 1));
+                    }
+                    match held.get(&id) {
+                        Some(c) => (200, serde_json::to_string(c).unwrap()),
+                        None => (404, r#"{"error":"no such collection"}"#.into()),
+                    }
+                })
+            };
+            Self {
+                url,
+                code: SyncCode::generate(),
+                held,
+                log,
+            }
+        }
+
+        /// A worker of a device that joined the chain (did not start it).
+        fn joined(&self, name: &str) -> Worker {
+            let dir = data_dir(name);
+            save_code(&dir, &self.code).unwrap();
+            let settings = SyncSettings {
+                server_url: self.url.clone(),
+                ..SyncSettings::default()
+            };
+            Worker::new(dir, settings)
+        }
+
+        /// Another device writes `plain` into collection `name` at `version`.
+        fn put(&self, name: &str, version: u64, plain: &[u8]) {
+            let keys = self.code.keys();
+            let id = keys.collection_id(name);
+            let sealed = keys.seal(&id, version, plain).unwrap();
+            lock(&self.held).insert(id, CollectionResponse::new(version, sealed));
+        }
+
+        /// What collection `name` holds: its version and plain bytes.
+        fn get(&self, name: &str) -> Option<(u64, Vec<u8>)> {
+            let keys = self.code.keys();
+            let id = keys.collection_id(name);
+            let held = lock(&self.held).get(&id).map(|c| (c.version, c.sealed()))?;
+            Some((held.0, keys.open(&id, held.0, &held.1).unwrap()))
+        }
+
+        /// How many requests with `method` went to collection `name`.
+        fn requests(&self, method: &str, name: &str) -> usize {
+            let id = self.code.keys().collection_id(name);
+            (lock(&self.log).iter())
+                .filter(|(m, i)| m == method && *i == id)
+                .count()
+        }
+    }
+
+    /// One round of the opt-in collections with `settings` as the round's
+    /// (`sync` takes them first in a real round).
+    fn optional_round(
+        w: &mut Worker,
+        settings: &Settings,
+        installed: &[SyncedExtension],
+    ) -> Vec<Outcome> {
+        w.settings = settings.sync.clone();
+        w.optional_rounds(settings, installed)
+    }
+
+    /// What the app keeps of a round's outcomes: the versions, and which
+    /// extensions the chain has seen.
+    fn remember(settings: &mut Settings, out: &[Outcome]) {
+        for o in out {
+            match o {
+                Outcome::Optional { name, version, .. } => {
+                    settings.sync.versions.insert((*name).into(), *version);
+                }
+                Outcome::Extensions {
+                    version, installed, ..
+                } => {
+                    settings.sync.versions.insert(EXTENSIONS.into(), *version);
+                    if let Some(installed) = installed {
+                        settings.sync.extensions_seen.clone_from(installed);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn extension(id: &str) -> SyncedExtension {
+        SyncedExtension {
+            key: ExtensionKey {
+                profile: "default".into(),
+                id: id.into(),
+            },
+            name: id.to_uppercase(),
+            removed: false,
+        }
+    }
+
+    #[test]
+    fn a_device_from_before_the_choices_syncs_its_basic_settings_and_nothing_more() {
+        let settings: Settings =
+            serde_json::from_str(r#"{"sync":{"enabled":true,"versions":{"sidebar":3}}}"#).unwrap();
+        assert_eq!(
+            settings.sync.choices,
+            crate::state::SyncChoices {
+                tabs: true,
+                settings: true,
+                preferences: false,
+                search: false,
+                cookies: false,
+                extensions: false,
+            }
+        );
+    }
+
+    #[test]
+    fn a_collection_this_device_does_not_sync_is_never_requested() {
+        let store = Store::new();
+        store.put(
+            SEARCH,
+            1,
+            br#"{"search_template":"https://x.example/?q=%s"}"#,
+        );
+        let mut w = store.joined("unchosen");
+        let settings = settings_with(&w.settings);
+        let out = optional_round(&mut w, &settings, &[extension("a")]);
+        assert!(
+            out.is_empty(),
+            "{:?}",
+            out.iter().map(describe).collect::<Vec<_>>()
+        );
+        assert!(lock(&store.log).is_empty());
+    }
+
+    #[test]
+    fn turning_the_basic_settings_off_neither_reads_nor_writes_them() {
+        let store = Store::new();
+        let mut w = store.joined("settings-off");
+        let mut settings = settings_with(&w.settings);
+        settings.sync.started_here = true;
+        settings.sync.choices.settings = false;
+        let out = w.sync(&snapshot("Work"), &settings, false);
+        let [Outcome::Pushed { versions, .. }] = out.as_slice() else {
+            panic!("{:?}", out.iter().map(describe).collect::<Vec<_>>())
+        };
+        assert_eq!(versions, &[(SIDEBAR.into(), 1)]);
+        // Another device's settings arrive: not taken either.
+        let theirs = Settings {
+            auto_archive_hours: 1,
+            ..Settings::default()
+        };
+        store.put(
+            SETTINGS,
+            1,
+            &serde_json::to_vec(&SyncedSettings::from(&theirs)).unwrap(),
+        );
+        settings.sync.versions.insert(SIDEBAR.into(), 1);
+        let out = w.sync(&snapshot("Work"), &settings, false);
+        assert!(
+            matches!(out.as_slice(), [Outcome::Pushed { versions, .. }] if versions.is_empty()),
+            "{:?}",
+            out.iter().map(describe).collect::<Vec<_>>()
+        );
+        assert_eq!(store.requests("GET", SETTINGS), 0);
+        assert_eq!(store.requests("PUT", SETTINGS), 0);
+    }
+
+    #[test]
+    fn any_device_writes_an_opt_in_collection_first_and_again_only_when_it_changed() {
+        let store = Store::new();
+        let mut w = store.joined("write-first");
+        let mut settings = settings_with(&w.settings);
+        settings.sync.choices.preferences = true;
+        settings.sync.choices.search = true;
+        settings.search_template = "https://mine.example/?q=%s".into();
+        let written = |out: &[Outcome]| -> Vec<(&str, u64)> {
+            (out.iter())
+                .map(|o| match o {
+                    Outcome::Optional {
+                        name,
+                        version,
+                        pulled: false,
+                        ..
+                    } => (*name, *version),
+                    o => panic!("{}", describe(o)),
+                })
+                .collect()
+        };
+
+        // Nothing on the server: this device writes, though it did not
+        // start the chain.
+        let out = optional_round(&mut w, &settings, &[]);
+        assert_eq!(written(&out), [(PREFERENCES, 1), (SEARCH, 1)]);
+        let (_, held) = store.get(SEARCH).unwrap();
+        let held: serde_json::Value = serde_json::from_slice(&held).unwrap();
+        assert_eq!(held["search_template"], "https://mine.example/?q=%s");
+        remember(&mut settings, &out);
+
+        // The same again: nothing written.
+        let out = optional_round(&mut w, &settings, &[]);
+        assert_eq!(written(&out), [(PREFERENCES, 1), (SEARCH, 1)]);
+        assert_eq!(store.requests("PUT", PREFERENCES), 1);
+        assert_eq!(store.requests("PUT", SEARCH), 1);
+
+        // A changed search engine: only its collection is written.
+        settings.search_template = "https://other.example/?q=%s".into();
+        let out = optional_round(&mut w, &settings, &[]);
+        assert_eq!(written(&out), [(PREFERENCES, 1), (SEARCH, 2)]);
+        assert_eq!(store.requests("PUT", PREFERENCES), 1);
+    }
+
+    #[test]
+    fn a_newer_chain_copy_is_taken_and_not_written_over() {
+        let store = Store::new();
+        let theirs = "https://theirs.example/?q=%s";
+        let other_device = Settings {
+            search_template: theirs.into(),
+            ..Settings::default()
+        };
+        let chain = optional::settings_to_write(SEARCH, &other_device, None).unwrap();
+        store.put(SEARCH, 1, &chain);
+        let mut w = store.joined("take");
+        let mut settings = settings_with(&w.settings);
+        settings.sync.choices.search = true;
+        settings.search_template = "https://mine.example/?q=%s".into();
+
+        let out = optional_round(&mut w, &settings, &[]);
+        let [
+            Outcome::Optional {
+                name: SEARCH,
+                data,
+                version: 1,
+                pulled: true,
+            },
+        ] = out.as_slice()
+        else {
+            panic!("{:?}", out.iter().map(describe).collect::<Vec<_>>())
+        };
+        assert_eq!(store.requests("PUT", SEARCH), 0);
+
+        // Taken as the app does, the next round agrees without a write.
+        settings = settings
+            .patched(settings_patch(SEARCH, data).unwrap())
+            .unwrap();
+        assert_eq!(settings.search_template, theirs);
+        remember(&mut settings, &out);
+        let out = optional_round(&mut w, &settings, &[]);
+        assert!(
+            matches!(
+                out.as_slice(),
+                [Outcome::Optional {
+                    pulled: false,
+                    version: 1,
+                    ..
+                }]
+            ),
+            "{:?}",
+            out.iter().map(describe).collect::<Vec<_>>()
+        );
+        assert_eq!(store.requests("PUT", SEARCH), 0);
+    }
+
+    #[test]
+    fn extensions_count_as_seen_only_once_the_chain_holds_them() {
+        let store = Store::new();
+        let mut w = store.joined("extensions");
+        let mut settings = settings_with(&w.settings);
+        settings.sync.choices.extensions = true;
+        let ids = |list: &ExtensionList| -> Vec<(String, bool)> {
+            (list.extensions.iter())
+                .map(|e| (e.key.id.clone(), e.removed))
+                .collect()
+        };
+
+        // Nothing on the server: written, and seen.
+        let a = extension("a");
+        let out = optional_round(&mut w, &settings, std::slice::from_ref(&a));
+        let [
+            Outcome::Extensions {
+                list,
+                version: 1,
+                installed: Some(installed),
+            },
+        ] = out.as_slice()
+        else {
+            panic!("{:?}", out.iter().map(describe).collect::<Vec<_>>())
+        };
+        assert_eq!(ids(list), [("a".into(), false)]);
+        assert_eq!(installed, std::slice::from_ref(&a.key));
+        remember(&mut settings, &out);
+
+        // Another device added one: taken, nothing counts as seen yet.
+        let theirs = ExtensionList {
+            extensions: vec![a.clone(), extension("b")],
+            ..ExtensionList::default()
+        };
+        store.put(EXTENSIONS, 2, &serde_json::to_vec(&theirs).unwrap());
+        let out = optional_round(&mut w, &settings, std::slice::from_ref(&a));
+        let [
+            Outcome::Extensions {
+                list,
+                version: 2,
+                installed: None,
+            },
+        ] = out.as_slice()
+        else {
+            panic!("{:?}", out.iter().map(describe).collect::<Vec<_>>())
+        };
+        assert_eq!(ids(list), [("a".into(), false), ("b".into(), false)]);
+        remember(&mut settings, &out);
+
+        // The chain already has all that is here: seen, without a write.
+        let out = optional_round(&mut w, &settings, std::slice::from_ref(&a));
+        assert!(matches!(
+            out.as_slice(),
+            [Outcome::Extensions { version: 2, installed: Some(i), .. }] if *i == [a.key.clone()]
+        ));
+        assert_eq!(store.requests("PUT", EXTENSIONS), 1);
+        remember(&mut settings, &out);
+
+        // Removed here: marked removed on the chain.
+        let out = optional_round(&mut w, &settings, &[]);
+        assert!(matches!(
+            out.as_slice(),
+            [Outcome::Extensions { version: 3, installed: Some(i), .. }] if i.is_empty()
+        ));
+        let (_, held) = store.get(EXTENSIONS).unwrap();
+        let held: ExtensionList = serde_json::from_slice(&held).unwrap();
+        assert_eq!(ids(&held), [("a".into(), true), ("b".into(), false)]);
+    }
+
+    #[test]
+    fn each_switch_covers_its_collections_and_none_the_devices() {
+        let on = |choices: SyncChoices| -> Vec<&str> {
+            (collections(choices).into_iter())
+                .filter_map(|(name, on)| on.then_some(name))
+                .collect()
+        };
+        let none = SyncChoices {
+            tabs: false,
+            settings: false,
+            preferences: false,
+            search: false,
+            cookies: false,
+            extensions: false,
+        };
+        assert_eq!(on(none), Vec::<&str>::new());
+        assert_eq!(on(SyncChoices::default()), [SIDEBAR, ARCHIVE, SETTINGS]);
+        assert_eq!(on(SyncChoices { tabs: true, ..none }), [SIDEBAR, ARCHIVE]);
+        assert_eq!(
+            on(SyncChoices {
+                cookies: true,
+                ..none
+            }),
+            [COOKIES]
+        );
+        let all = SyncChoices {
+            tabs: true,
+            settings: true,
+            preferences: true,
+            search: true,
+            cookies: true,
+            extensions: true,
+        };
+        assert!(!on(all).contains(&DEVICES));
+    }
+
+    #[test]
+    fn with_tabs_off_a_round_leaves_the_sidebar_and_archive_alone() {
+        let store = Store::new();
+        // Another device's sidebar and archive are on the chain.
+        store.put(
+            SIDEBAR,
+            1,
+            &serde_json::to_vec(&snapshot("Theirs")).unwrap(),
+        );
+        store.put(
+            ARCHIVE,
+            1,
+            &serde_json::to_vec(&Archive::new(vec![archived("t", 1)])).unwrap(),
+        );
+        let w = store.joined("tabs-off");
+        let mut settings = settings_with(&w.settings);
+        settings.sync.started_here = true;
+        settings.sync.choices.tabs = false;
+        settings.sync.choices.cookies = true;
+        let (tx, rx) = channel();
+        let client = SyncClient::spawn(
+            w.data_dir.clone(),
+            w.settings.clone(),
+            Arc::new(move |o| {
+                tx.send(describe(&o)).ok();
+            }),
+        );
+        client.submit(Job::Sync {
+            snapshot: Box::new(snapshot("Mine")),
+            settings: Box::new(settings),
+            sidebar_unchanged: false,
+            me: Me::default(),
+            archive: vec![archived("m", 2)],
+            archive_unchanged: false,
+            extensions: Vec::new(),
+        });
+        // The cookie settings' round is the last of this one.
+        let mut out = Vec::new();
+        while !out.iter().any(|o| o == "Optional(cookie_settings)") {
+            let o = (rx.recv_timeout(Duration::from_secs(10)))
+                .unwrap_or_else(|_| panic!("round did not end: {out:?}"));
+            out.push(o);
+        }
+        for name in [SIDEBAR, ARCHIVE] {
+            assert_eq!(store.requests("GET", name), 0, "{name} read: {out:?}");
+            assert_eq!(store.requests("PUT", name), 0, "{name} written: {out:?}");
+        }
+        // The basic settings still sync, and the cookie settings carry
+        // nothing but themselves.
+        assert_eq!(store.requests("PUT", SETTINGS), 1, "{out:?}");
+        let (_, held) = store.get(COOKIES).unwrap();
+        let held: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_slice(&held).unwrap();
+        let mut keys: Vec<_> = held.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            ["block_third_party_cookies", "cross_site_cookie_sites"]
+        );
+    }
+
+    #[test]
+    fn a_collection_turned_off_and_on_again_takes_the_chains_copy() {
+        let store = Store::new();
+        let other_device = Settings {
+            block_third_party_cookies: false,
+            ..Settings::default()
+        };
+        let chain = optional::settings_to_write(COOKIES, &other_device, None).unwrap();
+        store.put(COOKIES, 1, &chain);
+        let mut w = store.joined("off-and-on");
+        let mut settings = settings_with(&w.settings);
+        settings.sync.choices.cookies = true;
+        let out = optional_round(&mut w, &settings, &[]);
+        assert!(
+            matches!(
+                out.as_slice(),
+                [Outcome::Optional {
+                    pulled: true,
+                    version: 1,
+                    ..
+                }]
+            ),
+            "{:?}",
+            out.iter().map(describe).collect::<Vec<_>>()
+        );
+        remember(&mut settings, &out);
+
+        // Turned off before the pull was taken (or with this device's own
+        // value changed since): the UI thread forgets the applied version,
+        // the worker the one it saw.
+        settings.sync.choices.cookies = false;
+        settings.sync.versions.remove(COOKIES);
+        w.forget_unchosen(settings.sync.choices);
+        assert!(optional_round(&mut w, &settings, &[]).is_empty());
+
+        // On again: the chain's copy is taken, not skipped as one this
+        // device has already seen.
+        settings.sync.choices.cookies = true;
+        w.forget_unchosen(settings.sync.choices);
+        let out = optional_round(&mut w, &settings, &[]);
+        let [
+            Outcome::Optional {
+                name: COOKIES,
+                data,
+                version: 1,
+                pulled: true,
+            },
+        ] = out.as_slice()
+        else {
+            panic!("{:?}", out.iter().map(describe).collect::<Vec<_>>())
+        };
+        assert_eq!(*data, chain);
+        assert_eq!(store.requests("PUT", COOKIES), 0);
     }
 
     /// The server keeps its data in Postgres: this test needs one in

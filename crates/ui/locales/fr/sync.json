@@ -1,4 +1,31 @@
 {
+  "what": {
+    "label": "Ce qui est synchronisé",
+    "hint": "Choisissez ce que cet appareil envoie et reçoit ; chaque appareil choisit pour lui-même.",
+    "hint_help": "Les cookies et les identifiants ne sont jamais synchronisés. Les réglages liés à cet ordinateur restent ici : téléchargements, zoom, langues, caméras et micros, réseau, durée de l’historique, vos scripts et styles.",
+    "tabs": "Onglets",
+    "tabs_hint": "Profils, favoris, espaces avec leurs onglets, et l’archive",
+    "settings": "Réglages de base",
+    "settings_hint": "Archivage, mise en veille des onglets, raccourcis, liens d’autres apps",
+    "preferences": "Tous les autres réglages",
+    "preferences_hint": "Apparence, bloqueur de pubs, nouveaux onglets et liens, confidentialité et saisie automatique",
+    "search": "Moteur de recherche",
+    "search_hint": "Et les recherches de sites. Qui a votre code de synchronisation pourrait changer où vous cherchez.",
+    "cookies": "Réglages des cookies",
+    "cookies_hint": "Le blocage des cookies tiers et les sites qui y ont droit malgré tout. Jamais les cookies eux-mêmes.",
+    "extensions": "Extensions",
+    "extensions_hint": "Les extensions du Web Store de chaque profil. Rien n’est installé ni supprimé sans vous demander."
+  },
+  "offers": {
+    "label": "Extensions de vos autres appareils",
+    "hint": "Installer ouvre la page de l’extension sur le Web Store, Supprimer la page des extensions de Chromium : vous décidez là-bas.",
+    "added": "Sur un autre appareil",
+    "removed": "Supprimée sur un autre appareil",
+    "install": "Installer…",
+    "not_here": "Pas ici",
+    "remove": "Supprimer…",
+    "keep": "Garder"
+  },
   "spaces": {
     "label": "Espaces",
     "hint": "Un espace conservé uniquement sur cet appareil n’est pas synchronisé : il disparaîtra de vos autres appareils à leur prochaine synchronisation.",

@@ -411,6 +411,15 @@ impl Engine {
         list
     }
 
+    /// Installed extensions of `profile`'s context that came from the
+    /// Chrome Web Store, with a toolbar action or without: those another
+    /// device can install from there (sync's extension list).
+    pub fn store_extensions(&self, profile: Option<&ContextProfile>) -> Vec<ExtensionInfo> {
+        let mut list = self.installed_in(profile);
+        list.retain(|e| e.from_store);
+        list
+    }
+
     /// The page an extension of `profile`'s context shows in place of
     /// Chromium's new tab page, and its name. With several, the one
     /// Chromium shows: the first of its overrides, asked of the context

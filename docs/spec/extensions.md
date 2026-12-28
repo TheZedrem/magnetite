@@ -344,6 +344,9 @@ Tried by hand:
   `extensions.chrome_url_overrides`.
 - Extensions and their data stay in Chromium's profile folders under
   `<data-dir>/cef`.
+- Which Web Store extensions a profile has syncs when a device turns on
+  Settings → Sync → "Extensions"; other devices are offered them, never
+  sent them (`sync.md`, "Extensions"). Their data does not sync.
 - Magnetite's own extension UI reads names and icons from disk and sends
   nothing. The Chrome Web Store is a Google site: installing from it
   contacts Google.

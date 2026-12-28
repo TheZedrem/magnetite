@@ -17,7 +17,8 @@ use serde_json::{Value, json};
 
 use crate::state::import::{SpaceChoice, choose_spaces, preview};
 use crate::state::{
-    ArcImport, ChosenProfile, NewTabOpens, SidebarEffect, icon_image_ok, new_id, profile_name,
+    ArcImport, ChosenProfile, NewTabOpens, SidebarEffect, SyncChoices, icon_image_ok, new_id,
+    profile_name,
 };
 use crate::sync::{self, Job};
 use crate::{capture, downloads, lock, url_policy};
@@ -820,6 +821,20 @@ pub(super) enum UiCommand {
         words: String,
     },
     SyncNow,
+    /// What this device syncs besides the sidebar (Settings → Sync).
+    SetSyncChoices {
+        choices: SyncChoices,
+    },
+    /// An offer of Settings → Sync about an extension of another device:
+    /// `accept` opens its store page (to install) or Chromium's extensions
+    /// page on it (to remove, `removed`) in `profile`; otherwise this device
+    /// is not asked again while the chain says the same.
+    AnswerExtensionOffer {
+        profile: String,
+        id: String,
+        removed: bool,
+        accept: bool,
+    },
     /// The 24 words of this device's sync code (settings page only).
     SyncCode,
     /// Stop syncing on this device; the chain stays.
@@ -1569,6 +1584,103 @@ impl MagnetiteApp {
             // macOS asks the user; nothing more to do with the answer.
             engine.make_default_browser(Box::new(|_| {}));
         }
+    }
+
+    /// Lay `patch` over the settings (`Settings::patched`) and give the
+    /// engine and the rest of the app what changed: a Settings page's change,
+    /// or settings another device synced (`syncing`).
+    pub(super) fn apply_settings_patch(
+        &self,
+        engine: &Engine,
+        patch: serde_json::Map<String, Value>,
+    ) -> Result<(), String> {
+        let before = self.with_state(|s| s.settings.adblock.clone());
+        let downloads_before = self.with_state(|s| s.settings.downloads.clone());
+        let devices_before = self.with_state(|s| s.settings.device_order.clone());
+        let dns_before = self.with_state(|s| s.settings.system_dns);
+        let cookies_before = self.with_state(|s| s.settings.block_third_party_cookies);
+        let cookie_sites_before = self.with_state(|s| s.settings.cross_site_cookie_sites.clone());
+        let (settings, code_changed) = self.with_state(|s| {
+            let settings = s.settings.patched(patch)?;
+            let code_changed = settings.site_code != s.settings.site_code;
+            s.settings = settings.clone();
+            // A shorter history period (or none) counts at once.
+            if s.history.prune(settings.history_days, crate::state::now()) {
+                s.history.save();
+            }
+            Ok::<_, String>((settings, code_changed))
+        })?;
+        Self::apply_layout(engine, &settings.appearance);
+        engine.set_color_mode(settings.appearance.color_mode);
+        engine.set_page_frame(settings.appearance.page_frame);
+        engine.set_notifications_corner(settings.appearance.notifications_corner);
+        engine.set_hover_delay(settings.appearance.hover_delay);
+        engine.set_hover_distance(settings.appearance.hover_distance);
+        engine.set_chrome_toolbar(settings.chrome_toolbar || engine.config().chrome_toolbar);
+        Self::apply_devtools_dock(engine, settings.devtools_dock);
+        engine.set_autofill(settings.autofill);
+        engine.set_extension_new_tabs(settings.new_tab_opens == NewTabOpens::Extension);
+        magnetite_engine::set_global_privacy_control(settings.global_privacy_control);
+        magnetite_engine::set_strip_tracking_parameters(settings.strip_trackers_on_open);
+        engine.set_ask_before_quitting(settings.ask_before_quitting);
+        engine.set_direct_connections_limited(settings.limit_direct_connections);
+        // Refused (an extension or a policy decides it), the setting
+        // stays as it was, as for the DNS switch below.
+        let cookies_refused = settings.block_third_party_cookies != cookies_before
+            && !engine.set_third_party_cookies_blocked(settings.block_third_party_cookies);
+        if cookies_refused {
+            engine.set_third_party_cookies_blocked(cookies_before);
+            self.with_state(|s| s.settings.block_third_party_cookies = cookies_before);
+        }
+        if settings.cross_site_cookie_sites != cookie_sites_before {
+            self.apply_cookie_sites(engine);
+        }
+        // Turned off, or a site allowed: the offers that no longer hold go.
+        self.settle_cookie_offers();
+        // Only when it changed: see `set_system_dns`. Refused, the
+        // setting stays as it was (what Chromium took is undone), and
+        // the page hears so once the rest is applied.
+        let dns_refused = settings.system_dns != dns_before
+            && !magnetite_engine::set_system_dns(settings.system_dns);
+        if dns_refused {
+            magnetite_engine::set_system_dns(dns_before);
+            self.with_state(|s| s.settings.system_dns = dns_before);
+        }
+        // Only when they changed.
+        if settings.downloads != downloads_before {
+            engine.set_downloads(&settings.downloads);
+        }
+        // Written now so that it is there at the next start: Chromium
+        // reads the level when it starts, before Magnetite could set it.
+        engine.set_default_zoom(settings.page_zoom);
+        engine.set_languages(&settings.languages);
+        self.apply_web_search();
+        if settings.device_order != devices_before {
+            engine.set_device_order(&settings.device_order);
+        }
+        self.settle_private_engines();
+        engine.set_system_engine_sites(self.system_engine_sites());
+        engine.hide_new_window_item(settings.single_window);
+        self.dev_settings_changed(engine);
+        // Open pages get changed CSS at once.
+        if code_changed {
+            engine.set_site_code(settings.site_code.clone());
+        }
+        // Lists are fetched and compiled only when they changed.
+        let after = &settings.adblock;
+        if (after.enabled, &after.lists) != (before.enabled, &before.lists) {
+            self.apply_adblock(true);
+        } else if after.allowed_sites != before.allowed_sites {
+            self.apply_adblock_sites();
+        }
+        self.push_state(engine);
+        if dns_refused {
+            return Err("Chromium refused the DNS change".into());
+        }
+        if cookies_refused {
+            return Err("Chromium refused the third-party cookie change".into());
+        }
+        Ok(())
     }
 
     pub(super) fn handle_command(&self, engine: &Engine, cmd: UiCommand) -> Result<Value, String> {
@@ -2612,6 +2724,65 @@ impl MagnetiteApp {
                 self.sync_connect(Job::Join { server, words })?;
             }
             UiCommand::SyncNow => self.sync_now(),
+            UiCommand::SetSyncChoices { choices } => {
+                self.with_state(|s| {
+                    let sy = &mut s.settings.sync;
+                    // A collection turned off forgets its version, so that
+                    // turned on again it takes the chain's copy first.
+                    let now = sync::collections(choices);
+                    for ((name, was), (_, on)) in sync::collections(sy.choices).into_iter().zip(now)
+                    {
+                        if was && !on {
+                            sy.versions.remove(name);
+                        }
+                    }
+                    if !choices.extensions {
+                        sy.extensions_seen.clear();
+                    }
+                    sy.choices = choices;
+                });
+                if !choices.extensions {
+                    *lock(&self.sync_extensions) = None;
+                }
+                self.push_state(engine);
+                self.sync_now();
+            }
+            UiCommand::AnswerExtensionOffer {
+                profile,
+                id,
+                removed,
+                accept,
+            } => {
+                if !magnetite_engine::is_extension_id(&id) {
+                    return Err(t!("app.errors.no_extension").into());
+                }
+                if !accept {
+                    self.with_state(|s| {
+                        let declined = sync::Declined {
+                            key: sync::ExtensionKey { profile, id },
+                            removed,
+                        };
+                        let list = &mut s.settings.sync.extensions_declined;
+                        if !list.contains(&declined) {
+                            list.push(declined);
+                        }
+                    });
+                    self.push_state(engine);
+                    return Ok(Value::Null);
+                }
+                // As `OpenExtensionStore`.
+                if self.with_state(|s| s.profile_for_context(&profile).is_none()) {
+                    return Err(t!("app.errors.profile_gone").into());
+                }
+                // Installing and removing happen there, by the user's hand.
+                let url = if removed {
+                    format!("chrome://extensions/?id={id}")
+                } else {
+                    format!("https://chromewebstore.google.com/detail/{id}")
+                };
+                let source = url_policy::Source::User;
+                self.open_url_from(engine, &url, false, source, Some(&profile));
+            }
             UiCommand::SyncCode => {
                 let words = sync::code_words(&self.data_dir);
                 let server = self.with_state(|s| s.settings.sync.server_url.clone());
@@ -2661,6 +2832,7 @@ impl MagnetiteApp {
                 let default_browser = engine.default_browser();
                 let adblock = self.adblock_json();
                 let media_devices = lock(&self.media_devices).clone();
+                let extension_offers = self.extension_offers(engine);
                 return Ok(self.with_state(|s| {
                     // What stays on this device: the spaces marked so, and
                     // the profiles that only they use.
@@ -2672,6 +2844,7 @@ impl MagnetiteApp {
                         "profile_extensions": profile_extensions,
                         "new_tab_pages": new_tab_pages,
                         "sync_signed_in": sync::signed_in(s.data_dir()),
+                        "extension_offers": extension_offers,
                         "settings": for_ui(json!({ "settings": s.settings }))["settings"],
                         // A kept isolated tab's profile too, named after its
                         // tab: its passwords and permissions are managed here.
@@ -2826,94 +2999,7 @@ impl MagnetiteApp {
                 self.push_state(engine);
             }
             UiCommand::SetSettings { settings: patch } => {
-                let before = self.with_state(|s| s.settings.adblock.clone());
-                let downloads_before = self.with_state(|s| s.settings.downloads.clone());
-                let devices_before = self.with_state(|s| s.settings.device_order.clone());
-                let dns_before = self.with_state(|s| s.settings.system_dns);
-                let cookies_before = self.with_state(|s| s.settings.block_third_party_cookies);
-                let cookie_sites_before =
-                    self.with_state(|s| s.settings.cross_site_cookie_sites.clone());
-                let (settings, code_changed) = self.with_state(|s| {
-                    let settings = s.settings.patched(patch)?;
-                    let code_changed = settings.site_code != s.settings.site_code;
-                    s.settings = settings.clone();
-                    // A shorter history period (or none) counts at once.
-                    if s.history.prune(settings.history_days, crate::state::now()) {
-                        s.history.save();
-                    }
-                    Ok::<_, String>((settings, code_changed))
-                })?;
-                Self::apply_layout(engine, &settings.appearance);
-                engine.set_color_mode(settings.appearance.color_mode);
-                engine.set_page_frame(settings.appearance.page_frame);
-                engine.set_notifications_corner(settings.appearance.notifications_corner);
-                engine.set_hover_delay(settings.appearance.hover_delay);
-                engine.set_hover_distance(settings.appearance.hover_distance);
-                engine
-                    .set_chrome_toolbar(settings.chrome_toolbar || engine.config().chrome_toolbar);
-                Self::apply_devtools_dock(engine, settings.devtools_dock);
-                engine.set_autofill(settings.autofill);
-                engine.set_extension_new_tabs(settings.new_tab_opens == NewTabOpens::Extension);
-                magnetite_engine::set_global_privacy_control(settings.global_privacy_control);
-                magnetite_engine::set_strip_tracking_parameters(settings.strip_trackers_on_open);
-                engine.set_ask_before_quitting(settings.ask_before_quitting);
-                engine.set_direct_connections_limited(settings.limit_direct_connections);
-                // Refused (an extension or a policy decides it), the setting
-                // stays as it was, as for the DNS switch below.
-                let cookies_refused = settings.block_third_party_cookies != cookies_before
-                    && !engine.set_third_party_cookies_blocked(settings.block_third_party_cookies);
-                if cookies_refused {
-                    engine.set_third_party_cookies_blocked(cookies_before);
-                    self.with_state(|s| s.settings.block_third_party_cookies = cookies_before);
-                }
-                if settings.cross_site_cookie_sites != cookie_sites_before {
-                    self.apply_cookie_sites(engine);
-                }
-                // Turned off, or a site allowed: the offers that no longer hold go.
-                self.settle_cookie_offers();
-                // Only when it changed: see `set_system_dns`. Refused, the
-                // setting stays as it was (what Chromium took is undone), and
-                // the page hears so once the rest is applied.
-                let dns_refused = settings.system_dns != dns_before
-                    && !magnetite_engine::set_system_dns(settings.system_dns);
-                if dns_refused {
-                    magnetite_engine::set_system_dns(dns_before);
-                    self.with_state(|s| s.settings.system_dns = dns_before);
-                }
-                // Only when they changed.
-                if settings.downloads != downloads_before {
-                    engine.set_downloads(&settings.downloads);
-                }
-                // Written now so that it is there at the next start: Chromium
-                // reads the level when it starts, before Magnetite could set it.
-                engine.set_default_zoom(settings.page_zoom);
-                engine.set_languages(&settings.languages);
-                self.apply_web_search();
-                if settings.device_order != devices_before {
-                    engine.set_device_order(&settings.device_order);
-                }
-                self.settle_private_engines();
-                engine.set_system_engine_sites(self.system_engine_sites());
-                engine.hide_new_window_item(settings.single_window);
-                self.dev_settings_changed(engine);
-                // Open pages get changed CSS at once.
-                if code_changed {
-                    engine.set_site_code(settings.site_code.clone());
-                }
-                // Lists are fetched and compiled only when they changed.
-                let after = &settings.adblock;
-                if (after.enabled, &after.lists) != (before.enabled, &before.lists) {
-                    self.apply_adblock(true);
-                } else if after.allowed_sites != before.allowed_sites {
-                    self.apply_adblock_sites();
-                }
-                self.push_state(engine);
-                if dns_refused {
-                    return Err("Chromium refused the DNS change".into());
-                }
-                if cookies_refused {
-                    return Err("Chromium refused the third-party cookie change".into());
-                }
+                self.apply_settings_patch(engine, patch)?;
             }
             UiCommand::SetShortcut { action, keys } => {
                 if let Err(error) = self.set_shortcut(engine, action, keys.as_deref()) {
